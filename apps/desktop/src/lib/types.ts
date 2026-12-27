@@ -429,3 +429,112 @@ export interface RecorderStatus {
   /** Where videos and the fight log go. */
   directory: string;
 }
+
+// Stored fights: mirrors crates/nte-engine/src/fights.rs and the records
+// (`FightLog`, `Entry`) in combat_log.rs.
+
+/** One line of a fight's record. */
+export type FightEntry = { atUs: number } & (
+  | {
+      /** A watched key went down. */
+      kind: "input";
+      key: string;
+      action: string | null;
+      /** How long it was held; null when its release was not seen. */
+      heldUs: number | null;
+    }
+  | {
+      /** The game client started an animation section for a character. */
+      kind: "skill";
+      character: string | null;
+      section: string | null;
+      ability: string | null;
+    }
+  | FightHit
+  | {
+      /** The game hid its own interface, or showed it again. */
+      kind: "interface";
+      shown: boolean;
+    }
+);
+
+/** A hit the server confirmed. */
+export interface FightHit {
+  kind: "hit";
+  /** Who the damage counts for. */
+  attacker: string;
+  /** The attacker the game reported, when the hit counts for another character. */
+  reportedBy?: string;
+  target: string;
+  damage: number;
+  /** The gameplay effect that dealt it, as the game's files name it. */
+  effect: string | null;
+  /** What the game calls that damage. */
+  dealtBy: string | null;
+  /** The section the attacker started last. */
+  after: string | null;
+  defeated: boolean;
+  /** Dealt by one of the player's characters to something else. */
+  byPlayer: boolean;
+}
+
+/** What one enemy took from the player's characters in a fight. */
+export interface EnemyTaken {
+  name: string;
+  damage: number;
+  hits: number;
+  /** One of those hits defeated it. */
+  defeated: boolean;
+}
+
+/** A fight's record without its timeline. */
+export interface FightSummary extends Omit<FightView, "actions"> {
+  /** Where it started, when the capture says. */
+  place: Place | null;
+  /** File name of the video it is on, when one was made. */
+  video?: string;
+  /** Lines lost from the front of a very long fight. */
+  dropped: number;
+  /** Most damage first. */
+  enemies: EnemyTaken[];
+}
+
+export interface StoredFight {
+  id: number;
+  /** The capture it was seen in, when that is known. */
+  sessionId: number | null;
+  /** When it was last read again from that capture. */
+  rereadAtUs: number | null;
+  fight: FightSummary;
+}
+
+export interface FightList {
+  /** Changes whenever a stored fight does. */
+  revision: string;
+  /** How many are stored; the list may hold fewer. */
+  total: number;
+  /** Newest first. */
+  fights: StoredFight[];
+}
+
+export interface FightDetail extends StoredFight {
+  entries: FightEntry[];
+  /** Its video is there to be opened. */
+  videoExists: boolean;
+  /** Path of the capture it was seen in, when the file is still there. */
+  capture: string | null;
+}
+
+/** What came of reading fights again from their captures. */
+export interface RereadReport {
+  read: {
+    id: number;
+    startedAtUs: number;
+    hitsBefore: number;
+    hitsAfter: number;
+    damageBefore: number;
+    damageAfter: number;
+  }[];
+  /** Fights left as they were, and why. */
+  failed: { id: number; startedAtUs: number; reason: string }[];
+}

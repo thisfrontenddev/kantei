@@ -4,6 +4,7 @@
 
 import type { Backend } from "./backend";
 import { byteToHex } from "./format";
+import { createMockFights } from "./mockFights";
 import { MOCK_AFTER_FIGHT_US, MOCK_IN_FIGHT_US, mockOverlayState } from "./mockOverlay";
 import { createMockPullReport } from "./mockPulls";
 import type {
@@ -330,6 +331,7 @@ export function createMockBackend(): Backend {
     sessions: async () => [],
     openSession: async () => status(),
     openCaptureFile: async () => null,
+    ...createMockFights(nowUs()),
     pullReport: async (session) => createMockPullReport(session),
     loadSample: async () => {
       // Whole seconds, so the first and last chart buckets are complete.
