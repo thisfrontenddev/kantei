@@ -36,6 +36,20 @@ export function placeShort(location: Location | null): string {
   return `${place.name ?? place.id} · ${number}`;
 }
 
+/** How long the game can send and receive nothing before that is worth saying. */
+const SILENT_US = 10_000_000;
+
+/**
+ * The game runs but none of its traffic arrives: it is not connected, or the
+ * capture listens on a network connection the game does not use.
+ */
+export function hearsNothing(status: Status, nowUs: number): boolean {
+  if (status.mode !== "live" || !status.filtering || status.gamePids.length === 0) return false;
+  if (status.lastPacketUs === undefined) return false;
+  const since = Math.max(status.lastPacketUs ?? 0, status.startedAtUs ?? 0);
+  return nowUs - since >= SILENT_US;
+}
+
 export type OverlayTone = "combat" | "calm" | "waiting" | "off";
 
 /** What the overlay's status line shows. */
@@ -58,6 +72,14 @@ export function overlayView(status: Status | null, nowUs: number): OverlayView {
       headline: "Waiting for the game",
       place: placeShort(status.location),
       recording: false,
+    };
+  }
+  if (hearsNothing(status, nowUs)) {
+    return {
+      tone: "waiting",
+      headline: "No game traffic",
+      place: placeShort(status.location),
+      recording: status.recording !== null,
     };
   }
   const fight = status.combat.current;

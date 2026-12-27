@@ -14,6 +14,8 @@ mod diagnostics;
 mod effects;
 mod engine;
 mod fights;
+#[cfg(windows)]
+mod follow;
 mod hits;
 mod hud;
 mod kits;

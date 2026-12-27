@@ -362,6 +362,18 @@ Known limits of this capture method:
   shows outbound traffic only, that is the likely cause; an Npcap backend is the
   planned fix.
 - Loopback traffic is not seen.
+- A capture listens on one network address. When that changes while the app
+  runs (a VPN connects or drops), the app ends the capture and starts a new
+  one on the address now in use, about 5 to 7 seconds after the game went
+  quiet on the old one (`follow.rs`). A fight going on at that moment is
+  stored in two parts. `nte capture` does not do this: start it again.
+- When the game runs and nothing of it has arrived for 10 seconds, the
+  header says "nothing from the game" and the overlay "No game traffic".
+
+  Both come from 27 December 2026, when a VPN was disconnected during a
+  capture: the app kept listening on the VPN's address for over ten minutes
+  without a word. The rules are tested, moving a real
+  capture is not.
 
 Data is stored under `%APPDATA%\dev.ntecompanion.desktop` (override with
 `NTE_COMPANION_DATA_DIR` or `--data-dir`): capture files in `captures\`, the
@@ -375,7 +387,8 @@ running with administrator rights it looks for `HTGame.exe` every two seconds:
 
 - The game starts: a capture starts. Starting with the game matters, because
   the login data (stats, board counters) is only sent once.
-- The game exits: the capture it started is stopped. One session per game run.
+- The game exits: the capture it started is stopped. One session per game run,
+  or more when the network connection changed (see "Capturing").
 - You stop that capture yourself: it stays stopped until the game is started
   again or the switch is turned off and on.
 - A capture ends on its own or cannot start: it is tried again after 15
