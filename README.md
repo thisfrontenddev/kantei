@@ -50,7 +50,8 @@ Captures contain your account's traffic. They stay on this machine, and
 | Game channel framing: packets, messages, remote calls (`nte calls`)                       | Built; 11,072 of 11,076 real packets split exactly                                                                                                                                |
 | In combat or not (`nte fights`, header indicator during a capture)                        | Works live: the running app saw real fights start and end as they happened. In one instance fight the game sent no enter call, and the fight was noticed at its first hit instead |
 | Record fights (debug setting: a screen recording per fight, plus a fight log)             | Works: the installed app recorded a real fight from its first hit to 3 s after its end                                                                                            |
-| Combat: skill use, hit reports, damage and health values                                  | Found in the traffic, **not decoded in the app**                                                                                                                                  |
+| Hits: who hit whom, damage, health left, max health (`nte hits`)                          | Decoded from capture files: all 1,251 server answers in six captures read to the last bit, and six numbers read off a fight video match. Not in the running app yet               |
+| Combat: which skill a hit came from, skill use, attribute changes                         | Found in the traffic, **not decoded**                                                                                                                                             |
 | Damage meter, HUD, build simulation                                                       | Not started                                                                                                                                                                       |
 
 "Load sample" in the app, and `nte sample`, produce **synthetic** traffic for
@@ -118,6 +119,8 @@ cargo run -p nte-cli -- inspect <file.pcap> --interesting
 cargo run -p nte-cli -- sessions
 cargo run -p nte-cli -- calls <file.pcap> --from 185 --to 215   # remote calls in a time window
 cargo run -p nte-cli -- fights <file.pcap>    # when each fight started and ended
+cargo run -p nte-cli -- hits <file.pcap>      # every hit, fight by fight, with totals per character
+cargo run -p nte-cli -- hits <file.pcap> --fight 2 --limit 0 --csv exports/hits.csv
 cargo run -p nte-cli -- record-fights on      # the debug setting; `off`, or nothing to show it
 cargo run -p nte-cli -- record <out.mkv>      # 4 s test video of the game's monitor
 cargo run -p nte-cli -- pulls                 # stored pull history and what is missing
@@ -687,6 +690,96 @@ game shows is the health change the server sends**. This is the first check
 of decoded values against the screen; it was done by searching the packets
 for the numbers, not yet by a decoder in the app.
 
+### Hits
+
+Every hit is one exchange on the game channel. The client reports it, in a
+call whose arguments name the type `FCharacterForNet`; the server answers
+with the same request number. The decoder is
+[`hits.rs`](crates/nte-protocol/src/hits.rs), the pairing of the two is
+[`hits.rs`](crates/nte-engine/src/hits.rs) in the engine, and
+`nte hits <file.pcap>` lists a capture's hits fight by fight, with totals per
+attacker and per target.
+
+**The server's answer is decoded in full**:
+
+```text
+1 bit    always 1
+u32      request number, the same as in the client's report
+u32      0
+unit     the attacker
+u16      count of hits, then for each:
+  unit   the target
+  f32    the target's health after the hit (1 when the hit defeats it)
+  u32    0
+  u32    state: 0 alive, 1 defeated by this hit, 2 removed
+  u32    0
+  u32    a flag, 0 or 1
+  u16    count of changes
+  u16    0
+  then for each change: i32 key, u8 0, i32 value
+u16      0
+u16      count of effects, then for each: unit, f32 amount
+f64      the server's clock, in seconds
+4 bits   flags, then a name
+```
+
+A unit is 3 bits of kind, then a name holding the character's id (kind 1, one
+of the player's characters) or four `u32` and three `i32` (kind 0, anything
+else; monsters so far). Every standard hit has three changes: key `1030` is
+the change to the target's health, negative for damage, and the number the
+game shows; then two keyed `1055`.
+
+**The client's report is decoded in part**: its request number, and for each
+hit three numbers keyed `1036`: the damage the client worked out, the
+target's health as the client last saw it, and the target's maximum health.
+
+What was checked, on six captures of game version 1.6.x:
+
+| Check                                                         | Result                                                            |
+| ------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Answers that read to their last bit                           | 1,251 of 1,251, giving 1,457 hits                                 |
+| Answers paired with a report by request number                | all                                                               |
+| A target's health equals its previous health minus the damage | 1,306 of 1,322 hits on a target seen before; see below for the 16 |
+| Six numbers read off the first fight video                    | each is a decoded hit of that fight, by the right character       |
+| Report and answer list the same number of hits                | 1,224 of 1,251; the others get no maximum health                  |
+
+What the decoded hits show:
+
+- **The server usually applies the client's damage as it is**, but not always.
+  In some hits it applies about 1.03 to 1.12 times as much, and in a few about
+  5 or 10 times as much (a repeating tick the client reports as 49 lands as
+  245 or 494). Why is not known; the server's number is the one listed.
+- **The client's "health before" lags** while earlier hits are unanswered, so
+  it is not used.
+- **Health also moves between hits.** In 16 hits the target's health is not
+  what the previous hit left: 6 are a character who had regained health, and
+  10 are a "Beyond the Rails" boss that had lost 2,000 to 10,000 more than
+  the hits on it add up to. Something other than these messages took that
+  health, so a total of decoded hits can be slightly under the real damage.
+- **Removal.** After a defeat the server sends a record with state 2, no
+  changes and the target as its own attacker; these are counted, not listed.
+  Once, three monsters of one encounter were each hit by themselves for their
+  whole health in the same instant, with 18,001 health left on one of them:
+  the game ending the encounter. Such hits are listed as "(the game)" and not
+  counted as damage.
+- **Monsters hitting the player** use the same exchange, with the monster as
+  attacker and the character as target.
+- **Breakable objects** are hits on a target with a maximum health of 1.
+
+Not decoded, and so not shown:
+
+- **Which skill a hit came from.** The cause is known down to the attacking
+  character only. The report is about 2,700 bits per hit and has room for it;
+  another route is the skill-use call (see below), matched by time.
+- Critical hits, element, and anything else behind the damage number.
+- The flag, the two `1055` changes (the first is 0 in most hits, up to 31 in
+  "Beyond the Rails"), the effect list (seen once, with a character and
+  22,360) and the name some answers end with (a character id).
+- Which monster a target is: targets are numbered in the order a capture
+  first shows them.
+
+Hits are read from capture files only. The running app does not show them yet.
+
 ### What the recorded fight shows
 
 One fight of about 15 seconds with Zankou (`1036`) against three monsters, in
@@ -697,7 +790,7 @@ the first capture. Call numbers are as seen in that session.
 | Client | 5, #79         | 108   | Skill use, by animation section name: `MeleePre`, `Branch1`, `PowerSkill1`, `MagicMelee2`, `FrontEvade`. Buffs applied, by asset name |
 | Server | 5 (properties) |       | The same skills echoed back (`Zankou_PowerSkill1`), cooldown tags (`CoolDown.Player.Skill.ShortPress`)                                |
 | Client | 3, #101        | 48    | Hit reports: one to three hits per call, each about 2,780 bits, naming `FCharacterForNet` and the attacker's id                       |
-| Server | 3, #150        | 48    | One answer per hit report, 635 bits per hit: the health change and the target's health afterwards                                     |
+| Server | 3, #150        | 48    | One answer per hit report: the health change and the target's health afterwards (see Hits)                                            |
 | Server | 4, #501        | 32    | Attribute changes by name: `UnbalCurrent` on every hit; `MaxHP`, `Atk`, `UnbalMax`, shield values when a monster appears              |
 
 The client reports its own hits and the server answers, so both damage dealt
@@ -706,20 +799,20 @@ is a whole number (−567, −3,465, −4,939, −757 on four consecutive hits) 
 health left is a 32-bit float; over those four hits each health value equals
 the previous one plus the change (44,749 → 44,182 → 40,717 → 35,778 → 35,021).
 
-Not done: the answer's fields shift between records when optional parts are
-present, so only single-hit answers were read reliably, and by hand. The hit
-report itself (skill, critical hit, element, multipliers) is not decoded. None
-of these numbers has been compared with what the game shows on screen.
+Hit reports and answers are decoded since (see Hits). Skill use and attribute
+changes are not.
 
 ## Roadmap
 
 1. **Real captures.** Done once; repeat per patch and per new character.
 2. **Protocol decoding.** Channel and call framing is built, and the
    instance the player is in is read. Next: more instance kinds (EXP runs,
-   "Beyond the Rails") to learn their ids, and the hit
-   report and its answer, field by field, checked against a fight where the
-   damage numbers on screen were noted; then skill use and attribute changes.
-3. **Combat log.** Damage history and per-skill breakdowns, then the HUD.
+   "Beyond the Rails") to learn their ids. Hits are decoded from capture
+   files: damage, health left and maximum health per target. Next: the skill
+   behind each hit (the skill-use call, or the rest of the hit report), then
+   attribute changes.
+3. **Combat log.** Hits in the running app: stored per fight, damage history
+   and per-skill breakdowns, then the HUD.
 4. **Pull tracker.** History, pity counters and the stored, merged history are
    built, capture can start with the game, and the game's own counters from
    the login data are shown beside the counted ones. Next: a login after a

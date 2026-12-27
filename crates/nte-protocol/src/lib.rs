@@ -18,6 +18,7 @@
 pub mod bits;
 pub mod boards;
 pub mod combat;
+pub mod hits;
 pub mod instance;
 pub mod known;
 pub mod pulls;
