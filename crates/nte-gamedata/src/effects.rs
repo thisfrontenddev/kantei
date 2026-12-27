@@ -24,7 +24,8 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::{enum_value, render_object, rows, Error};
+use crate::kits::field_text;
+use crate::{enum_value, render_object, rows, Error, Localization};
 
 pub const EFFECTS_FILE: &str = "effects.json";
 
@@ -36,6 +37,8 @@ pub struct Effect {
     /// The effect's name in the game's files: `GE_Player_Zankou_Branch1_Damage`.
     pub name: String,
     pub ability: Option<String>,
+    /// What the game calls that ability: "Sanguine Dash".
+    pub ability_name: Option<String>,
     pub source: Option<String>,
     pub element: Option<String>,
 }
@@ -50,8 +53,28 @@ pub struct Effects {
 
 /// Reads the assets under `assets` and lists the gameplay effects.
 pub fn generate(assets: &Path) -> Result<Effects, Error> {
+    build(assets, None)
+}
+
+/// The same, with what the game calls each effect's ability in the
+/// language of `text` (`Skill/DT_GameplayAbilityTipsData`, `Name`).
+pub fn generate_named(assets: &Path, text: &Localization) -> Result<Effects, Error> {
+    build(assets, Some(text))
+}
+
+fn build(assets: &Path, text: Option<&Localization>) -> Result<Effects, Error> {
     let table = |relative: &str| rows(&assets.join("DataTable").join(relative));
     let damage = table("Skill/DT_SkillDamageData.json")?;
+    let tips = match text {
+        Some(_) => table("Skill/DT_GameplayAbilityTipsData.json")?,
+        None => Default::default(),
+    };
+    let named = |ability: &str| {
+        let (_, row) = tips
+            .iter()
+            .find(|(known, _)| known.eq_ignore_ascii_case(ability))?;
+        field_text(row.get("Name")?, text?).map(str::to_owned)
+    };
     let mut effects = Effects::default();
     for (name, row) in table("Skill/DT_GameplayEffectMappingData.json")? {
         let Some(number) = row
@@ -78,6 +101,7 @@ pub fn generate(assets: &Path) -> Result<Effects, Error> {
         effects.by_number.insert(
             number,
             Effect {
+                ability_name: ability.as_deref().and_then(named),
                 ability,
                 source: field("DamageSourceCategory", SOURCE_PREFIX),
                 element: field("DamageTypeEX", ELEMENT_PREFIX),
@@ -95,6 +119,12 @@ impl Effects {
         let lines = self.by_number.iter().map(|(number, effect)| {
             let mut fields = vec![("name", effect.name.clone())];
             fields.extend(effect.ability.clone().map(|ability| ("ability", ability)));
+            fields.extend(
+                effect
+                    .ability_name
+                    .clone()
+                    .map(|name| ("abilityName", name)),
+            );
             fields.extend(effect.source.clone().map(|source| ("source", source)));
             fields.extend(effect.element.clone().map(|element| ("element", element)));
             (number.to_string(), fields)
@@ -147,6 +177,7 @@ mod tests {
             Effect {
                 name: "GE_Player_Zankou_Branch1_Damage".to_owned(),
                 ability: Some("GA_Zankou_Melee".to_owned()),
+                ability_name: None,
                 source: Some("A".to_owned()),
                 element: Some("INCANTATION".to_owned()),
             }

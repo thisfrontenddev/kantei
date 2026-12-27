@@ -52,6 +52,10 @@ pub struct Kit {
     pub abilities: Vec<KitAbility>,
     /// The glossary terms the ability texts use.
     pub terms: Vec<KitTerm>,
+    /// Some of its text is not the game data's own: the data had it in
+    /// Chinese only, and `texts.fallback.json` supplied the English.
+    #[serde(default)]
+    pub unofficial: bool,
 }
 
 /// What switching in a character of a matching element does when the Cycle

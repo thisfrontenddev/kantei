@@ -1132,11 +1132,18 @@ characters checked but that no table spells out.
 
 What a hit is called ([`effects.rs`](crates/nte-engine/src/effects.rs)):
 
-1. the label of the kit's damage ratio that lists the effect, without "DMG
-   Ratio": `GE_Player_Zankou_Branch1_Damage` is "Flickering Shadow";
-2. else the effect's own name, cut short: `GE_Player_Nitsa_Melee1_2_Damage`
-   is "Melee1";
-3. without a report, the section its attacker started last (see Skill use).
+1. the label of the kit's damage ratio that lists the effect, cut to the
+   attack it names: `GE_Player_Zankou_Branch1_Damage` is "Flickering
+   Shadow", "Lockdown: 3rd Instance DMG Ratio (Mental) & Scattered Thoughts
+   Gained" is "Lockdown". The "extra" damage of an attack
+   (`..._Evolve_Skill_Extra_Damage`) goes by the attack's label;
+2. else the name of the effect's ability with the effect's own name cut
+   short: "Wildfire (Branch2)". A ratio labelled only "DMG Ratio" or "1st
+   Instance Ratio" names nothing and ends up here too;
+3. else, for a monster's own effect, the monster's name: "Nestbound Bird
+   (act15_reduceHP)";
+4. else the effect's own name, cut short;
+5. without a report, the section its attacker started last (see Skill use).
 
 | Capture                             | Hits by characters | With an effect number | Named by the game data |
 | ----------------------------------- | ------------------ | --------------------- | ---------------------- |
@@ -1156,11 +1163,17 @@ Hits by monsters carry no effect number that is read.
   fight its hit of 589,610 (38% of the boss's health) lands in the frame the
   bar under the boss's health empties and the screen shatters. Each
   character dealt one such hit in that fight. One fight was checked.
-- **Nitsa's names are the files' own** (`Sup_Skill2`, `UltraSkill_Psyche`):
-  the vendored game data has no English text for her kit yet. They become
-  the kit's words once an update of the data has them.
-- **`boss_33_act15_reduceHP`** is listed as a hit by the character on the
-  field (30,544 once): the boss losing health through its own mechanic.
+- **Nitsa's names come from the fallback texts** ("Dread Manifest",
+  "Lockdown"): the vendored game data has her kit in Chinese only (see
+  Character kits).
+- **The boss's own effect** (`GE_boss_33_act15_reduceHP`) is listed as a hit
+  by the character on the field (30,544 once): the boss losing health
+  through its own mechanic.
+- **An effect of another character's kit** can be dealt in the name of the
+  character on the field: Blackbird's "Forsaken Bird: Coordinated Attack"
+  was reported with Nitsa as its attacker, and counts as hers.
+- **Seen live once**: a Nestbound Bird fight on 27 December (21:26 UTC),
+  108 hits, every one named; the overlay drew them as they landed.
 - **One effect per report is assumed** when a report lists fewer effects
   than hits.
 
@@ -1408,7 +1421,9 @@ Every name is resolved through `Localization/en/game.json`
 (`--language` picks another). The files are written one id per line in a
 fixed order, so a patch shows up as a readable diff.
 
-`names.fallback.json`, in the same folder, is the one file kept by hand: it
+Two files in the same folder are kept by hand. `texts.fallback.json` holds
+English for text keys the game data has in Chinese only (see Character
+kits). `names.fallback.json`
 names ids the data tables list but the text does not name yet. The command
 says which ids are still unnamed (as of 1.6.6: `1044`, `1999`,
 `Lottery_Huili`, `fork_ellie`, `fork_nitsa`, and 148 minor items), and
@@ -1448,8 +1463,22 @@ Limits:
   and which effects carry them.
 - The match between effect names and wire sections is by name and has been
   looked at for one character, not checked hit by hit.
-- Characters newer than the extraction's English text (Nitsa, `1044`) have
-  their abilities listed without text; `nte tables` says which.
+- A character newer than the extraction's English text (`1044`) has its
+  abilities listed without text; `nte tables` says which.
+- **Nitsa's kit is from `texts.fallback.json`.** The vendored data (the
+  Chinese client's 1.6.6) has her texts in Chinese only, though the game
+  shows them in English. The file gives English for each text key the data
+  names (82 for her), and the generator uses it only where the language's
+  own file has nothing:
+  - names and row labels ("Lockdown", "Dread Manifest: 1st Instance DMG
+    Ratio") are the English client's, as two sites that reproduce its skill
+    text give them, word for word alike; none was checked on the game;
+  - descriptions are our own translation of the data's Chinese, not the
+    client's wording;
+  - formulas (`{0}%*2+{1}%`) are the data's own source text.
+
+  `nte kit` says so above such a kit, and `nte tables` lists a key as
+  unused once the game data has it, so the entry can be deleted.
 - Kits are printed by the command-line tool. The overlay does not show them.
 
 ### Looking around the game data
