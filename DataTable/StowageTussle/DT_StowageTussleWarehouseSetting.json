@@ -1,0 +1,4355 @@
+[
+  {
+    "Type": "DataTable",
+    "Name": "DT_StowageTussleWarehouseSetting",
+    "Flags": "RF_Public | RF_Standalone | RF_Transactional | RF_WasLoaded | RF_LoadCompleted",
+    "Class": "UScriptClass'DataTable'",
+    "Package": "/Game/DataTable/StowageTussle/DT_StowageTussleWarehouseSetting",
+    "Properties": {
+      "RowStruct": {
+        "ObjectName": "Class'StowageTussleWarehouseSettingConfig'",
+        "ObjectPath": "/Script/HTGame"
+      }
+    },
+    "Rows": {
+      "PVE_Monster_1_L0": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L0_Name",
+          "SourceString": "腐烂食客",
+          "LocalizedString": "腐烂食客"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 0,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_1_L1": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L1_Name",
+          "SourceString": "腐烂食客",
+          "LocalizedString": "腐烂食客"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 1,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_D03",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_1_L2": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L2_Name",
+          "SourceString": "腐烂食客",
+          "LocalizedString": "腐烂食客"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 2,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_D05",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_D03",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_1_L3": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L3_Name",
+          "SourceString": "腐烂食客",
+          "LocalizedString": "腐烂食客"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 3,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_D03",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 3
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_D05",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G13",
+            "Anchor": {
+              "X": 2,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 5
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_1_L4": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L4_Name",
+          "SourceString": "腐烂食客",
+          "LocalizedString": "腐烂食客"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 4,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D03",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_D05",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G13",
+            "Anchor": {
+              "X": 2,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 5
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_1_L5": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L5_Name",
+          "SourceString": "腐烂食客",
+          "LocalizedString": "腐烂食客"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 5,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D03",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 3
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D05",
+            "Anchor": {
+              "X": 3,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G13",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G12",
+            "Anchor": {
+              "X": 3,
+              "Y": 0
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_1_L6": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L6_Name",
+          "SourceString": "腐烂食客",
+          "LocalizedString": "腐烂食客"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 6,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G13",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G12",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 2
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D05",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 2
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D03",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_H18",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 3,
+              "Y": 4
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 3,
+              "Y": 5
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_1_L7": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L7_Name",
+          "SourceString": "腐烂食客",
+          "LocalizedString": "腐烂食客"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 7,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D05",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D03",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G12",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L0": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L0_Name",
+          "SourceString": "锈铁卫兵",
+          "LocalizedString": "锈铁卫兵"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 0,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L1": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L1_Name",
+          "SourceString": "锈铁卫兵",
+          "LocalizedString": "锈铁卫兵"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 1,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_K04",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G26",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L2": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L2_Name",
+          "SourceString": "锈铁卫兵",
+          "LocalizedString": "锈铁卫兵"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 2,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_K04",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 3
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L3": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L3_Name",
+          "SourceString": "锈铁卫兵",
+          "LocalizedString": "锈铁卫兵"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 3,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G26",
+            "Anchor": {
+              "X": 2,
+              "Y": 4
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G34",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_K04",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 3
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L4": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L4_Name",
+          "SourceString": "锈铁卫兵",
+          "LocalizedString": "锈铁卫兵"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 4,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K04",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 3
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_K02",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L5": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L5_Name",
+          "SourceString": "锈铁卫兵",
+          "LocalizedString": "锈铁卫兵"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 5,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K02",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G20",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K04",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 3,
+              "Y": 0
+            },
+            "RotationState": 3
+          }
+        ]
+      },
+      "PVE_Monster_2_L6": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L6_Name",
+          "SourceString": "锈铁卫兵",
+          "LocalizedString": "锈铁卫兵"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 6,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G20",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K02",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K04",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_H07",
+            "Anchor": {
+              "X": 3,
+              "Y": 0
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L7": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L7_Name",
+          "SourceString": "锈铁卫兵",
+          "LocalizedString": "锈铁卫兵"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 7,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K02",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G20",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L0": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L0_Name",
+          "SourceString": "筋肉绵绵",
+          "LocalizedString": "筋肉绵绵"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 0,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L1": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L1_Name",
+          "SourceString": "筋肉绵绵",
+          "LocalizedString": "筋肉绵绵"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 1,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L2": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L2_Name",
+          "SourceString": "筋肉绵绵",
+          "LocalizedString": "筋肉绵绵"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 2,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_M02",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 1
+          }
+        ]
+      },
+      "PVE_Monster_3_L3": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L3_Name",
+          "SourceString": "筋肉绵绵",
+          "LocalizedString": "筋肉绵绵"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 3,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_M02",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_M05",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_M04",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_WHITE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L4": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L4_Name",
+          "SourceString": "筋肉绵绵",
+          "LocalizedString": "筋肉绵绵"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 4,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M02",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 2,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_M05",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_M04",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L5": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L5_Name",
+          "SourceString": "筋肉绵绵",
+          "LocalizedString": "筋肉绵绵"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 5,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M02",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_GREEN",
+            "ItemID": "StowageTussleItem_M06",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M05",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G18",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M04",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 3
+          }
+        ]
+      },
+      "PVE_Monster_3_L6": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L6_Name",
+          "SourceString": "筋肉绵绵",
+          "LocalizedString": "筋肉绵绵"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 6,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M02",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M06",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G18",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M05",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 3,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M04",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 1
+          }
+        ]
+      },
+      "PVE_Monster_3_L7": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L7_Name",
+          "SourceString": "筋肉绵绵",
+          "LocalizedString": "筋肉绵绵"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 7,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M02",
+            "Anchor": {
+              "X": 3,
+              "Y": 0
+            },
+            "RotationState": 3
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 2
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M05",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M06",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M04",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 1
+          }
+        ]
+      },
+      "PVE_Monster_1_L8": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L8_Name",
+          "SourceString": "绝命毒桶",
+          "LocalizedString": "绝命毒桶"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 8,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 3
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D03",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_D05",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G12",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G13",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_H18",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 3
+          }
+        ]
+      },
+      "PVE_Monster_1_L8_B": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L8_B_Name",
+          "SourceString": "废品机关枪",
+          "LocalizedString": "废品机关枪"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 8,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 1,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G03",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G05",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G22",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 2
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_H14",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L8": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L8_Name",
+          "SourceString": "荆刺之王",
+          "LocalizedString": "荆刺之王"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 8,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 3,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 3,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G20",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G26",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G15",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_H07",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_H12",
+            "Anchor": {
+              "X": 1,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L8_B": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L8_B_Name",
+          "SourceString": "精钢处刑者",
+          "LocalizedString": "精钢处刑者"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 8,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K02",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K04",
+            "Anchor": {
+              "X": 1,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G21",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G17",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 4
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L8": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L8_Name",
+          "SourceString": "重量级冠军",
+          "LocalizedString": "重量级冠军"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 8,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M02",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G21",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G23",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G18",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_H16",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L8_B": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L8_B_Name",
+          "SourceString": "棉绒大哥大",
+          "LocalizedString": "棉绒大哥大"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 8,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M06",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M05",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G18",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G33",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G21",
+            "Anchor": {
+              "X": 1,
+              "Y": 5
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_1_L9": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L9_Name",
+          "SourceString": "绝命毒桶",
+          "LocalizedString": "绝命毒桶"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 9,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 3
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D03",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D05",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G12",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G13",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_H18",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 3
+          }
+        ]
+      },
+      "PVE_Monster_1_L9_B": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L9_B_Name",
+          "SourceString": "废品机关枪",
+          "LocalizedString": "废品机关枪"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 9,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 1,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G03",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G05",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G22",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 2
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_H14",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L9": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L9_Name",
+          "SourceString": "荆刺之王",
+          "LocalizedString": "荆刺之王"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 9,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 3,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 3,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G20",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G26",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G15",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_H07",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_H12",
+            "Anchor": {
+              "X": 1,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L9_B": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L9_B_Name",
+          "SourceString": "精钢处刑者",
+          "LocalizedString": "精钢处刑者"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 9,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K02",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K04",
+            "Anchor": {
+              "X": 1,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G21",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G17",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 4
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L9": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L9_Name",
+          "SourceString": "重量级冠军",
+          "LocalizedString": "重量级冠军"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 9,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M02",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G21",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G23",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G18",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_H16",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L9_B": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L9_B_Name",
+          "SourceString": "棉绒大哥大",
+          "LocalizedString": "棉绒大哥大"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 9,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M06",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M05",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G18",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G33",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G21",
+            "Anchor": {
+              "X": 1,
+              "Y": 5
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_1_L10": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L10_Name",
+          "SourceString": "绝命毒桶",
+          "LocalizedString": "绝命毒桶"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 10,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 3
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D03",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D05",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G12",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G13",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_H18",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 3
+          }
+        ]
+      },
+      "PVE_Monster_1_L10_B": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L10_B_Name",
+          "SourceString": "废品机关枪",
+          "LocalizedString": "废品机关枪"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 10,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 1,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G03",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G05",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G22",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 2
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_H14",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L10": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L10_Name",
+          "SourceString": "荆刺之王",
+          "LocalizedString": "荆刺之王"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 10,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 3,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 3,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G20",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G26",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G15",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_H07",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_H12",
+            "Anchor": {
+              "X": 1,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L10_B": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L10_B_Name",
+          "SourceString": "精钢处刑者",
+          "LocalizedString": "精钢处刑者"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 10,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K02",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K04",
+            "Anchor": {
+              "X": 1,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G21",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G17",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 4
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L10": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L10_Name",
+          "SourceString": "重量级冠军",
+          "LocalizedString": "重量级冠军"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 10,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M02",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G21",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G23",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G18",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_H16",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L10_B": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L10_B_Name",
+          "SourceString": "棉绒大哥大",
+          "LocalizedString": "棉绒大哥大"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 10,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M06",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M05",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G18",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G33",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G21",
+            "Anchor": {
+              "X": 1,
+              "Y": 5
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_1_L11": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L11_Name",
+          "SourceString": "绝命毒桶",
+          "LocalizedString": "绝命毒桶"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 11,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 3
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_ORANGE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D03",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D05",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G12",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G13",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_H18",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 3
+          }
+        ]
+      },
+      "PVE_Monster_1_L11_B": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_1_L11_B_Name",
+          "SourceString": "废品机关枪",
+          "LocalizedString": "废品机关枪"
+        },
+        "MonsterID": "StowageTussle_Monster_1",
+        "Level": 11,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D01",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_ORANGE",
+            "ItemID": "StowageTussleItem_D04",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_D02",
+            "Anchor": {
+              "X": 1,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G08",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G03",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G05",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G22",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 2
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_H14",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L11": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L11_Name",
+          "SourceString": "荆刺之王",
+          "LocalizedString": "荆刺之王"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 11,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 3,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 3,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G20",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_ORANGE",
+            "ItemID": "StowageTussleItem_G26",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G15",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_H07",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_H12",
+            "Anchor": {
+              "X": 1,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_BLUE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_2_L11_B": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_2_L11_B_Name",
+          "SourceString": "精钢处刑者",
+          "LocalizedString": "精钢处刑者"
+        },
+        "MonsterID": "StowageTussle_Monster_2",
+        "Level": 11,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K01",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_ORANGE",
+            "ItemID": "StowageTussleItem_K02",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K05",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K03",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_K04",
+            "Anchor": {
+              "X": 1,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G10",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G19",
+            "Anchor": {
+              "X": 0,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G21",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G17",
+            "Anchor": {
+              "X": 1,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 4
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L11": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L11_Name",
+          "SourceString": "重量级冠军",
+          "LocalizedString": "重量级冠军"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 11,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_ORANGE",
+            "ItemID": "StowageTussleItem_M02",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 2,
+              "Y": 1
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G21",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G23",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M04",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G18",
+            "Anchor": {
+              "X": 2,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_H16",
+            "Anchor": {
+              "X": 1,
+              "Y": 3
+            },
+            "RotationState": 1
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 2,
+              "Y": 3
+            },
+            "RotationState": 0
+          }
+        ]
+      },
+      "PVE_Monster_3_L11_B": {
+        "PlayerName": {
+          "TableId": "/Game/DataTable/StowageTussle/ST_StowageTussle.ST_StowageTussle",
+          "Key": "PVE_Monster_3_L11_B_Name",
+          "SourceString": "棉绒大哥大",
+          "LocalizedString": "棉绒大哥大"
+        },
+        "MonsterID": "StowageTussle_Monster_3",
+        "Level": 11,
+        "ItemData": [
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_ORANGE",
+            "ItemID": "StowageTussleItem_M01",
+            "Anchor": {
+              "X": 0,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M03",
+            "Anchor": {
+              "X": 0,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M06",
+            "Anchor": {
+              "X": 1,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_M05",
+            "Anchor": {
+              "X": 1,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G14",
+            "Anchor": {
+              "X": 0,
+              "Y": 3
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G18",
+            "Anchor": {
+              "X": 0,
+              "Y": 6
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G33",
+            "Anchor": {
+              "X": 2,
+              "Y": 0
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G07",
+            "Anchor": {
+              "X": 0,
+              "Y": 5
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G09",
+            "Anchor": {
+              "X": 1,
+              "Y": 4
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G04",
+            "Anchor": {
+              "X": 0,
+              "Y": 2
+            },
+            "RotationState": 0
+          },
+          {
+            "ItemQuality": "EItemQuality::ITEM_QUALITY_PURPLE",
+            "ItemID": "StowageTussleItem_G21",
+            "Anchor": {
+              "X": 1,
+              "Y": 5
+            },
+            "RotationState": 0
+          }
+        ]
+      }
+    }
+  }
+]
