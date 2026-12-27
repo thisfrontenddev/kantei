@@ -6,6 +6,7 @@
 //! simply reads less often and never blocks the capture thread.
 
 mod auto;
+mod break_bar;
 mod calls;
 mod clock;
 mod combat;
@@ -39,6 +40,7 @@ mod worker;
 use std::path::PathBuf;
 
 pub use auto::{AutoCaptureStatus, AutoState};
+pub use break_bar::BreakBar;
 pub use calls::{read_calls, CallGroup, CallKind, CallReport};
 pub use clock::{date_time as utc_date_time, now_us};
 pub use combat::{

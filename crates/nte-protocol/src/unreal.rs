@@ -456,10 +456,20 @@ pub struct Block {
 /// them: control messages, messages that open a channel and messages that
 /// start with an export table are laid out differently.
 pub fn content_blocks(message: &Message) -> Option<Vec<Block>> {
-    if message.control || message.open || message.has_exports {
+    if message.has_exports {
         return None;
     }
-    let mut cursor = Cursor::new(&message.data, 0, message.bit_len);
+    content_blocks_from(message, 0)
+}
+
+/// [`content_blocks`] for the rest of a message from bit `start` on: past
+/// the export table it starts with, for one that has it (see
+/// [`crate::abilities::blocks_past_exports`]).
+pub fn content_blocks_from(message: &Message, start: usize) -> Option<Vec<Block>> {
+    if message.control || message.open {
+        return None;
+    }
+    let mut cursor = Cursor::new(&message.data, start, message.bit_len);
     let mut blocks = Vec::new();
     while cursor.position < message.bit_len {
         let has_properties = cursor.bit()?;

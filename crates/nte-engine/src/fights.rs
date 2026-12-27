@@ -159,29 +159,10 @@ fn rate_start(fight: &FightLog) -> Option<(i64, i64)> {
         // The first hits are lost: count the whole fight.
         return Some((start, 0));
     }
-    let first = fight.entries.iter().find_map(|entry| match entry.what {
-        What::Hit {
-            by_player: true, ..
-        } => Some(entry.at_us.max(start)),
-        _ => None,
-    })?;
-    let changes = || {
-        fight.entries.iter().filter_map(|entry| match entry.what {
-            What::Interface { shown } => Some((entry.at_us, shown)),
-            _ => None,
-        })
-    };
-    let mut hidden_since = hidden_at_start(fight).then_some(start);
-    let mut hidden = 0;
-    for (at_us, shown) in changes().take_while(|&(at_us, _)| at_us < first) {
-        if !shown {
-            hidden_since.get_or_insert(at_us);
-        } else if let Some(since) = hidden_since.take() {
-            hidden += at_us - since;
-        }
-    }
-    hidden += hidden_since.map_or(0, |since| first - since);
-    Some((first, hidden))
+    // The live count's own reading of a timeline, so the two cannot differ.
+    let mut counted = fight.clone();
+    counted.count_rate_from_entries();
+    Some((counted.first_hit_us?, counted.paused_before_hit_us))
 }
 
 /// The game hid its interface when the fight started. That has no entry of
@@ -429,6 +410,8 @@ fn read_capture(path: &Path) -> Result<Reading, EngineError> {
         reading
             .hits
             .extend(tracker.offer(packet.ts_us, sender, &packet.payload));
+        // What a hit took from the Break bar can follow its answer.
+        tracker.complete_breaks(&mut reading.hits);
         reading.skills.extend(tracker.take_skill_uses());
         if direction != Direction::Outbound {
             if let Some(at) = location.offer(packet.ts_us, packet.src, &packet.payload) {
@@ -778,6 +761,7 @@ mod tests {
                     damage: damage as f32,
                     health_before: 9_000.0,
                     max_health: 9_000.0,
+                    critical_factor: None,
                 }],
             });
             let block = synth_call_block(256, &[(101, &report, bits)]);

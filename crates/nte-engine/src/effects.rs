@@ -34,7 +34,28 @@ const BUILTIN: &str = include_str!("../data/effects.json");
 /// emptied: in the recorded Nestbound Bird fight the hit that carries it
 /// (589,610, more than a third of the boss's health) lands on the frame the
 /// bar empties, and each of the two fights recorded has one per break.
-const COMMON: [(&str, &str); 1] = [("Buff_Tenacity_damage", "Break damage")];
+const COMMON: [(&str, &str); 1] = [(BREAK_DAMAGE, "Break damage")];
+const BREAK_DAMAGE: &str = "Buff_Tenacity_damage";
+
+/// Effects that take nothing from a Break bar: in six captures no bar went
+/// down for one, alone or among other hits, while every other hit of a
+/// character that came alone took something. Damage over time of characters
+/// not recorded yet may belong here too.
+const NO_BREAK: [&str; 3] = [
+    BREAK_DAMAGE,
+    "GE_Player_Zankou_DotDamage",
+    "GE_Player_Zankou_DotUltraDamage",
+];
+
+/// Whether the effect can take something from a Break bar.
+pub(crate) fn can_take_break(number: u32) -> bool {
+    !effect(number).is_some_and(|effect| NO_BREAK.contains(&effect.name.as_str()))
+}
+
+/// The effect is the damage of a Break.
+pub(crate) fn is_break_damage(number: u32) -> bool {
+    effect(number).is_some_and(|effect| effect.name == BREAK_DAMAGE)
+}
 
 /// What the game's damage source letters stand for. The game data has the
 /// letters only; the words are the game's own for each kind of ability,
