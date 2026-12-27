@@ -128,6 +128,14 @@ impl Auto {
         self.error = None;
     }
 
+    /// The capture `from` was ended and goes on as `to`, on another network
+    /// connection: it stays automatic if it was.
+    pub fn moved(&mut self, from: i64, to: i64) {
+        if self.started == Some(from) {
+            self.started = Some(to);
+        }
+    }
+
     /// The start asked for by [`Auto::decide`] failed.
     pub fn start_failed(&mut self, now_us: i64, error: String) {
         self.retry_at_us = Some(now_us + RETRY_AFTER_US);
@@ -208,6 +216,28 @@ mod tests {
         assert_eq!(auto.decide(ON), Action::Nothing);
         // And the next run of the game is recorded again.
         assert_eq!(auto.decide(running), Action::Start);
+    }
+
+    #[test]
+    fn a_moved_capture_stays_what_it_was() {
+        let running = Look {
+            game_running: true,
+            ..ON
+        };
+        let live = |session| Look {
+            live_session: Some(session),
+            ..running
+        };
+        let mut auto = Auto::default();
+        auto.started(7);
+        auto.moved(7, 8);
+        assert_eq!(auto.decide(live(8)), Action::Nothing);
+        assert_eq!(state(&auto, live(8)), AutoState::Capturing);
+
+        // One the user started is still not ours to stop.
+        let mut manual = Auto::default();
+        manual.moved(7, 8);
+        assert_eq!(state(&manual, live(8)), AutoState::ManualCapture);
     }
 
     #[test]

@@ -138,6 +138,7 @@ export function createMockBackend(): Backend {
     filtering: mode === "live",
     gamePids: mode === "live" ? [4242] : [],
     startedAtUs,
+    lastPacketUs: packets.at(-1)?.summary.tsUs ?? null,
     ignoredPackets: mode === "live" ? Math.floor(packets.length * 2.4) : 0,
     lastError: null,
     combat: { current: null, last: null, fights: 0, startedByHits: 0 },

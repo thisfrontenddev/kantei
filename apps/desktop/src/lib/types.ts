@@ -15,6 +15,8 @@ export interface Status {
   filtering: boolean;
   gamePids: number[];
   startedAtUs: number | null;
+  /** When the newest packet kept was sent or received. */
+  lastPacketUs?: number | null;
   ignoredPackets: number;
   lastError: string | null;
   /** Fights seen by the running capture. */

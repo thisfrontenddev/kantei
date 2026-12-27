@@ -32,7 +32,7 @@ pub(crate) struct StatsAcc {
     /// Ascending by second.
     buckets: VecDeque<RateBucket>,
     flows: HashMap<(Transport, SocketAddrV4, u16), FlowAcc>,
-    last_ts_us: Option<i64>,
+    pub last_ts_us: Option<i64>,
 }
 
 impl StatsAcc {
