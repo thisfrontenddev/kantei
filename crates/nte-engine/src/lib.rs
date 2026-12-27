@@ -13,6 +13,9 @@ mod combat_log;
 mod diagnostics;
 mod effects;
 mod engine;
+mod fights;
+#[cfg(windows)]
+mod follow;
 mod hits;
 mod hud;
 mod kits;
@@ -37,17 +40,20 @@ use std::path::PathBuf;
 
 pub use auto::{AutoCaptureStatus, AutoState};
 pub use calls::{read_calls, CallGroup, CallKind, CallReport};
-pub use clock::now_us;
+pub use clock::{date_time as utc_date_time, now_us};
 pub use combat::{
     read_fights, CombatEvent, CombatStatus, CombatTracker, Fight, FightEnd, FightReport, FightStart,
 };
 pub use combat_log::{
-    ActionView, CombatLog, CombatLogView, Dealt, Entry, FightLog, FightView, KeyView, LogFiles,
-    TargetView, WatchedKey, What, HOLD_US, LEAD_US, VIEW_ACTIONS, VIEW_FIGHTS, WATCHED_KEYS,
+    ActionView, CombatLog, CombatLogView, Dealt, Entry, FightLog, FightView, KeyView, TargetView,
+    WatchedKey, What, HOLD_US, LEAD_US, VIEW_ACTIONS, VIEW_FIGHTS, WATCHED_KEYS,
 };
 pub use diagnostics::{diagnose, Diagnostics};
 pub use effects::{effect, label as effect_label, Effect};
 pub use engine::{Engine, EngineConfig, EngineError, LiveOptions, PullReport};
+pub use fights::{
+    enemies, EnemyTaken, FightDetail, FightList, NotReread, Reread, RereadReport, StoredFight,
+};
 pub use hits::{
     read_hits, skill_label, CharacterSkills, Hit, HitCounts, HitList, HitTracker, Owner, SkillRef,
     Unit, MAX_SKILL_AGE_US,

@@ -16,8 +16,9 @@ use nte_store::Store;
 
 use crate::clock;
 use crate::combat::{CombatEvent, CombatStatus, CombatTracker};
-use crate::combat_log::CombatLog;
+use crate::combat_log::{CombatLog, FightLog};
 use crate::engine::Outcome;
+use crate::fights;
 use crate::hits::HitTracker;
 use crate::location::{self, Location, LocationTracker};
 use crate::pending::Pending;
@@ -35,8 +36,10 @@ fn lock_log(log: &Mutex<CombatLog>) -> std::sync::MutexGuard<'_, CombatLog> {
 
 /// What reads meaning out of the captured packets, and what it starts from.
 pub(crate) struct Readers {
-    /// Where pull history and the last location are kept.
+    /// Where pull history, fights and the last location are kept.
     pub store: Arc<Store>,
+    /// This capture in the database, for the fights seen in it.
+    pub session_id: i64,
     pub recorder: FightRecorder,
     /// Where the player was when an earlier capture of this game ended.
     pub carried: Option<Location>,
@@ -105,6 +108,9 @@ struct Sink {
     location: LocationTracker,
     hits: HitTracker,
     log: Arc<Mutex<CombatLog>>,
+    session_id: i64,
+    /// Fights that are over and not stored yet.
+    unsaved: Vec<FightLog>,
 }
 
 impl Sink {
@@ -191,7 +197,13 @@ impl Sink {
                     lock_log(&self.log).fight_started(fight, place);
                 }
                 CombatEvent::Exited(fight) => {
-                    lock_log(&self.log).fight_ended(fight);
+                    {
+                        let mut log = lock_log(&self.log);
+                        if let Some(video) = self.recorder.recording() {
+                            log.set_video(video.to_owned());
+                        }
+                        log.fight_ended(fight);
+                    }
                     tracing::info!(
                     seconds = (fight.ended_at_us.unwrap_or(fight.started_at_us) - fight.started_at_us) / 1_000_000,
                     hit_reports = fight.hit_reports,
@@ -206,6 +218,21 @@ impl Sink {
             state::lock(&self.shared).combat = self.combat_published.clone();
         }
         self.publish_recording();
+    }
+
+    /// Store the fights that are over. One that could not be stored is tried
+    /// again the next time.
+    fn save_fights(&mut self, now_us: i64) {
+        // Taken first: the log is not held while the database is written.
+        let finished = lock_log(&self.log).take_finished(now_us);
+        self.unsaved.extend(finished);
+        while let Some(fight) = self.unsaved.first() {
+            if let Err(e) = fights::keep(&self.pulls.store, Some(self.session_id), fight) {
+                tracing::warn!("could not store a fight: {e}");
+                break;
+            }
+            self.unsaved.remove(0);
+        }
     }
 
     fn publish_recording(&mut self) {
@@ -230,6 +257,7 @@ pub(crate) fn run(
 ) -> Outcome {
     let Readers {
         store,
+        session_id,
         mut recorder,
         carried,
         log,
@@ -250,6 +278,8 @@ pub(crate) fn run(
         location: LocationTracker::starting_at(carried),
         hits: HitTracker::new(),
         log,
+        session_id,
+        unsaved: Vec::new(),
     };
     let mut pending = Pending::default();
     let mut ignored: u64 = 0;
@@ -297,6 +327,7 @@ pub(crate) fn run(
             sink.publish_combat(ended.as_slice());
             sink.recorder.tick(now_us);
             sink.publish_recording();
+            sink.save_fights(now_us);
             if ignored > 0 {
                 state::lock(&sink.shared).ignored_packets += ignored;
                 ignored = 0;
@@ -336,6 +367,7 @@ pub(crate) fn run(
     sink.pulls.flush();
     let ended = sink.combat.finish(clock::now_us());
     sink.publish_combat(ended.as_slice());
+    sink.save_fights(i64::MAX);
     sink.recorder.finish();
     sink.publish_recording();
     sink.outcome.pulls_saved = sink.pulls.saved;

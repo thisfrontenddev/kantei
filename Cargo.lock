@@ -1930,6 +1930,7 @@ dependencies = [
  "ctrlc",
  "nte-engine",
  "nte-gamedata",
+ "serde_json",
  "tracing-subscriber",
 ]
 

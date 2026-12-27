@@ -4,6 +4,7 @@
 
 import type { Backend } from "./backend";
 import { byteToHex } from "./format";
+import { createMockFights } from "./mockFights";
 import { MOCK_AFTER_FIGHT_US, MOCK_IN_FIGHT_US, mockOverlayState } from "./mockOverlay";
 import { createMockPullReport } from "./mockPulls";
 import type {
@@ -137,6 +138,7 @@ export function createMockBackend(): Backend {
     filtering: mode === "live",
     gamePids: mode === "live" ? [4242] : [],
     startedAtUs,
+    lastPacketUs: packets.at(-1)?.summary.tsUs ?? null,
     ignoredPackets: mode === "live" ? Math.floor(packets.length * 2.4) : 0,
     lastError: null,
     combat: { current: null, last: null, fights: 0, startedByHits: 0 },
@@ -330,6 +332,7 @@ export function createMockBackend(): Backend {
     sessions: async () => [],
     openSession: async () => status(),
     openCaptureFile: async () => null,
+    ...createMockFights(nowUs()),
     pullReport: async (session) => createMockPullReport(session),
     loadSample: async () => {
       // Whole seconds, so the first and last chart buckets are complete.

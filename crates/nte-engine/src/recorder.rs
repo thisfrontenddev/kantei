@@ -43,7 +43,7 @@ const FRAMES_PER_SECOND: u32 = 20;
 #[cfg(windows)]
 pub(crate) const GAME_WINDOW_CLASS: &str = "UnrealWindow";
 const STAMP_FONT: &str = "C:/Windows/Fonts/consola.ttf";
-const LOG_NAME: &str = "fights.jsonl";
+pub(crate) const LOG_NAME: &str = "fights.jsonl";
 const HARDWARE_ENCODER: &str = "h264_nvenc";
 /// A recording that ends by itself sooner than this never really started.
 const FAILED_WITHIN: Duration = Duration::from_secs(3);

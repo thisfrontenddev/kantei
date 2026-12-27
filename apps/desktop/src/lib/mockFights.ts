@@ -1,0 +1,339 @@
+// Made-up fights for the browser preview of the Fights page: a boss, several
+// enemies at once, a fight with no hits, a long quiet one and an old one
+// whose capture is gone. Never used inside the Tauri shell.
+
+import type { Backend } from "./backend";
+import type { EnemyTaken, FightDetail, FightEntry, Place, StoredFight } from "./types";
+
+const SECOND = 1_000_000;
+const HOUR = 3_600 * SECOND;
+
+interface Move {
+  key: string;
+  action: string;
+  held: number;
+  section: string;
+  attack: string;
+  /** Damage of one hit, before the random part. */
+  damage: number;
+  hits: number;
+  /** Seconds the move takes. */
+  takes: number;
+  /** The game hides its interface for this long first. */
+  hides?: number;
+}
+
+const MOVES: Record<string, Move[]> = {
+  Zankou: [
+    move("LMB", "Attack", 0.12, "Melee1", "Wildfire", 2_300, 2, 0.6),
+    move("LMB", "Attack", 0.94, "Branch1", "Flickering Shadow", 4_100, 3, 1.4),
+    move("E", "Skill", 0.2, "PowerSkill1", "Burning Trail", 14_000, 4, 1.8),
+    move("Q", "Ultimate", 0.25, "UltraSkill", "Pyre of the Last Lantern", 148_000, 2, 2.4, 3.1),
+  ],
+  Nitsa: [
+    move("LMB", "Attack", 0.15, "Melee2", "Paper Cut", 3_200, 1, 0.5),
+    move("E", "Skill", 0.2, "Skill1", "Moonlit Ledger", 43_000, 1, 1.2),
+    move("E", "Skill", 0.2, "Skill3", "Moonlit Ledger: Final Entry", 128_000, 1, 1.6),
+  ],
+  Blackbird: [
+    move("E", "Skill", 0.2, "Skill1", "Coordinated Attack", 9_800, 5, 1.1),
+    move("RMB", "Dodge", 0.14, "FrontEvade", "Feather Counter", 21_000, 1, 0.9),
+  ],
+};
+
+function move(
+  key: string,
+  action: string,
+  held: number,
+  section: string,
+  attack: string,
+  damage: number,
+  hits: number,
+  takes: number,
+  hides?: number,
+): Move {
+  return { key, action, held, section, attack, damage, hits, takes, hides };
+}
+
+interface Plan {
+  hoursAgo: number;
+  seconds: number;
+  place: Place | null;
+  team: string[];
+  enemies: string[];
+  /** How many of them are defeated, first ones first. */
+  defeated: number;
+  /** Nobody hits anything before this second. */
+  quiet?: number;
+  /** Nobody hits anything after this second. */
+  until?: number;
+  video?: "there" | "deleted";
+  /** The capture it came from is still there. */
+  capture: boolean;
+}
+
+const BIRD: Place = {
+  kind: "activity",
+  id: "Sample_WorldBoss",
+  name: "Nestbound Bird",
+  category: "Anomaly Hunt",
+};
+const TRICKS: Place = {
+  kind: "instance",
+  id: "Sample_Equipment",
+  name: "Clock Tricks",
+  category: "Sample Domain",
+  level: 6,
+};
+
+const PLANS: Plan[] = [
+  {
+    hoursAgo: 0.2,
+    seconds: 8,
+    place: { kind: "openWorld" },
+    team: [],
+    enemies: [],
+    defeated: 0,
+    capture: true,
+  },
+  {
+    hoursAgo: 0.6,
+    seconds: 68.4,
+    place: BIRD,
+    team: ["Zankou", "Nitsa", "Blackbird"],
+    enemies: ["Nestbound Bird"],
+    defeated: 1,
+    video: "there",
+    capture: true,
+  },
+  {
+    hoursAgo: 1.4,
+    seconds: 24.7,
+    place: TRICKS,
+    team: ["Zankou", "Nitsa"],
+    enemies: ["Octowpus", "Octowpus 2", "Octowpus 3", "Cone Head", "Cone Head 2", "Shutterling"],
+    defeated: 4,
+    video: "deleted",
+    capture: true,
+  },
+  {
+    hoursAgo: 3,
+    seconds: 3.6,
+    place: { kind: "openWorld" },
+    team: ["Zankou"],
+    enemies: ["Shutterling"],
+    defeated: 1,
+    capture: true,
+  },
+  {
+    hoursAgo: 25,
+    seconds: 302.6,
+    place: { ...BIRD, name: "Black Tome" },
+    team: ["Zankou", "Nitsa"],
+    enemies: ["Black Tome"],
+    defeated: 0,
+    quiet: 111,
+    until: 138,
+    capture: true,
+  },
+  {
+    hoursAgo: 73,
+    seconds: 16.2,
+    place: null,
+    team: ["Nitsa"],
+    enemies: ["Cone Head", "Cone Head 2"],
+    defeated: 2,
+    capture: false,
+  },
+];
+
+function make(id: number, plan: Plan, nowUs: number, random: () => number): FightDetail {
+  const startedAtUs = Math.round(nowUs - plan.hoursAgo * HOUR);
+  const endedAtUs = startedAtUs + Math.round(plan.seconds * SECOND);
+  const entries: FightEntry[] = [];
+  const at = (seconds: number) => startedAtUs + Math.round(seconds * SECOND);
+  const taken = new Map<string, EnemyTaken>();
+  const dealt = new Map<string, { damage: number; hits: number }>();
+  const until = (plan.until ?? plan.seconds) - 2;
+  let pausedUs = 0;
+  let t = plan.quiet ?? 0;
+  let turn = 0;
+  if (plan.team.length === 0) {
+    entries.push({ atUs: at(1.2), kind: "input", key: "W", action: null, heldUs: 2_400_000 });
+    entries.push({ atUs: at(4.1), kind: "input", key: "Space", action: "Jump", heldUs: 90_000 });
+  }
+  while (plan.team.length > 0 && t < until) {
+    const who = plan.team[Math.floor(turn / 5) % plan.team.length] ?? "";
+    if (turn > 0 && turn % 5 === 0 && plan.team.length > 1) {
+      const key = String(plan.team.indexOf(who) + 1);
+      entries.push({ atUs: at(t), kind: "input", key, action: "Switch", heldUs: 110_000 });
+      t += 0.3;
+    }
+    const moves = MOVES[who] ?? [];
+    const pick = moves[Math.floor(random() ** 1.4 * moves.length)];
+    turn += 1;
+    if (!pick) break;
+    entries.push({
+      atUs: at(t - 0.06),
+      kind: "input",
+      key: pick.key,
+      action: pick.action,
+      heldUs: Math.round((pick.held + random() * 0.05) * SECOND),
+    });
+    entries.push({
+      atUs: at(t),
+      kind: "skill",
+      character: who,
+      section: pick.section,
+      ability: null,
+    });
+    if (pick.hides && t + pick.hides < until) {
+      entries.push({ atUs: at(t + 0.1), kind: "interface", shown: false });
+      t += pick.hides;
+      entries.push({ atUs: at(t), kind: "interface", shown: true });
+      pausedUs += Math.round((pick.hides - 0.1) * SECOND);
+    }
+    for (let index = 0; index < pick.hits; index++) {
+      const alive = plan.enemies.filter((name) => !taken.get(name)?.defeated);
+      // An area attack finds two of them.
+      for (const target of alive.slice(0, pick.hits > 2 ? 2 : 1)) {
+        const damage = Math.round(pick.damage * (0.85 + random() * 0.4));
+        const enemy = taken.get(target) ?? { name: target, damage: 0, hits: 0, defeated: false };
+        enemy.damage += damage;
+        enemy.hits += 1;
+        const its = dealt.get(who) ?? { damage: 0, hits: 0 };
+        its.damage += damage;
+        its.hits += 1;
+        dealt.set(who, its);
+        // Enough for one of many; the last is left to the fight's end.
+        const done = [...taken.values()].filter((one) => one.defeated).length;
+        enemy.defeated =
+          plan.enemies.length > 1 &&
+          done < plan.defeated &&
+          enemy.damage > 160_000 / plan.team.length;
+        taken.set(target, enemy);
+        entries.push({
+          atUs: at(t + 0.25 + (index * pick.takes) / (pick.hits + 1)),
+          kind: "hit",
+          attacker: who,
+          ...(pick.attack === "Coordinated Attack" ? { reportedBy: "Zankou" } : {}),
+          target,
+          damage,
+          effect: `GE_Sample_${who}_${pick.section}_Damage`,
+          dealtBy: pick.attack,
+          after: pick.section,
+          defeated: enemy.defeated,
+          byPlayer: true,
+        });
+      }
+    }
+    if (turn % 7 === 3) {
+      entries.push({
+        atUs: at(t + 0.4),
+        kind: "hit",
+        attacker: plan.enemies[0] ?? "",
+        target: who,
+        damage: Math.round(900 + random() * 1_500),
+        effect: null,
+        dealtBy: null,
+        after: null,
+        defeated: false,
+        byPlayer: false,
+      });
+    }
+    t += pick.takes;
+  }
+  entries.sort((a, b) => a.atUs - b.atUs);
+  // One enemy alone is defeated by the last hit.
+  const hits = entries.filter((entry) => entry.kind === "hit").filter((hit) => hit.byPlayer);
+  const last = hits.at(-1);
+  const only = plan.enemies.length === 1 && last && taken.get(last.target);
+  if (only && plan.defeated > 0) {
+    last.defeated = true;
+    only.defeated = true;
+  }
+  const firstHitUs = hits[0]?.atUs ?? null;
+  return {
+    id,
+    sessionId: plan.capture ? 40 - Math.floor(plan.hoursAgo) : null,
+    rereadAtUs: null,
+    fight: {
+      index: id,
+      startedAtUs,
+      endedAtUs,
+      hits: hits.length,
+      damage: hits.reduce((sum, hit) => sum + hit.damage, 0),
+      dealt: [...dealt].map(([name, its]) => ({ name, ...its })),
+      pausedUs,
+      pausedSinceUs: null,
+      // On the summary the app sends; the overlay's own type may lack them.
+      ...{ firstHitUs, pausedBeforeHitUs: 0 },
+      place: plan.place,
+      ...(plan.video ? { video: `fight-sample-${id}.mkv` } : {}),
+      dropped: 0,
+      enemies: [...taken.values()].sort((a, b) => b.damage - a.damage),
+    },
+    entries,
+    videoExists: plan.video === "there",
+    capture: plan.capture ? "C:\\Users\\you\\captures\\sample.pcap" : null,
+  };
+}
+
+/** The part of the simulated backend that holds fights. */
+export function createMockFights(
+  nowUs: number,
+): Pick<Backend, "fights" | "fight" | "rereadFights" | "openFightVideo"> {
+  let seed = 0x4649_4748;
+  const random = () => {
+    seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
+    return seed / 0x1_0000_0000;
+  };
+  const fights = PLANS.map((plan, index) => make(PLANS.length - index, plan, nowUs, random));
+  let revision = 1;
+  const find = (id: number) => {
+    const fight = fights.find((one) => one.id === id);
+    if (!fight) throw new Error(`no fight ${id} is stored`);
+    return fight;
+  };
+  return {
+    fights: async (limit, known) => {
+      if (known === String(revision)) return null;
+      const listed: StoredFight[] = fights.map(({ id, sessionId, rereadAtUs, fight }) => ({
+        id,
+        sessionId,
+        rereadAtUs,
+        fight,
+      }));
+      return { revision: String(revision), total: fights.length, fights: listed.slice(0, limit) };
+    },
+    fight: async (id) => ({ ...find(id) }),
+    rereadFights: async (id) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const asked = id === null ? fights : [find(id)];
+      const readable = asked.filter((one) => one.capture !== null);
+      for (const one of readable) one.rereadAtUs = Date.now() * 1_000;
+      revision += 1;
+      return {
+        read: readable.map(({ id: which, fight }) => ({
+          id: which,
+          startedAtUs: fight.startedAtUs,
+          // One of them finds hits the first reading had missed.
+          hitsBefore: which === 4 ? fight.hits - 11 : fight.hits,
+          hitsAfter: fight.hits,
+          damageBefore: which === 4 ? fight.damage - 86_420 : fight.damage,
+          damageAfter: fight.damage,
+        })),
+        failed: asked
+          .filter((one) => one.capture === null)
+          .map(({ id: which, fight }) => ({
+            id: which,
+            startedAtUs: fight.startedAtUs,
+            reason: "the capture it was seen in is not known",
+          })),
+      };
+    },
+    openFightVideo: async () => {
+      throw new Error("the browser preview has no videos to open");
+    },
+  };
+}

@@ -140,6 +140,17 @@ describe("overlayView", () => {
     expect(view.headline).toBe("Waiting for the game");
   });
 
+  it("says so when the game runs but nothing of it arrives", () => {
+    const heard = { startedAtUs: 100 * SECOND, lastPacketUs: 150 * SECOND };
+    expect(overlayView(status(heard), 159 * SECOND).headline).toBe("Out of combat");
+    const view = overlayView(status(heard), 160 * SECOND);
+    expect([view.tone, view.headline]).toEqual(["waiting", "No game traffic"]);
+    // A capture that has heard nothing yet counts from its start.
+    const deaf = status({ startedAtUs: 100 * SECOND, lastPacketUs: null });
+    expect(overlayView(deaf, 105 * SECOND).headline).toBe("Out of combat");
+    expect(overlayView(deaf, 111 * SECOND).headline).toBe("No game traffic");
+  });
+
   it("shows a fight in progress, where it is and that it is recorded", () => {
     const view = overlayView(
       status({

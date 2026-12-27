@@ -2,8 +2,9 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "../components/ui";
 import { isTauri } from "../lib/backend";
 import { combatLabel } from "../lib/combat";
-import { placeDetail, placeLabel } from "../lib/overlay";
+import { hearsNothing, placeDetail, placeLabel } from "../lib/overlay";
 import { startPolling, useStore, type View } from "../state/store";
+import { FightsPage } from "./FightsPage";
 import { LivePage } from "./LivePage";
 import { PullsPage } from "./PullsPage";
 import { SessionsPage } from "./SessionsPage";
@@ -13,6 +14,7 @@ const INFO_REFRESH_MS = 5_000;
 
 const VIEWS: { value: View; label: string }[] = [
   { value: "live", label: "Live" },
+  { value: "fights", label: "Fights" },
   { value: "pulls", label: "Pulls" },
   { value: "sessions", label: "Sessions" },
   { value: "settings", label: "Settings" },
@@ -20,6 +22,7 @@ const VIEWS: { value: View; label: string }[] = [
 
 const PAGES: Record<View, () => ReactNode> = {
   live: LivePage,
+  fights: FightsPage,
   pulls: PullsPage,
   sessions: SessionsPage,
   settings: SettingsPage,
@@ -34,8 +37,13 @@ function StatusPill() {
   let text = "Idle";
   if (status?.mode === "live") {
     const waiting = status.filtering && status.gamePids.length === 0;
-    tone = waiting ? "bg-warning" : "bg-good";
-    text = waiting ? "Capturing · waiting for the game" : "Capturing";
+    const silent = hearsNothing(status, Date.now() * 1000);
+    tone = waiting || silent ? "bg-warning" : "bg-good";
+    text = waiting
+      ? "Capturing · waiting for the game"
+      : silent
+        ? "Capturing · nothing from the game"
+        : "Capturing";
   } else if (status?.source) {
     text = status.source === "sample" ? "Viewing synthetic sample" : "Viewing a recorded capture";
   }
