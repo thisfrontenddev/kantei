@@ -69,6 +69,20 @@ const MIGRATIONS: &[&str] = &[
          seen_at_us        INTEGER NOT NULL
      ) STRICT, WITHOUT ROWID;
      UPDATE capture_session SET pulls_imported = 0;",
+    // 5: every fight, as JSON written by nte-engine: `entries` is the fight's
+    // timeline, `summary` everything else, so a list never reads timelines.
+    // `saved_at_us` is when the row was last written.
+    "CREATE TABLE fight (
+         id            INTEGER PRIMARY KEY,
+         started_at_us INTEGER NOT NULL UNIQUE,
+         ended_at_us   INTEGER,
+         session_id    INTEGER REFERENCES capture_session (id),
+         saved_at_us   INTEGER NOT NULL,
+         reread_at_us  INTEGER,
+         summary       TEXT    NOT NULL,
+         entries       TEXT    NOT NULL
+     ) STRICT;
+     CREATE INDEX fight_saved ON fight (saved_at_us);",
 ];
 
 /// Separates item ids in the `pull.items` column.
@@ -133,6 +147,43 @@ pub struct BoardStateRow {
     pub unknown: i32,
     /// When a capture saw it, microseconds since the Unix epoch.
     pub seen_at_us: i64,
+}
+
+/// One stored fight, without its timeline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FightRow {
+    pub id: i64,
+    pub started_at_us: i64,
+    /// The capture it was seen in, when that is known.
+    pub session_id: Option<i64>,
+    /// When it was last read again from its capture; `None` for a fight as
+    /// the live run recorded it.
+    pub reread_at_us: Option<i64>,
+    pub summary: String,
+}
+
+impl FightRow {
+    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            started_at_us: row.get(1)?,
+            session_id: row.get(2)?,
+            reread_at_us: row.get(3)?,
+            summary: row.get(4)?,
+        })
+    }
+}
+
+const FIGHT_COLUMNS: &str = "id, started_at_us, session_id, reread_at_us, summary";
+
+/// A fight to store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewFight {
+    pub started_at_us: i64,
+    pub ended_at_us: Option<i64>,
+    pub session_id: Option<i64>,
+    pub summary: String,
+    pub entries: String,
 }
 
 fn read_pull_boards(connection: &Connection) -> Result<Vec<PullBoard>, StoreError> {
@@ -347,6 +398,94 @@ impl Store {
             .query_map([], SessionRow::from_row)?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
+    }
+
+    /// The session that was recording at `at_us`, if any.
+    pub fn session_at(&self, at_us: i64) -> Result<Option<i64>, StoreError> {
+        Ok(self
+            .lock()
+            .query_row(
+                "SELECT id FROM capture_session
+                 WHERE started_at_us <= ?1 AND (ended_at_us IS NULL OR ended_at_us >= ?1)
+                 ORDER BY started_at_us DESC LIMIT 1",
+                params![at_us],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Store a fight. A fight that started at the same microsecond is the
+    /// same fight: what is stored stays, and this returns false.
+    pub fn add_fight(&self, fight: &NewFight, now_us: i64) -> Result<bool, StoreError> {
+        let added = self.lock().execute(
+            "INSERT INTO fight (started_at_us, ended_at_us, session_id, saved_at_us, summary, entries)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (started_at_us) DO NOTHING",
+            params![
+                fight.started_at_us,
+                fight.ended_at_us,
+                fight.session_id,
+                now_us,
+                fight.summary,
+                fight.entries
+            ],
+        )?;
+        Ok(added > 0)
+    }
+
+    /// Put what a new reading of its capture gave in place of a fight's
+    /// record.
+    pub fn replace_fight(
+        &self,
+        id: i64,
+        session_id: i64,
+        summary: &str,
+        entries: &str,
+        now_us: i64,
+    ) -> Result<(), StoreError> {
+        self.lock().execute(
+            "UPDATE fight SET session_id = ?2, summary = ?3, entries = ?4,
+                 saved_at_us = ?5, reread_at_us = ?5 WHERE id = ?1",
+            params![id, session_id, summary, entries, now_us],
+        )?;
+        Ok(())
+    }
+
+    /// The latest `limit` fights, newest first.
+    pub fn fights(&self, limit: usize) -> Result<Vec<FightRow>, StoreError> {
+        let connection = self.lock();
+        let mut statement = connection.prepare(&format!(
+            "SELECT {FIGHT_COLUMNS} FROM fight ORDER BY started_at_us DESC LIMIT ?1"
+        ))?;
+        let rows = statement
+            .query_map(
+                params![i64::try_from(limit).unwrap_or(i64::MAX)],
+                FightRow::from_row,
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// One fight and its timeline.
+    pub fn fight(&self, id: i64) -> Result<Option<(FightRow, String)>, StoreError> {
+        Ok(self
+            .lock()
+            .query_row(
+                &format!("SELECT {FIGHT_COLUMNS}, entries FROM fight WHERE id = ?1"),
+                params![id],
+                |row| Ok((FightRow::from_row(row)?, row.get(5)?)),
+            )
+            .optional()?)
+    }
+
+    /// How many fights are stored, and when one was last written. Together
+    /// they change whenever the list of fights does.
+    pub fn fights_state(&self) -> Result<(i64, i64), StoreError> {
+        Ok(self.lock().query_row(
+            "SELECT COUNT(*), COALESCE(MAX(saved_at_us), 0) FROM fight",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
     }
 
     /// Sessions whose pull history has not been copied into the `pull` table
@@ -629,6 +768,53 @@ mod tests {
         assert_eq!(waiting(&store), [newer]);
         store.reset_pull_imports().unwrap();
         assert_eq!(waiting(&store), [older, newer]);
+    }
+
+    #[test]
+    fn fights_are_stored_once_listed_newest_first_and_replaced() {
+        let store = Store::open_in_memory().unwrap();
+        let session = store.create_session(50, "a.pcap").unwrap();
+        let fight = |started_at_us: i64, summary: &str| NewFight {
+            started_at_us,
+            ended_at_us: Some(started_at_us + 10),
+            session_id: Some(session),
+            summary: summary.to_owned(),
+            entries: format!("[\"{summary}\"]"),
+        };
+        assert_eq!(store.fights_state().unwrap(), (0, 0));
+        assert!(store.add_fight(&fight(100, "first"), 1_000).unwrap());
+        assert!(store.add_fight(&fight(200, "second"), 1_001).unwrap());
+        // The same fight again changes nothing.
+        assert!(!store.add_fight(&fight(100, "again"), 1_002).unwrap());
+        assert_eq!(store.fights_state().unwrap(), (2, 1_001));
+
+        let listed = store.fights(10).unwrap();
+        let names: Vec<_> = listed.iter().map(|row| row.summary.as_str()).collect();
+        assert_eq!(names, ["second", "first"]);
+        assert_eq!(store.fights(1).unwrap().len(), 1);
+
+        let first = listed[1].id;
+        store
+            .replace_fight(first, session, "better", "[]", 2_000)
+            .unwrap();
+        let (row, entries) = store.fight(first).unwrap().unwrap();
+        assert_eq!((row.summary.as_str(), entries.as_str()), ("better", "[]"));
+        assert_eq!((row.started_at_us, row.reread_at_us), (100, Some(2_000)));
+        assert_eq!(store.fights_state().unwrap(), (2, 2_000));
+        assert!(store.fight(99).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_moment_belongs_to_the_session_recording_then() {
+        let store = Store::open_in_memory().unwrap();
+        let first = store.create_session(100, "a.pcap").unwrap();
+        store.finish_session(first, 200, 1, 1).unwrap();
+        let second = store.create_session(300, "b.pcap").unwrap();
+        assert_eq!(store.session_at(99).unwrap(), None);
+        assert_eq!(store.session_at(150).unwrap(), Some(first));
+        assert_eq!(store.session_at(250).unwrap(), None);
+        // Still recording, or never closed.
+        assert_eq!(store.session_at(9_999).unwrap(), Some(second));
     }
 
     #[test]

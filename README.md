@@ -58,10 +58,11 @@ Captures contain your account's traffic. They stay on this machine, and
 | Mystery Box request recognizer                                                                                                                                                  | From community notes, **unverified**                                                                                                                                                                                                                                |
 | Game channel framing: packets, messages, remote calls (`nte calls`)                                                                                                             | Built; 11,072 of 11,076 real packets split exactly                                                                                                                                                                                                                  |
 | In combat or not (`nte fights`, header indicator during a capture)                                                                                                              | Works live: the running app saw real fights start and end as they happened. In one instance fight the game sent no enter call, and the fight was noticed at its first hit instead                                                                                   |
-| Record fights (debug setting: a screen recording per fight, plus a fight log)                                                                                                   | Works: the installed app recorded a real fight from its first hit to 3 s after its end                                                                                                                                                                              |
+| Record fights (debug setting: a screen recording per fight)                                                                                                                     | Works: the installed app recorded a real fight from its first hit to 3 s after its end                                                                                                                                                                              |
 | Hits: who hit whom, damage, health left, max health (`nte hits`)                                                                                                                | Decoded from capture files: all 1,251 server answers in six captures read to the last bit, and six numbers read off a fight video match. Not in the running app yet                                                                                                 |
 | What dealt a hit: the game's damage effect, named in the hit report (`nte hits`, overlay, fight log)                                                                            | Decoded: all 843 hits by characters in five captures carry the effect's number, and the game data names every one. Shown by the kit's word for it ("Flickering Shadow") where the kit has English text, else by the effect's own name                               |
-| Overlay damage meter per fight (with what each enemy took from an action) and keys held; the full record of presses, skill calls and hits goes to `recordings/fight-*.log.json` | Works live: see "Overlay". The per-enemy lines are new and not seen on the game yet                                                                                                                                                                                 |
+| Overlay damage meter per fight (with what each enemy took from an action) and keys held                                                                                         | Works live: see "Overlay". The per-enemy lines are new and not seen on the game yet                                                                                                                                                                                 |
+| Fights page: every fight kept, videos or not, with its damage by character, attack, enemy and time, and a timeline of key presses, skill calls and hits (the app and `nte log`) | Built and checked on 13 fights the app had logged and on the captures 11 of them came from: see "Fights page". Not run in the installed app yet                                                                                                                     |
 | Enemy names: which monster a hit's target is (`nte hits`, overlay, fight log)                                                                                                   | From the spawner, the instance stage or the boss arena: every target named in five captures (open world, Sculpture Gallery, "Beyond the Rails", Nestbound Bird), 10 of 39 in two others. Not seen live yet                                                          |
 | Character kits: the game's ability texts and damage ratios (`nte kit`)                                                                                                          | Generated from the game data for 35 characters; Nitsa and one other have no English text in it yet                                                                                                                                                                  |
 | Combat: critical hits, element, attribute changes                                                                                                                               | Found in the traffic or not looked for, **not decoded**                                                                                                                                                                                                             |
@@ -135,6 +136,9 @@ cargo run -p nte-cli -- calls <file.pcap> --from 185 --to 215   # remote calls i
 cargo run -p nte-cli -- fights <file.pcap>    # when each fight started and ended
 cargo run -p nte-cli -- hits <file.pcap>      # every hit, fight by fight, with totals per character
 cargo run -p nte-cli -- hits <file.pcap> --fight 2 --limit 0 --csv exports/hits.csv
+cargo run -p nte-cli -- log                   # the stored fights, newest first
+cargo run -p nte-cli -- log 12 --json exports/fight.json   # one fight; its whole record to a file
+cargo run -p nte-cli -- log 12 --reread       # its hits again from its capture; without a number, every fight's
 cargo run -p nte-cli -- kit Zankou            # what the game says a character's abilities do
 cargo run -p nte-cli -- record-fights on      # the debug setting; `off`, or nothing to show it
 cargo run -p nte-cli -- record <out.mkv>      # 4 s test video of the game's monitor
@@ -358,6 +362,18 @@ Known limits of this capture method:
   shows outbound traffic only, that is the likely cause; an Npcap backend is the
   planned fix.
 - Loopback traffic is not seen.
+- A capture listens on one network address. When that changes while the app
+  runs (a VPN connects or drops), the app ends the capture and starts a new
+  one on the address now in use, about 5 to 7 seconds after the game went
+  quiet on the old one (`follow.rs`). A fight going on at that moment is
+  stored in two parts. `nte capture` does not do this: start it again.
+- When the game runs and nothing of it has arrived for 10 seconds, the
+  header says "nothing from the game" and the overlay "No game traffic".
+
+  Both come from 27 December 2026, when a VPN was disconnected during a
+  capture: the app kept listening on the VPN's address for over ten minutes
+  without a word. The rules are tested, moving a real
+  capture is not.
 
 Data is stored under `%APPDATA%\dev.ntecompanion.desktop` (override with
 `NTE_COMPANION_DATA_DIR` or `--data-dir`): capture files in `captures\`, the
@@ -371,7 +387,8 @@ running with administrator rights it looks for `HTGame.exe` every two seconds:
 
 - The game starts: a capture starts. Starting with the game matters, because
   the login data (stats, board counters) is only sent once.
-- The game exits: the capture it started is stopped. One session per game run.
+- The game exits: the capture it started is stopped. One session per game run,
+  or more when the network connection changed (see "Capturing").
 - You stop that capture yourself: it stays stopped until the game is started
   again or the switch is turned off and on.
 - A capture ends on its own or cannot start: it is tried again after 15
@@ -560,8 +577,8 @@ capture started by the app, the header shows "In combat" with a running
 count of seconds, or the number of fights so far. The running app has seen a
 real fight start and end as it happened (its log and the fight log agree with
 the capture); the header indicator itself has not been looked at. Not done:
-nothing is stored in the database, and the call
-number has to be found again after a game update that changes that class.
+the call number has to be found again after a game update that changes that
+class.
 
 ### Where you are
 
@@ -675,7 +692,7 @@ what the app read from the network next to what happened on screen:
   that the game files under one name ("Flickering Shadow") and that landed
   within 3 seconds of each other. When an action damaged two or more
   enemies, each gets a line under it with what it took (up to four, then
-  "+N more"). Hit counts are not drawn; they are in the fight log and in
+  "+N more"). Hit counts are not drawn; they are on the Fights page and in
   `nte hits`. Actions take six lines at most. The fight before stays as
   one dim line. A finished fight stays until the next one starts, and each
   fight is its own section: leaving combat closes it. Nothing is drawn
@@ -684,8 +701,8 @@ what the app read from the network next to what happened on screen:
   pills, or drawn as a keyboard (see "Key layout" below).
 
 Everything else the app knows about a fight (every key press with its hold
-time, every skill call, every hit) is not drawn: it goes to the fight's
-`.log.json` next to its video (see "Recording fights"). A fight's record
+time, every skill call, every hit) is not drawn: it is stored, and shown on
+the Fights page (see "Fights page"). A fight's record
 also takes the key presses and skill calls of the 2 seconds before the
 fight started, since the first hit follows the input that caused it, and
 hits up to 2 seconds after its end. Totals count hits dealt by your
@@ -708,7 +725,7 @@ matches the video.
   back. A hide is noticed about 0.17 s late and is dated back by that
   much. The HUD was hidden for about 2 s of each of those 3-second gaps,
   so the rate still counts the rest of the wind-up.
-- **In the log.** Each fight's `.log.json` has `pausedUs` and an
+- **In the log.** Each fight's record has `pausedUs` and an
   `interface` entry at every hide and return.
 - **Not checked live**: this was built after the recorded fights; the
   figures above come from their logs and videos.
@@ -945,11 +962,11 @@ A debug setting, off by default: Settings → Debugging → "Record fights", or
   in microseconds), what started and ended it, how many hit reports it had,
   and the name of its video.
 
-- each fight also gets `fight-<UTC date>-<time>.log.json`: everything the
-  overlay's combat section held for it (key presses with hold times, skill
-  calls, hits, totals per character), with times in microseconds on the
-  capture's clock. The name is the fight's start, which is the video's name
-  when the video started with that fight.
+The setting decides about videos only. What happened in a fight is stored
+either way (see "Fights page"), with the name of its video when it has one.
+To compare a video with its fight, `nte log <number> --json <file>` writes
+the whole record to a file, with times in microseconds on the capture's
+clock.
 
 Videos (`fight-<UTC date>-<time>.mkv`) and the log go to `recordings` in the
 data folder. Nothing deletes them; a minute of 2560×1440 takes roughly 80 MB.
@@ -963,7 +980,7 @@ monitor is recorded as it is, so look through a video before sharing it.
 How it works and what it needs:
 
 - `ffmpeg` must be on `PATH` (a Scoop install is found through its shim).
-  Without it the setting says so and fights are still logged, without a video.
+  Without it the setting says so and there are no videos.
 - The picture is grabbed with `gdigrab`. On an HDR display the other common
   method (`ddagrab`) gave washed-out colours.
 - It is encoded with the NVIDIA hardware encoder when ffmpeg has it, and with
@@ -996,6 +1013,79 @@ and 128,678) are each in a server packet of the same second, as a negative
 game shows is the health change the server sends**. This is the first check
 of decoded values against the screen; it was done by searching the packets
 for the numbers, not yet by a decoder in the app.
+
+### Fights page
+
+The desktop app's **Fights** tab is the damage history: every fight a
+capture saw, newest first, whether or not "Record fights" is on. The list
+gives the time, the place, the length, the enemy that took the most damage
+(`+2`: two more were hit), the characters, the total and the damage per
+second; "With damage" leaves out fights nobody hit anything in. A fight
+appears about 2 seconds after it ends, once late answers are in. One fight
+shows:
+
+- **Totals**: damage, damage per second, length, time the game hid its
+  interface, hits with their average and the biggest.
+- **Damage over time**: one column per slice of the fight (a quarter of a
+  second to minutes, by its length), stacked by character. Shaded: the game
+  hid its interface, which the rate does not count. A click scrolls the
+  timeline to that moment.
+- **Characters**: damage, share, damage per second, hits.
+- **Attacks**: the same per character and attack, with average and biggest
+  hit. Attacks go by the name the hit's damage effect has (see "What dealt a
+  hit").
+- **Enemies**: what each one took and from which attacks, and whether a hit
+  defeated it.
+- **Timeline**: key presses with hold times, skill calls, hits (those your
+  characters took too, dimmed), and when the interface was hidden.
+
+Damage per second is the overlay's, from the same functions
+(`lib/combatLog.ts`). A character's is their damage over that same time.
+
+"Open video" opens the fight's video while the file is in `recordings`. The
+app asks Explorer to open it, so the player does not run as administrator.
+
+#### Where fights are stored
+
+In the database (`companion.sqlite`, table `fight`), not in files:
+
+- the list needs totals of hundreds of fights without reading every hit of
+  every fight, so a fight is stored as a summary and a timeline;
+- the captures are listed in the same database, and reading a fight again
+  needs to know its capture;
+- a fight is written whole or not at all, and clearing out `recordings` to
+  win back disk space does not take the history along.
+
+Both parts are JSON: they are the overlay's own record of the fight, and a
+field added to that needs no change to the table. The `.log.json` files
+earlier builds wrote are taken in the first time the app or `nte log` reads
+the list; the files stay where they are and no new ones are written.
+Nothing deletes stored fights. A fight that is still on when the app is
+killed is lost, though its capture has it, and fights from before there were
+logs are not looked for in old captures.
+
+#### Reading a fight again
+
+When the decoder learns something (a name, whom a hit counts for), fights
+already stored can be read again from the captures they were seen in: "Read
+again from capture" for one, "Read all again from captures" under the list,
+or `nte log --reread`. Hits, skill calls, names and totals are worked out
+anew. Key presses and the times the game hid its interface are kept: only
+the live run knew those. A fight stays as it was when its capture is gone,
+or when the new reading finds fewer hits than are stored.
+
+#### Checked
+
+- 13 logs of earlier builds were taken in, and 11 of those fights read again
+  from their captures (3.5 s in all). Every key press and hidden time came
+  through unchanged. The two latest fights came out the same but for names
+  and one attack now counted for the character it belongs to; three older
+  ones gained hits the decoder of the time had dropped (76 → 96, 77 → 88,
+  48 → 57).
+- The page was looked at in a browser with those 13 fights and with made-up
+  ones: a boss, six enemies at once, a fight with no hits, a five-minute one.
+- Not checked: the installed app. That is, a new fight arriving in the list
+  while the game runs, and a video opening from the app.
 
 ### Hits
 
@@ -1383,9 +1473,8 @@ use). Attribute changes are not.
    video. Next: display names for sections from the game data, the damage
    events inside an animation, then attribute changes.
 3. **Combat log.** The running app keeps a log per fight (key presses, skill
-   calls, hits) and shows it on the overlay; with "Record fights" on it is
-   written to a file per fight. Next: storing fights in the database, damage
-   history and per-skill breakdowns, kit texts on the HUD.
+   calls, hits), shows it on the overlay, and stores it for the Fights page.
+   Next: comparing fights with each other, kit texts on the HUD.
 4. **Pull tracker.** History, pity counters and the stored, merged history are
    built, capture can start with the game, and the game's own counters from
    the login data are shown beside the counted ones. Next: a login after a

@@ -25,17 +25,16 @@
 //! [`LEAD_US`] before a fight belongs to it: the attack that starts a fight
 //! is pressed before its first hit.
 //!
-//! While "Record fights" is on, each fight's whole record is also written
-//! next to its video as `fight-<start>.log.json`.
+//! A fight that is over is handed out once by [`CombatLog::take_finished`],
+//! for the capture thread to store ([`crate::fights`]). The records are read
+//! back from there, and from logs older builds wrote, so a field added to
+//! them has to be an `Option` or have a `#[serde(default)]`.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::clock;
 use crate::combat::Fight;
 use crate::hits::{Hit, Owner, SkillRef, Unit};
 use crate::location::Place;
@@ -119,7 +118,7 @@ pub const HOLD_US: i64 = 300_000;
 /// Key presses and skill calls this long before a fight belong to it.
 pub const LEAD_US: i64 = 2_000_000;
 /// A hit answered this long after its fight ended still belongs to it.
-const TAIL_US: i64 = 2_000_000;
+pub(crate) const TAIL_US: i64 = 2_000_000;
 /// Fights kept in memory.
 const MAX_FIGHTS: usize = 12;
 /// Entries kept per fight; a longer fight loses its oldest.
@@ -134,7 +133,7 @@ const ACTION_GAP_US: i64 = 3_000_000;
 pub const VIEW_FIGHTS: usize = 3;
 
 /// One line of a fight's record.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub at_us: i64,
@@ -142,14 +141,14 @@ pub struct Entry {
     pub what: What,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum What {
     /// A watched key went down.
     #[serde(rename_all = "camelCase")]
     Input {
-        key: &'static str,
-        action: Option<&'static str>,
+        key: Cow<'static, str>,
+        action: Option<Cow<'static, str>>,
         /// How long it was held; `None` while it still is.
         held_us: Option<i64>,
     },
@@ -161,6 +160,9 @@ pub enum What {
         /// The character's name, once it is known whose part that is.
         character: Option<String>,
         section: Option<String>,
+        /// Logs written before the number was understood call it the
+        /// animation.
+        #[serde(alias = "animation", default)]
         ability_id: u32,
         /// The ability, as the game's files name it, when the capture says.
         ability: Option<String>,
@@ -192,7 +194,7 @@ pub enum What {
 }
 
 /// Damage one character dealt in a fight.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Dealt {
     pub name: String,
@@ -201,7 +203,7 @@ pub struct Dealt {
 }
 
 /// One fight's record.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FightLog {
     /// Counts fights since the capture started, from 1.
@@ -216,11 +218,16 @@ pub struct FightLog {
     pub dealt: Vec<Dealt>,
     /// How long the game hid its interface during the fight, hides that
     /// have ended only.
+    #[serde(default)]
     pub paused_us: i64,
     /// Since when it is hidden, while it is.
     pub paused_since_us: Option<i64>,
+    /// File name of the video the fight is on, when one was made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video: Option<String>,
     pub entries: Vec<Entry>,
     /// Entries dropped from the front of a very long fight.
+    #[serde(default)]
     pub dropped: u32,
 }
 
@@ -236,6 +243,7 @@ impl FightLog {
             dealt: Vec::new(),
             paused_us: 0,
             paused_since_us: None,
+            video: None,
             entries: Vec::new(),
             dropped: 0,
         }
@@ -255,7 +263,7 @@ impl FightLog {
     }
 
     /// Put an entry at its place in time.
-    fn insert(&mut self, entry: Entry) {
+    pub(crate) fn insert(&mut self, entry: Entry) {
         let after = self
             .entries
             .iter()
@@ -330,16 +338,9 @@ pub struct CombatLogView {
     pub fights: Vec<FightView>,
 }
 
-/// Where each fight's record is written, and whether it is.
-pub struct LogFiles {
-    pub enabled: Arc<AtomicBool>,
-    pub directory: PathBuf,
-}
-
 /// See the module documentation.
 pub struct CombatLog {
     names: Names,
-    files: Option<LogFiles>,
     /// When each watched key went down, while it is down.
     down: Vec<Option<i64>>,
     /// Key presses and skill calls outside fights, oldest first.
@@ -348,6 +349,8 @@ pub struct CombatLog {
     /// A fight is on: the last of `fights`.
     fighting: bool,
     fights_seen: u32,
+    /// The last fight handed out by [`CombatLog::take_finished`].
+    fights_taken: u32,
     /// The game draws its own interface, as far as the app has seen.
     interface_shown: bool,
     /// Whose part of a character is whose, as last told.
@@ -357,15 +360,15 @@ pub struct CombatLog {
 }
 
 impl CombatLog {
-    pub fn new(names: Names, files: Option<LogFiles>) -> Self {
+    pub fn new(names: Names) -> Self {
         Self {
             names,
-            files,
             down: vec![None; WATCHED_KEYS.len()],
             recent: VecDeque::new(),
             fights: VecDeque::new(),
             fighting: false,
             fights_seen: 0,
+            fights_taken: 0,
             interface_shown: true,
             owners: HashMap::new(),
             others: EnemyLabels::default(),
@@ -378,6 +381,7 @@ impl CombatLog {
         self.fights.clear();
         self.fighting = false;
         self.fights_seen = 0;
+        self.fights_taken = 0;
         self.owners.clear();
         self.others.clear();
     }
@@ -432,8 +436,8 @@ impl CombatLog {
                     let entry = Entry {
                         at_us: now_us,
                         what: What::Input {
-                            key: key.name,
-                            action: key.action,
+                            key: key.name.into(),
+                            action: key.action.map(Cow::Borrowed),
                             held_us: None,
                         },
                     };
@@ -590,7 +594,35 @@ impl CombatLog {
                 log.resume(ended);
             }
         }
-        self.save_last();
+    }
+
+    /// The fight that is on, or was last, is on this video.
+    pub fn set_video(&mut self, file: String) {
+        if let Some(log) = self.fights.back_mut() {
+            log.video = Some(file);
+        }
+    }
+
+    /// The whole records of the fights that are over, each handed out once,
+    /// oldest first. A fight is over [`TAIL_US`] after its end, when no more
+    /// answers to its hits are counted.
+    pub fn take_finished(&mut self, now_us: i64) -> Vec<FightLog> {
+        let finished: Vec<FightLog> = self
+            .fights
+            .iter()
+            .filter(|fight| {
+                let last = fight.index == self.fights_seen;
+                fight.index > self.fights_taken
+                    && fight
+                        .ended_at_us
+                        .is_some_and(|ended| !last || now_us.saturating_sub(ended) >= TAIL_US)
+            })
+            .map(|fight| self.resolved(fight))
+            .collect();
+        if let Some(fight) = finished.last() {
+            self.fights_taken = fight.index;
+        }
+        finished
     }
 
     /// A copy of a fight with each skill call's character filled in.
@@ -610,6 +642,7 @@ impl CombatLog {
             damage: fight.damage,
             paused_us: fight.paused_us,
             paused_since_us: fight.paused_since_us,
+            video: fight.video.clone(),
             dropped: fight.dropped,
         }
     }
@@ -684,25 +717,6 @@ impl CombatLog {
             *character = self.owners.get(part).cloned();
         }
         entry
-    }
-
-    /// Write the fight that just ended next to its video, if recording is on.
-    fn save_last(&self) {
-        let (Some(files), Some(fight)) = (&self.files, self.fights.back()) else {
-            return;
-        };
-        if !files.enabled.load(Ordering::Relaxed) {
-            return;
-        }
-        let name = format!("fight-{}.log.json", clock::file_stamp(fight.started_at_us));
-        let written = std::fs::create_dir_all(&files.directory)
-            .and_then(|()| {
-                serde_json::to_vec_pretty(&self.resolved(fight)).map_err(std::io::Error::from)
-            })
-            .and_then(|json| std::fs::write(files.directory.join(&name), json));
-        if let Err(e) = written {
-            tracing::warn!("could not write {name}: {e}");
-        }
     }
 
     /// What the overlay shows.
@@ -854,7 +868,7 @@ mod tests {
 
     #[test]
     fn a_key_is_listed_when_it_goes_down_with_how_long_it_was_held() {
-        let mut log = CombatLog::new(Names::builtin(), None);
+        let mut log = CombatLog::new(Names::builtin());
         log.fight_started(&fight(10 * SECOND, None), None);
         log.keys(10 * SECOND + 100_000, LMB);
         // Still down: listed, with no hold time yet.
@@ -895,7 +909,7 @@ mod tests {
             .iter()
             .position(|key| key.name == "Space")
             .unwrap();
-        let mut log = CombatLog::new(Names::builtin(), None);
+        let mut log = CombatLog::new(Names::builtin());
         log.fight_started(&fight(0, None), None);
         let w = WATCHED_KEYS.iter().position(|key| key.name == "W").unwrap();
         log.keys(100_000, 1 << space | 1 << w);
@@ -924,7 +938,7 @@ mod tests {
 
     #[test]
     fn time_with_the_interface_hidden_is_kept_apart() {
-        let mut log = CombatLog::new(Names::builtin(), None);
+        let mut log = CombatLog::new(Names::builtin());
         // Hidden before any fight: nothing to note.
         log.interface(SECOND, false);
         log.interface(2 * SECOND, true);
@@ -962,7 +976,7 @@ mod tests {
 
     #[test]
     fn what_led_to_a_fight_belongs_to_it() {
-        let mut log = CombatLog::new(Names::builtin(), None);
+        let mut log = CombatLog::new(Names::builtin());
         // Long before the fight: not part of it.
         log.keys(SECOND, E);
         log.keys(SECOND + 100_000, 0);
@@ -1004,7 +1018,7 @@ mod tests {
 
     #[test]
     fn each_fight_is_its_own_section_with_its_totals() {
-        let mut log = CombatLog::new(Names::builtin(), None);
+        let mut log = CombatLog::new(Names::builtin());
         log.fight_started(&fight(10 * SECOND, None), None);
         log.hit(&hit(10 * SECOND, zankou(), monster(1), 1_000, None));
         log.hit(&hit(11 * SECOND, zankou(), monster(2), 500, None));
@@ -1037,7 +1051,7 @@ mod tests {
 
     #[test]
     fn the_overlay_gets_the_latest_actions_with_what_each_dealt() {
-        let mut log = CombatLog::new(Names::builtin(), None);
+        let mut log = CombatLog::new(Names::builtin());
         log.fight_started(&fight(0, None), None);
         let sections = [
             "Melee1",
@@ -1094,7 +1108,7 @@ mod tests {
 
     #[test]
     fn an_action_says_what_each_target_took() {
-        let mut log = CombatLog::new(Names::builtin(), None);
+        let mut log = CombatLog::new(Names::builtin());
         log.fight_started(&fight(0, None), None);
         // 5253 is Zankou's held attack, "Flickering Shadow" in his kit: the
         // effect names the damage, whatever section came last.
@@ -1128,40 +1142,55 @@ mod tests {
     }
 
     #[test]
-    fn a_fight_is_written_next_to_its_video_while_recording_is_on() {
-        let directory =
-            std::env::temp_dir().join(format!("nte-combat-log-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        let enabled = Arc::new(AtomicBool::new(false));
-        let mut log = CombatLog::new(
-            Names::builtin(),
-            Some(LogFiles {
-                enabled: Arc::clone(&enabled),
-                directory: directory.clone(),
-            }),
-        );
-        // 2026-12-27 09:23:44 UTC.
-        let start = 1_798_363_424 * SECOND;
-        log.fight_started(&fight(start, None), None);
-        log.fight_ended(&fight(start, Some(start + SECOND)));
-        assert!(!directory.exists());
+    fn a_finished_fight_is_handed_out_once_with_its_late_hits() {
+        let mut log = CombatLog::new(Names::builtin());
+        log.fight_started(&fight(10 * SECOND, None), None);
+        log.keys(10 * SECOND + 100_000, LMB);
+        log.keys(10 * SECOND + 500_000, 0);
+        log.hit(&hit(10 * SECOND, zankou(), monster(1), 2_179, None));
+        // Still on: nothing to take.
+        assert!(log.take_finished(i64::MAX).is_empty());
+        log.set_video("fight-sample.mkv".to_owned());
+        log.fight_ended(&fight(10 * SECOND, Some(12 * SECOND)));
+        // An answer can still come.
+        assert!(log.take_finished(13 * SECOND).is_empty());
+        log.hit(&hit(13 * SECOND, zankou(), monster(1), 21, None));
+        let taken = log.take_finished(14 * SECOND);
+        assert_eq!(taken.len(), 1);
+        assert_eq!((taken[0].index, taken[0].damage), (1, 2_200));
+        assert_eq!(taken[0].video.as_deref(), Some("fight-sample.mkv"));
+        assert!(log.take_finished(i64::MAX).is_empty());
 
-        enabled.store(true, Ordering::Relaxed);
-        log.fight_started(&fight(start, None), None);
-        log.keys(start + 100_000, LMB);
-        log.keys(start + 500_000, 0);
-        log.hit(&hit(start + 200_000, zankou(), monster(1), 2_179, None));
-        log.fight_ended(&fight(start, Some(start + SECOND)));
-        let text =
-            std::fs::read_to_string(directory.join("fight-20261227-092344.log.json")).unwrap();
-        let saved: serde_json::Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(saved["index"], 2);
-        assert_eq!(saved["damage"], 2_179);
-        assert_eq!(saved["entries"][0]["kind"], "input");
-        assert_eq!(saved["entries"][0]["key"], "LMB");
-        assert_eq!(saved["entries"][0]["heldUs"], 400_000);
-        assert_eq!(saved["entries"][1]["kind"], "hit");
-        assert_eq!(saved["entries"][1]["attacker"], "Zankou");
-        let _ = std::fs::remove_dir_all(&directory);
+        // A fight that follows at once does not hold the one before back.
+        log.fight_started(&fight(20 * SECOND, None), None);
+        log.fight_ended(&fight(20 * SECOND, Some(21 * SECOND)));
+        log.fight_started(&fight(21 * SECOND, None), None);
+        let taken = log.take_finished(21 * SECOND);
+        assert_eq!(taken.len(), 1);
+        assert_eq!((taken[0].index, taken[0].video.as_deref()), (2, None));
+
+        // A new capture counts from one again.
+        log.reset();
+        log.fight_started(&fight(30 * SECOND, None), None);
+        log.fight_ended(&fight(30 * SECOND, Some(31 * SECOND)));
+        assert_eq!(log.take_finished(i64::MAX).len(), 1);
+    }
+
+    #[test]
+    fn a_record_reads_back_as_it_was_written() {
+        let mut log = CombatLog::new(Names::builtin());
+        log.fight_started(&fight(10 * SECOND, None), Some(Place::OpenWorld));
+        log.keys(10 * SECOND, LMB);
+        log.skill(360_492, &skill(10 * SECOND + 50_000, "Melee1"));
+        log.hit(&hit(11 * SECOND, zankou(), monster(1), 2_179, None));
+        log.interface(12 * SECOND, false);
+        log.fight_ended(&fight(10 * SECOND, Some(13 * SECOND)));
+        let record = log.newest().unwrap();
+        let text = serde_json::to_string(&record).unwrap();
+        assert_eq!(serde_json::from_str::<FightLog>(&text).unwrap(), record);
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(json["entries"][0]["kind"], "input");
+        assert_eq!(json["entries"][0]["key"], "LMB");
+        assert_eq!(json["entries"][2]["attacker"], "Zankou");
     }
 }

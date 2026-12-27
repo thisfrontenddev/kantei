@@ -8,9 +8,9 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use nte_engine::{
-    diagnose, read_pull_history, Direction, Engine, EngineConfig, GameBoard, LiveOptions, Mode,
-    Names, PacketSummary, PullEntry, PullHistory, PullOrigin, PullSummary, RewardKind, Transport,
-    NAMES_FILE, PULL_RULES,
+    diagnose, read_pull_history, utc_date_time, Direction, Engine, EngineConfig, GameBoard,
+    LiveOptions, Mode, Names, PacketSummary, PullEntry, PullHistory, PullOrigin, PullSummary,
+    RewardKind, Transport, NAMES_FILE, PULL_RULES,
 };
 
 #[derive(Parser)]
@@ -95,6 +95,24 @@ enum Command {
         /// Also write every hit to this CSV file.
         #[arg(long, value_name = "FILE")]
         csv: Option<PathBuf>,
+    },
+    /// List the stored fights, print one, or read them again from their
+    /// captures after an update that reads more from the same traffic.
+    Log {
+        /// A fight, by its number in the list. Without one, the latest
+        /// fights are listed.
+        fight: Option<i64>,
+        /// Most fights to list (0 lists all).
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+        /// Read the fight's hits again from its capture and keep the
+        /// result; without a number, every stored fight's.
+        #[arg(long)]
+        reread: bool,
+        /// Write the fight's whole record (key presses, skill calls, hits)
+        /// to this JSON file.
+        #[arg(long, value_name = "FILE", requires = "fight")]
+        json: Option<PathBuf>,
     },
     /// Print what the game says a character's abilities do: which input
     /// casts what, what it inflicts and how its damage adds up. Read it
@@ -220,6 +238,18 @@ fn main() -> Result<()> {
             limit,
             csv,
         } => print_hits(&file, fight, limit, csv.as_deref()),
+        Command::Log {
+            fight,
+            limit,
+            reread,
+            json,
+        } => fight_log(
+            &open_engine(cli.data_dir)?,
+            fight,
+            limit,
+            reread,
+            json.as_deref(),
+        ),
         Command::Kit { character, active } => print_kit(character.as_deref(), active),
         Command::Record { out, seconds } => record(&out, seconds),
         Command::RecordFights { switch } => record_fights(open_engine(cli.data_dir)?, switch),
@@ -1622,6 +1652,142 @@ fn print_fights(file: &Path) -> Result<()> {
         "Where is known once the server has said: at login, or on entering or leaving an instance."
     );
     Ok(())
+}
+
+/// The stored fights: a list, one of them, or a new reading of them.
+fn fight_log(
+    engine: &Engine,
+    fight: Option<i64>,
+    limit: usize,
+    reread: bool,
+    json: Option<&Path>,
+) -> Result<()> {
+    if reread {
+        let report = engine.reread_fights(fight)?;
+        for one in &report.read {
+            println!(
+                "{:>5}  {}  {} hits, {} damage (before: {} hits, {})",
+                one.id,
+                utc_date_time(one.started_at_us),
+                one.hits_after,
+                grouped(one.damage_after),
+                one.hits_before,
+                grouped(one.damage_before),
+            );
+        }
+        for one in &report.failed {
+            println!(
+                "{:>5}  {}  left as it was: {}",
+                one.id,
+                utc_date_time(one.started_at_us),
+                one.reason
+            );
+        }
+        println!(
+            "Read {} fights again, left {} as they were.",
+            report.read.len(),
+            report.failed.len()
+        );
+        if fight.is_none() {
+            return Ok(());
+        }
+    }
+    let Some(id) = fight else {
+        return list_fights(engine, limit);
+    };
+    let detail = engine.fight(id)?;
+    let record = &detail.stored.fight;
+    print_fight_line(&detail.stored);
+    println!(
+        "       in {}",
+        detail.capture.as_deref().unwrap_or("no capture file")
+    );
+    if let Some(video) = engine.fight_video(id)? {
+        println!("       video {}", video.display());
+    }
+    let total = record["damage"].as_i64().unwrap_or(0);
+    let table = |title: &str, rows: &serde_json::Value| {
+        let mut rows: Vec<(&str, i64, i64, bool)> = rows
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|row| {
+                (
+                    row["name"].as_str().unwrap_or("?"),
+                    row["damage"].as_i64().unwrap_or(0),
+                    row["hits"].as_i64().unwrap_or(0),
+                    row["defeated"].as_bool().unwrap_or(false),
+                )
+            })
+            .collect();
+        rows.sort_by_key(|row| std::cmp::Reverse(row.1));
+        println!("  {title:<28} {:>5} {:>12}   share", "hits", "damage");
+        for (name, damage, hits, defeated) in rows {
+            println!(
+                "  {name:<28} {hits:>5} {:>12}  {:>5.1}%{}",
+                grouped(damage),
+                100.0 * damage as f64 / total.max(1) as f64,
+                if defeated { "  defeated" } else { "" },
+            );
+        }
+    };
+    table("Dealt by", &record["dealt"]);
+    table("Taken by", &record["enemies"]);
+    if let Some(path) = json {
+        let mut whole = record.clone();
+        whole["entries"] = detail.entries;
+        std::fs::write(path, serde_json::to_string_pretty(&whole)?)
+            .with_context(|| format!("could not write {}", path.display()))?;
+        println!("Wrote the fight's record to {}", path.display());
+    }
+    Ok(())
+}
+
+fn list_fights(engine: &Engine, limit: usize) -> Result<()> {
+    let limit = if limit == 0 { usize::MAX } else { limit };
+    let Some(list) = engine.fights(limit, None)? else {
+        return Ok(());
+    };
+    println!("{} fights stored, newest first:", list.total);
+    for fight in &list.fights {
+        print_fight_line(fight);
+    }
+    if (list.fights.len() as i64) < list.total {
+        println!(
+            "  ... {} more (--limit 0 lists all)",
+            list.total - list.fights.len() as i64
+        );
+    }
+    Ok(())
+}
+
+fn print_fight_line(stored: &nte_engine::StoredFight) {
+    let fight = &stored.fight;
+    let started = fight["startedAtUs"].as_i64().unwrap_or(0);
+    let ended = fight["endedAtUs"].as_i64().unwrap_or(started);
+    let names = |rows: &serde_json::Value| -> Vec<String> {
+        rows.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row["name"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let enemies = names(&fight["enemies"]);
+    let place = serde_json::from_value::<nte_engine::Place>(fight["place"].clone())
+        .map_or_else(|_| "place not known".to_owned(), |place| place.label());
+    println!(
+        "{:>5}  {}  {:>6.1}s  {:>12}  {}  ·  {}  ·  {place}",
+        stored.id,
+        utc_date_time(started),
+        (ended - started) as f64 / 1_000_000.0,
+        grouped(fight["damage"].as_i64().unwrap_or(0)),
+        match enemies.as_slice() {
+            [] => "no hits".to_owned(),
+            [only] => only.clone(),
+            [main, rest @ ..] => format!("{main} +{}", rest.len()),
+        },
+        names(&fight["dealt"]).join(", "),
+    );
 }
 
 fn print_calls(file: &Path, from: Option<f64>, to: Option<f64>) -> Result<()> {

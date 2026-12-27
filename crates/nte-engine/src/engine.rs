@@ -17,7 +17,8 @@ use nte_store::{SessionRow, Store, StoreError};
 
 use crate::auto::{Action, Auto, AutoCaptureStatus, Look};
 use crate::clock;
-use crate::combat_log::{CombatLog, CombatLogView, LogFiles};
+use crate::combat_log::{CombatLog, CombatLogView};
+use crate::fights::{self, FightDetail, FightList, RereadReport};
 use crate::location;
 use crate::model::{Mode, PacketDetail, PollResult, Status};
 use crate::names::Names;
@@ -76,6 +77,8 @@ pub enum EngineError {
     Busy,
     #[error("no capture session with id {0}")]
     UnknownSession(i64),
+    #[error("no stored fight with id {0}")]
+    UnknownFight(i64),
     #[error(transparent)]
     Capture(#[from] CaptureError),
     #[error(transparent)]
@@ -126,6 +129,9 @@ pub struct Engine {
     /// The record of fights the overlay shows: fed by the capture thread,
     /// and with key presses by whoever reads the keyboard.
     combat_log: Arc<Mutex<CombatLog>>,
+    /// The fight logs of older builds were taken in, by this engine. Held
+    /// while that is done, so it is done once.
+    fight_logs_read: Mutex<bool>,
 }
 
 impl Engine {
@@ -140,13 +146,7 @@ impl Engine {
         // A names file that cannot be read is reported where names matter
         // most, on the Pulls page; the overlay makes do with the built-in ones.
         let names = Names::load(&config.data_dir).unwrap_or_else(|_| Names::builtin());
-        let combat_log = CombatLog::new(
-            names,
-            Some(LogFiles {
-                enabled: Arc::clone(&record_fights),
-                directory: config.data_dir.join("recordings"),
-            }),
-        );
+        let combat_log = CombatLog::new(names);
         Ok(Self {
             config,
             store: Arc::new(store),
@@ -156,6 +156,7 @@ impl Engine {
             pulls_skipped: Mutex::new(HashSet::new()),
             record_fights,
             combat_log: Arc::new(Mutex::new(combat_log)),
+            fight_logs_read: Mutex::new(false),
         })
     }
 
@@ -219,6 +220,53 @@ impl Engine {
     /// What the overlay shows of the fights: keys, and the latest fights.
     pub fn combat_log(&self) -> CombatLogView {
         self.lock_combat_log().view()
+    }
+
+    /// Take in the fight logs older builds wrote to the recordings folder,
+    /// once.
+    fn import_fight_logs(&self) -> Result<(), EngineError> {
+        let mut read = self
+            .fight_logs_read
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if !*read {
+            let added = fights::import(&self.store, &self.recordings_dir())?;
+            if added > 0 {
+                tracing::info!(added, "fight logs of an older build taken in");
+            }
+            *read = true;
+        }
+        Ok(())
+    }
+
+    /// The latest `limit` stored fights, newest first, or `None` when
+    /// nothing changed since the list whose revision is `known`. A fight is
+    /// stored a few seconds after its end.
+    pub fn fights(
+        &self,
+        limit: usize,
+        known: Option<&str>,
+    ) -> Result<Option<FightList>, EngineError> {
+        self.import_fight_logs()?;
+        fights::list(&self.store, limit, known)
+    }
+
+    /// One stored fight with its whole timeline.
+    pub fn fight(&self, id: i64) -> Result<FightDetail, EngineError> {
+        fights::detail(&self.store, &self.recordings_dir(), id)
+    }
+
+    /// The video a stored fight is on, when there is one.
+    pub fn fight_video(&self, id: i64) -> Result<Option<PathBuf>, EngineError> {
+        fights::video(&self.store, &self.recordings_dir(), id)
+    }
+
+    /// Read a stored fight's hits and skill calls again from its capture, or
+    /// every fight's with `None`; see [`crate::fights`].
+    pub fn reread_fights(&self, id: Option<i64>) -> Result<RereadReport, EngineError> {
+        self.import_fight_logs()?;
+        let names = Names::load(&self.config.data_dir)?;
+        fights::reread(&self.store, &names, id)
     }
 
     /// The game's window, or `None` while the game has none. Found by
@@ -363,6 +411,7 @@ impl Engine {
                 );
                 let readers = crate::worker::Readers {
                     store,
+                    session_id,
                     recorder,
                     carried,
                     log: Arc::clone(&self.combat_log),
@@ -428,11 +477,18 @@ impl Engine {
 
     /// Look at the machine and apply the automatic-capture rules: start a
     /// capture when the game appears, stop it when the game is gone (see
-    /// [`crate::auto`]). Meant to be called every couple of seconds; cheap
+    /// [`crate::auto`]). A live capture, automatic or not, is also kept on the
+    /// network connection in use (see [`crate::follow`]). Meant to be called every couple of seconds; cheap
     /// when there is nothing to do.
     pub fn auto_tick(&self) -> AutoCaptureStatus {
         let mut guard = self.lock_auto();
         let (enabled, auto) = &mut *guard;
+        #[cfg(windows)]
+        if !auto.closing {
+            if let Some((from, to)) = self.follow_network() {
+                auto.moved(from, to);
+            }
+        }
         let mut look = self.look(*enabled);
         match auto.decide(look) {
             Action::Nothing => {}
@@ -457,6 +513,61 @@ impl Engine {
         }
         look = self.look(*enabled);
         auto.status(look)
+    }
+
+    /// When the live capture has gone quiet because connections now leave from
+    /// another address, end it and start one there. Returns the sessions the
+    /// capture moved from and to.
+    #[cfg(windows)]
+    fn follow_network(&self) -> Option<(i64, i64)> {
+        use nte_capture::live::{default_local_ipv4, RawSocketCapture};
+
+        if self.config.local_ip.is_some() {
+            return None;
+        }
+        let (from, on, filtering, started_at_us, last_packet_us) = {
+            let inner = state::lock(&self.shared);
+            if inner.mode != Mode::Live {
+                return None;
+            }
+            (
+                inner.session_id?,
+                inner.local_ip?,
+                inner.filtering,
+                inner.started_at_us?,
+                inner.stats.last_ts_us,
+            )
+        };
+        let to_ip = crate::follow::Listening {
+            now_us: clock::now_us(),
+            started_at_us,
+            last_packet_us,
+            on,
+            route: default_local_ipv4().ok(),
+        }
+        .moved_to()?;
+        // Give nothing up before the new address is known to work.
+        if let Err(e) = RawSocketCapture::open(to_ip) {
+            tracing::debug!("cannot capture on {to_ip} yet: {e}");
+            return None;
+        }
+        // The user may have stopped the capture in the same moment.
+        let worker = self
+            .lock_worker()
+            .take_if(|worker| worker.session_id == from)?;
+        tracing::info!(from = %on, to = %to_ip, "the network connection changed: moving the capture");
+        self.finalize(worker);
+        match self.start_live(LiveOptions {
+            capture_all: !filtering,
+        }) {
+            Ok(status) => status.session_id.map(|to| (from, to)),
+            Err(e) => {
+                tracing::warn!("the capture could not move to {to_ip}: {e}");
+                state::lock(&self.shared).last_error =
+                    Some(format!("the network changed and the capture stopped: {e}"));
+                None
+            }
+        }
     }
 
     fn look(&self, enabled: bool) -> Look {
@@ -707,7 +818,9 @@ impl Drop for Engine {
 
 /// Guess which address is "this machine" in a recorded capture: the one that
 /// takes part in the most packets. Ties go to non-public addresses.
-fn infer_local_ip(pairs: impl Iterator<Item = (Ipv4Addr, Ipv4Addr)>) -> Option<Ipv4Addr> {
+pub(crate) fn infer_local_ip(
+    pairs: impl Iterator<Item = (Ipv4Addr, Ipv4Addr)>,
+) -> Option<Ipv4Addr> {
     let mut counts: HashMap<Ipv4Addr, usize> = HashMap::new();
     for (src, dst) in pairs {
         *counts.entry(src).or_default() += 1;

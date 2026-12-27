@@ -230,7 +230,7 @@ export function SettingsPage() {
             <>
               Records the monitor the game is on from the moment a fight starts until 3 seconds
               after it ends, to compare what the game showed with what was decoded. Everything on
-              that monitor is recorded, without sound. Videos and a log of each fight's times go to{" "}
+              that monitor is recorded, without sound. Videos go to{" "}
               <span className="font-mono">{recorder.directory}</span>; nothing deletes them, and a
               minute takes roughly 80 MB.
             </>

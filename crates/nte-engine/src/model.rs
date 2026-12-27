@@ -31,6 +31,8 @@ pub struct Status {
     /// Process ids of the running game client, when filtering.
     pub game_pids: Vec<u32>,
     pub started_at_us: Option<i64>,
+    /// When the newest packet kept was sent or received.
+    pub last_packet_us: Option<i64>,
     /// Packets seen on the wire that did not belong to the game.
     pub ignored_packets: u64,
     /// Why the last capture stopped, if it stopped on its own.

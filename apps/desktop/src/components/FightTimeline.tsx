@@ -1,0 +1,161 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { amount } from "../lib/combatLog";
+import { attackName, lineAt, type TimelineFilter, timelineLines } from "../lib/fights";
+import { formatOffset } from "../lib/format";
+import type { FightEntry } from "../lib/types";
+import { EmptyState, Panel, Segmented } from "./ui";
+
+const ROW_HEIGHT = 24;
+
+const FILTERS: readonly { value: TimelineFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "input", label: "Keys" },
+  { value: "skill", label: "Skills" },
+  { value: "hit", label: "Hits" },
+];
+
+/** What a line says, what goes to its right edge, and more for a tooltip. */
+function line(entry: FightEntry): { text: ReactNode; value: string; title: string } {
+  switch (entry.kind) {
+    case "input":
+      return {
+        text: (
+          <>
+            <kbd className="mr-2 rounded border border-axis bg-raised px-1 font-mono text-[10px]">
+              {entry.key}
+            </kbd>
+            <span className="text-dim">{entry.action}</span>
+          </>
+        ),
+        value: entry.heldUs === null ? "" : `held ${(entry.heldUs / 1_000_000).toFixed(2)} s`,
+        title: "Key press",
+      };
+    case "skill":
+      return {
+        text: (
+          <>
+            {entry.character ?? "?"} <span className="text-dim">starts</span>{" "}
+            {entry.section ?? "an unnamed section"}
+          </>
+        ),
+        value: "",
+        title: `Skill call${entry.ability ? ` of ${entry.ability}` : ""}`,
+      };
+    case "hit":
+      return {
+        text: (
+          <>
+            {entry.attacker} <span className="text-dim">hits</span> {entry.target}
+            {(entry.byPlayer || entry.dealtBy || entry.after) && (
+              <span className="text-dim"> · {attackName(entry)}</span>
+            )}
+            {entry.defeated && <span className="ml-1.5 font-medium">defeated</span>}
+          </>
+        ),
+        value: amount(entry.damage),
+        title: [
+          `${attackName(entry)} on ${entry.target}`,
+          entry.effect,
+          entry.after && `after ${entry.after}`,
+          entry.reportedBy && `the game reported ${entry.reportedBy} as the attacker`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    case "interface":
+      return {
+        text: (
+          <span className="text-dim italic">
+            The game {entry.shown ? "shows its interface again" : "hides its interface"}
+          </span>
+        ),
+        value: "",
+        title: "An ultimate's cinematic, mostly: this time is not counted in the rate",
+      };
+  }
+}
+
+/**
+ * Key presses, skill calls and hits in the order they came. Only the lines in
+ * view exist in the page: a long fight has thousands. `jump` scrolls to a
+ * time since the fight's start.
+ */
+export function FightTimeline({
+  entries,
+  startedAtUs,
+  dropped,
+  jump,
+}: {
+  entries: FightEntry[];
+  startedAtUs: number;
+  dropped: number;
+  jump: { atUs: number } | null;
+}) {
+  const [filter, setFilter] = useState<TimelineFilter>("all");
+  const lines = useMemo(() => timelineLines(entries, filter), [entries, filter]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: lines.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 12,
+  });
+  const latest = useRef(lines);
+  latest.current = lines;
+  useEffect(() => {
+    if (jump && latest.current.length > 0) {
+      virtualizer.scrollToIndex(lineAt(latest.current, startedAtUs + jump.atUs), {
+        align: "start",
+      });
+    }
+  }, [jump, startedAtUs, virtualizer]);
+
+  return (
+    <Panel
+      className="min-w-0"
+      title="Timeline"
+      actions={
+        <Segmented label="Lines to show" options={FILTERS} value={filter} onChange={setFilter} />
+      }
+    >
+      {dropped > 0 && (
+        <p className="shrink-0 border-b border-line px-3 py-1 text-[11px] text-dim">
+          A very long fight: its first {amount(dropped)} lines were not kept.
+        </p>
+      )}
+      {lines.length === 0 ? (
+        <EmptyState title="Nothing to list" />
+      ) : (
+        <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+          <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+            {virtualizer.getVirtualItems().map((item) => {
+              const entry = lines[item.index];
+              if (!entry) return null;
+              const { text, value, title } = line(entry);
+              const quiet = entry.kind === "hit" && !entry.byPlayer;
+              return (
+                <div
+                  key={item.key}
+                  title={title}
+                  className={`absolute left-0 flex w-full items-center gap-3 px-3 text-xs hover:bg-raised ${quiet ? "opacity-60" : ""}`}
+                  style={{ height: ROW_HEIGHT, transform: `translateY(${item.start}px)` }}
+                >
+                  <span className="w-14 shrink-0 text-right font-mono text-[11px] text-dim tabular-nums">
+                    {formatOffset(entry.atUs, startedAtUs)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{text}</span>
+                  <span
+                    className={`shrink-0 tabular-nums ${entry.kind === "hit" ? "" : "text-[11px] text-dim"}`}
+                  >
+                    {value}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </Panel>
+  );
+}

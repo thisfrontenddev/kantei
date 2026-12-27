@@ -105,6 +105,7 @@ impl Inner {
             filtering: self.filtering,
             game_pids: self.game_pids.clone(),
             started_at_us: self.started_at_us,
+            last_packet_us: self.stats.last_ts_us,
             ignored_packets: self.ignored_packets,
             last_error: self.last_error.clone(),
             combat: self.combat.clone(),
