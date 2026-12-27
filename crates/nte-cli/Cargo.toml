@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 nte-engine.workspace = true
+nte-gamedata.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 ctrlc.workspace = true

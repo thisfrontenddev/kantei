@@ -7,14 +7,12 @@
 //! while the game runs, the last location is kept in the database with the
 //! game's process id, and taken up again by a capture of that same process.
 //!
-//! Instance names (`data/instances.json`) are the `ST_Clone` entries
-//! `<id>_Name` of the game's English text, as extracted in
-//! github.com/Waifus-Grace/NTE_Assets (`Localization/en/game.json`, game
-//! version 1.6.6). An instance newer than that text is shown by its id.
-//!
-//! The kind of an instance is read off its id's prefix. Those labels are
-//! this project's wording, not the game's: the game's text for instance
-//! types is a rough machine translation ("Character Experience Book").
+//! Instance names and kinds (`data/instances.json`) are generated from the
+//! game's own data files, vendored at `repos/NTE_Assets`: run `nte tables`
+//! after updating that folder. The kind is the game's own name for the
+//! group an instance is listed under ("Console", "EXP & Beetle Coins");
+//! instances the game lists under no group have none. An instance newer
+//! than the vendored data is shown by its id.
 
 use std::collections::HashMap;
 use std::net::SocketAddrV4;
@@ -33,36 +31,46 @@ const BUILTIN: &str = include_str!("../data/instances.json");
 /// Database key of the last location seen.
 const MEMORY_SETTING: &str = "last_location";
 
-fn names() -> &'static HashMap<String, String> {
-    static NAMES: OnceLock<HashMap<String, String>> = OnceLock::new();
-    NAMES.get_or_init(|| serde_json::from_str(BUILTIN).unwrap_or_default())
+#[derive(Deserialize)]
+struct InstanceInfo {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    category: Option<String>,
+}
+
+/// The built-in table, by id in lower case: the game does not tell ids
+/// apart by letter case.
+fn instances() -> &'static HashMap<String, InstanceInfo> {
+    static INSTANCES: OnceLock<HashMap<String, InstanceInfo>> = OnceLock::new();
+    INSTANCES.get_or_init(|| {
+        let table: HashMap<String, InstanceInfo> =
+            serde_json::from_str(BUILTIN).expect("the built-in instances table is valid");
+        table
+            .into_iter()
+            .map(|(id, info)| (id.to_ascii_lowercase(), info))
+            .collect()
+    })
+}
+
+fn instance(id: &str) -> Option<&'static InstanceInfo> {
+    instances().get(&id.to_ascii_lowercase())
 }
 
 /// The name the game shows for an instance id, when the table has it.
 pub fn instance_name(id: &str) -> Option<&'static str> {
-    names().get(id).map(String::as_str)
+    instance(id)?.name.as_deref()
 }
 
 /// The game's name for the mode its ids call "Abyss".
 pub const BEYOND_THE_RAILS: &str = "Beyond the Rails";
 
-/// What an instance is for, from its id's prefix.
+/// The game's name for the group an instance is listed under. A Beyond
+/// the Rails stage newer than the table is still known by its id.
 pub fn instance_category(id: &str) -> Option<&'static str> {
-    const PREFIXES: [(&str, &str); 9] = [
-        ("Abyss_", BEYOND_THE_RAILS),
-        ("DLC_equipment_", "Equipment"),
-        ("Trailclone_exp", "Character EXP"),
-        ("Trailclone_Wpexp", "Arc EXP"),
-        ("Trailclone_gold", "Gold"),
-        ("DLC_talent_", "Talent materials"),
-        ("DLC_forkbreakthrough_", "Arc breakthrough"),
-        ("DLC_levelbreakthrough_", "Ascension"),
-        ("DiyBoss", "Boss"),
-    ];
-    PREFIXES
-        .iter()
-        .find(|(prefix, _)| id.starts_with(prefix))
-        .map(|&(_, label)| label)
+    instance(id)
+        .and_then(|info| info.category.as_deref())
+        .or_else(|| id.starts_with("Abyss_").then_some(BEYOND_THE_RAILS))
 }
 
 /// A place the player can be in.
@@ -80,7 +88,7 @@ pub enum Place {
         id: String,
         /// The name the game shows, when known.
         name: Option<String>,
-        /// What the instance is for, when its id says.
+        /// The game's name for the group the instance is listed under.
         category: Option<String>,
         /// Believed to be the difficulty chosen.
         level: i32,
@@ -284,7 +292,7 @@ mod tests {
             Some(Place::Instance {
                 id: "DLC_equipment_001".to_owned(),
                 name: Some("Clock Tricks".to_owned()),
-                category: Some("Equipment".to_owned()),
+                category: Some("Console".to_owned()),
                 level: 6,
             })
         );
@@ -382,10 +390,19 @@ mod tests {
         );
         assert_eq!(instance_name("Trailclone_exp"), Some("Collection"));
         assert_eq!(instance_name("nope"), None);
-        assert!(names().len() >= 50);
-        assert_eq!(instance_category("Trailclone_exp"), Some("Character EXP"));
-        assert_eq!(instance_category("Trailclone_Wpexp"), Some("Arc EXP"));
-        assert_eq!(instance_category("DiyBoss07"), Some("Boss"));
+        assert_eq!(
+            instance_name("dlc_EQUIPMENT_006"),
+            Some("Night of the Rails")
+        );
+        assert!(instances().len() >= 50);
+        assert_eq!(
+            instance_category("Trailclone_exp"),
+            Some("EXP & Beetle Coins")
+        );
+        assert_eq!(instance_category("DLC_equipment_001"), Some("Console"));
+        assert_eq!(instance_category("DLC_talent_001"), Some("Ability Upgrade"));
+        // Listed under no group in the game, or not known at all.
+        assert_eq!(instance_category("DiyBossStage1"), None);
         assert_eq!(instance_category("DLC_Hotel"), None);
         // "Beyond the Rails" stages.
         assert_eq!(instance_name("Abyss_16"), Some("Heart Circle"));
@@ -395,6 +412,9 @@ mod tests {
         });
         assert_eq!(stage.label(), "Heart Circle (level 12)");
         assert_eq!(instance_category("Abyss_16"), Some(BEYOND_THE_RAILS));
+        // A stage newer than the table has no name yet, but its kind is known.
+        assert_eq!(instance_name("Abyss_999"), None);
+        assert_eq!(instance_category("Abyss_999"), Some(BEYOND_THE_RAILS));
     }
 
     #[test]

@@ -4,34 +4,19 @@
 //! `fork_Prokaryon`). The table that turns those into what the game shows is
 //! not on the wire, so it is kept here as data.
 //!
-//! Provenance of the built-in table (`data/names.json`), as of 2026-12-27:
+//! The built-in table (`data/names.json`) is generated from the game's own
+//! data files, vendored at `repos/NTE_Assets`: run `nte tables` after
+//! updating that folder (see the `nte-gamedata` crate for which table each
+//! value comes from). Ids the game data lists but its English text does not
+//! name yet take their name from the hand-kept `data/names.fallback.json`.
+//! As of 2026-12-27 those are Nitsa (`1078`), her board and her cosmetics:
+//! her name comes from asset paths in our own capture
+//! (`/Game/Characters/Player/078_Nitsa/...`), the rest from community sites
+//! (ntebuild.com, icy-veins.com), and they are the least certain entries.
 //!
-//! - Arcs and dice items: names and ranks as listed by the community project
-//!   `nte-exporter` (github.com/Golumpa/nte-exporter, `mappings/`). The names
-//!   were then found again in the game's English text (next point).
-//! - Characters, board names and skins: read from the game's English text as
-//!   extracted in github.com/Waifus-Grace/NTE_Assets
-//!   (`Localization/en/game.json`, game version 1.6.6). Character ids and
-//!   names come from its `<id>_LotteryShow_*` entries. Ranks follow the same
-//!   text: featured and common characters are called S-Class there, and the
-//!   six characters listed at the A-Class rate are A.
-//! - Board names are matched to wire ids by key suffix
-//!   (`Lottery_YeErMu` to `..._yeermu`); `Lottery_Permanent` is matched to the
-//!   `changzhu` ("permanent") board. Only YeErMu and Exe are stated outright.
-//! - `Fashion_character_1074_01` is assumed to be the text key
-//!   `Fashion_1074_1`; that mapping is a guess from the numbering.
-//! - Glider skins (`Fashion_Glide_<character>`) other than 1090 have no key
-//!   of that form in the text. Each is matched through the one `Glide_<n>`
-//!   entry whose description calls it that character's exclusive glider.
-//! - Vehicle liveries (`Fashion_vehicle_<character>_<vehicle>`) are matched
-//!   through the board text naming the livery and its vehicle, and the
-//!   `V013_*` (Yesteryear) and `V024_*` (Blizzard-V4) entries.
-//! - `1078` (Nitsa) is newer than that text. Her name comes from asset paths
-//!   in our own capture (`/Game/Characters/Player/078_Nitsa/...`); her rank,
-//!   board name, glider skin and outfit come from community sites
-//!   (ntebuild.com, icy-veins.com) and are the least certain entries here.
-//!
-//! None of this has been checked row by row against the running game.
+//! Ids are matched without regard to letter case, as the game does: the
+//! pull history says `Fashion_Glide_1036` where the item table has
+//! `Fashion_glide_1036`.
 //!
 //! Ids missing from the table are shown as they are. To add or correct
 //! entries without rebuilding, put a file with the same format at
@@ -104,7 +89,16 @@ impl RewardKind {
 
 #[derive(Debug, Clone, Default)]
 pub struct Names {
+    /// By id in lower case.
     entries: HashMap<String, NameInfo>,
+}
+
+fn by_lower_case_id(
+    entries: HashMap<String, NameInfo>,
+) -> impl Iterator<Item = (String, NameInfo)> {
+    entries
+        .into_iter()
+        .map(|(id, info)| (id.to_ascii_lowercase(), info))
 }
 
 impl Names {
@@ -115,8 +109,11 @@ impl Names {
 
     /// The table shipped with the app.
     pub fn builtin() -> Self {
-        let entries = serde_json::from_str(BUILTIN).expect("the built-in names table is valid");
-        Self { entries }
+        let entries: HashMap<String, NameInfo> =
+            serde_json::from_str(BUILTIN).expect("the built-in names table is valid");
+        Self {
+            entries: by_lower_case_id(entries).collect(),
+        }
     }
 
     /// The built-in table with the user's `names.json` from `data_dir` on top,
@@ -134,12 +131,12 @@ impl Names {
                 path: path.display().to_string(),
                 reason: error.to_string(),
             })?;
-        names.entries.extend(extra);
+        names.entries.extend(by_lower_case_id(extra));
         Ok(names)
     }
 
     pub fn get(&self, id: &str) -> Option<&NameInfo> {
-        self.entries.get(id)
+        self.entries.get(&id.to_ascii_lowercase())
     }
 
     pub fn len(&self) -> usize {
@@ -170,6 +167,10 @@ mod tests {
             ("Android Dreams", None)
         );
         assert_eq!(names.get("no_such_id"), None);
+        // The item table and the pull history spell this id differently.
+        let skin = names.get("Fashion_Glide_1036").unwrap();
+        assert_eq!(skin.name, "Scarlet Sash (Zankou glider skin)");
+        assert_eq!(names.get("fashion_glide_1036"), Some(skin));
         assert!(Names::empty().is_empty());
     }
 
@@ -202,6 +203,16 @@ mod tests {
         assert_eq!(names.get("1078").unwrap().name, "Renamed");
         assert_eq!(names.get("1999").unwrap().rank, None);
         assert_eq!(names.get("1019").unwrap().name, "Mint");
+        // The user's file is matched the same way.
+        fs::write(
+            dir.join(NAMES_FILE),
+            r#"{ "FORK_kite": { "name": "Mine" } }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            Names::load(&dir).unwrap().get("fork_Kite").unwrap().name,
+            "Mine"
+        );
 
         fs::write(dir.join(NAMES_FILE), "{ not json").unwrap();
         let error = Names::load(&dir).unwrap_err();

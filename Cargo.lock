@@ -1929,6 +1929,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "nte-engine",
+ "nte-gamedata",
  "tracing-subscriber",
 ]
 
@@ -1958,6 +1959,14 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "tracing",
+]
+
+[[package]]
+name = "nte-gamedata"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

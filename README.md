@@ -37,7 +37,7 @@ Captures contain your account's traffic. They stay on this machine, and
 | Capture files (`.pcap`, opens in Wireshark) and session history  | Built                                          |
 | Packet table, hex view, bit-shifted string finder, traffic chart | Built                                          |
 | Overlay over the game: in combat or not, and where you are       | Built, on by default; see "Overlay" for what was checked |
-| Location: open world, or which instance and difficulty (`nte fights`, overlay, fight log) | Works live for an equipment instance; a "Beyond the Rails" stage is read from the capture, not yet seen live |
+| Location: open world, or which instance and difficulty (`nte fights`, overlay, fight log) | Works live for a Console instance (Clock Tricks, Sculpture Gallery); a "Beyond the Rails" stage was read live on entering, but no fight there has been seen live yet |
 | Pull-history request recognizer                                  | Matched 80 of 80 pages in a real capture       |
 | Pull-history decoder (`nte pulls`)                               | Decodes 80 of 80 real pages; see caveats below |
 | Pull-history page count (how many pages the game lists)          | Confirmed: 475 announced, 475 pages paged      |
@@ -67,6 +67,7 @@ crates/
   nte-store      SQLite store with append-only migrations
   nte-engine     ties the above together: capture thread, packet ring,
                  statistics, sessions. The UI and CLI both sit on this
+  nte-gamedata   builds the name tables from repos/NTE_Assets (`nte tables`)
   nte-cli        `nte` command-line tool
 apps/desktop
   src-tauri      Tauri 2 shell: thin commands over nte-engine
@@ -183,29 +184,30 @@ its entries win:
 { "1074": { "name": "Display name", "rank": "S" } }
 ```
 
-The table also names boards (`Lottery_YeErMu` is "Android Dreams"). Where the
-built-in entries come from:
+Ids are matched without regard to letter case, as the game does (the pull
+history says `Fashion_Glide_1036`, the game's item table
+`Fashion_glide_1036`).
 
-- Characters, boards and skins: the game's English text as extracted in
-  [Waifus-Grace/NTE_Assets](https://github.com/Waifus-Grace/NTE_Assets)
-  (`Localization/en/game.json`, game version 1.6.6). That repository has no
-  licence file; only the names needed here were copied, not the file.
-- Arcs and dice items: names and ranks as listed by the community project
-  [Golumpa/nte-exporter](https://github.com/Golumpa/nte-exporter) (`mappings/`,
-  also without a licence file). The names agree with the game text above.
-- `1078` (Nitsa) is newer than that text: her name comes from asset paths in
-  our own capture (`/Game/Characters/Player/078_Nitsa/`). Her rank, her board
-  (`Lottery_Nixia`, "Theory of Fluidity"), glider skin ("Flights of Fancy")
-  and outfit ("Indigo Moon") come from community sites
-  ([ntebuild.com](https://www.ntebuild.com/characters/nitsa/skins),
-  icy-veins.com), so they are the least certain entries.
-- `Fashion_character_1074_01` is assumed to be the game text's
-  `Fashion_1074_1` ("Blue Snow"); that match is a guess from the numbering.
-- Glider skins and vehicle liveries are not keyed by their wire id in the game
-  text. A glider skin is matched through the entry whose description names
-  its character ("Zankou's exclusive Glider Livery" is "Scarlet Sash"); a
-  livery through the board text naming it and its vehicle ("Nightplume" on the
-  Yesteryear, from Blackbird's board).
+The built-in table is generated from the game's own data files in
+`repos/NTE_Assets` (see [Game data](#game-data-reposnte_assets)): 2,269 ids
+as of game version 1.6.6. Characters, arcs and items take their name and rank
+from the game's item tables; boards (`Lottery_YeErMu` is "Android Dreams")
+take theirs from the interface text. A glider skin or outfit also says whose
+it is ("Scarlet Sash (Zankou glider skin)"), which is read off its id.
+
+Four ids come from the hand-kept `names.fallback.json` instead, because the
+vendored English text is older than Nitsa: `1078` is named from asset paths
+in our own capture (`/Game/Characters/Player/078_Nitsa/`); her board
+(`Lottery_Nixia`, "Theory of Fluidity"), glider skin ("Flights of Fancy")
+and outfit ("Indigo Moon") come from community sites
+([ntebuild.com](https://www.ntebuild.com/characters/nitsa/skins),
+icy-veins.com), so they are the least certain entries. Their ranks do come
+from the game's tables, which already list them.
+
+The 63 names kept by hand before the generator existed all came out the
+same. Two things changed: cosmetics now carry the game's rank (glider skins
+A, outfits and liveries S), and liveries use the game's own item name
+("Nightplume - Livery", was "Nightplume (Yesteryear livery)").
 
 `nte pulls` lists the ids it has no name for.
 
@@ -576,18 +578,19 @@ game names the two halves of that run `Abyss_16_12_0` and `Abyss_16_12_1`.
 Neither of its fights began with the fight state call, and the second did
 not end with one either.
 
-- **Names** come from the game's English text (table `ST_Clone`, entry
-  `<id>_Name`; same source and version as the pull names):
-  `DLC_equipment_001` is "Clock Tricks". They are in
-  `crates/nte-engine/data/instances.json`.
+- **Names and kinds** are generated from the game's instance table in
+  `repos/NTE_Assets` (see [Game data](#game-data-reposnte_assets)) into
+  `crates/nte-engine/data/instances.json`: `DLC_equipment_001` is
+  "Clock Tricks", of the kind "Console". The kind is the game's own name
+  for the group it lists the instance under: "EXP & Beetle Coins",
+  "Ability Upgrade", "Arc Ascension", "Console", "Anomaly Pilgrimage",
+  "Beyond the Rails". 37 of the 82 instances are listed under no group
+  (bosses and event modes among them) and show a name only.
 - **Difficulty.** For the other instances the number after the id is shown
-  as the difficulty. That
-  is a reading, not a fact: the runs had level-60 enemies and the value 6,
-  and the game's text names that instance's rewards "(Difficulty 1)" to
-  "(Difficulty 6)".
-- **Kind** ("Equipment", "Character EXP", "Boss" and so on) is this
-  project's label, read off the id's prefix. The game's own type names are
-  in the text file only as rough machine translations.
+  as the difficulty. The runs had level-60 enemies and the value 6, and the
+  instance table gives `DLC_equipment_001` six stages with
+  `DifficultyLevel` 1 to 6, so the reading fits; what the game does with
+  the number is still not confirmed.
 - **Not known yet.** A capture that starts in the middle of a game session
   has seen neither the login nor a change, so the location is unknown until
   you enter or leave an instance. To cover restarts of the app, the last
@@ -742,26 +745,69 @@ subtree, without its history (one squashed commit per update).
 | `UI_Icon` | item, skill and character icons | 565 MB |
 | `UI` | interface images | 3.1 GB |
 
-To update it after a patch (the working tree must be clean):
+### Tables generated from it
+
+`nte tables` (crate `nte-gamedata`) reads the folder and writes the tables
+the app embeds, in `crates/nte-engine/data`:
+
+| File | Holds | From |
+| --- | --- | --- |
+| `names.json` | name and rank of characters, arcs, items and boards | `Character/DT_Character`, `Fork/DT_ForkItemData`, `Inventory/DT_ItemConfig`, `Inventory/DT_ItemQuality`, `Monopoly/DT_MonopolyCellDataTable` |
+| `instances.json` | name and kind of instances | `CloneSystem/CloneSystemDataTable`, `CloneSystem/DT_CloneOverviewRow`, text table `ST_AbyssBattle` |
+| `source.json` | game version and language the two were made from | the folder's README |
+
+Every name is resolved through `Localization/en/game.json`
+(`--language` picks another). The files are written one id per line in a
+fixed order, so a patch shows up as a readable diff.
+
+`names.fallback.json`, in the same folder, is the one file kept by hand: it
+names ids the data tables list but the text does not name yet. The command
+says which ids are still unnamed (as of 1.6.6: `1044`, `1999`,
+`Lottery_Huili`, `fork_ellie`, `fork_nitsa`, and 148 minor items), and
+which fallbacks the game data has caught up with and can be deleted.
+
+### When a game update drops
 
 ```powershell
 .\scripts\update-assets.ps1
 ```
 
-That fetches what is new from the remote `nte-assets` and merges it into the
-subtree. Things to know:
+The script (the working tree must be clean):
 
+1. fetches the newest snapshot from the remote `nte-assets` and merges it
+   into the subtree as one commit, when there is one;
+2. runs `nte tables`, which rewrites the three files;
+3. lists what changed in them.
+
+Then look at the diff, rebuild and install the app
+(`scripts\update.ps1`), and commit the tables. To regenerate without
+fetching, or to check that the tables match the folder:
+
+```powershell
+cargo run -p nte-cli -- tables
+```
+
+```powershell
+cargo run -p nte-cli -- tables --check
+```
+
+Things to know:
+
+- **It waits on upstream.** New names appear once NTE_Assets has extracted
+  the new version, and its English text can trail its data tables. Until
+  then a new id is shown as it is; a Beyond the Rails stage is still
+  recognised as one by its id (`Abyss_17`).
+- **The update itself is untested**: no new upstream version has appeared
+  since the folder was added. Regenerating from the current folder is
+  tested.
 - **It is about 4.1 GB**, and git keeps a second, packed copy, so the project
   takes roughly twice that on disk.
 - **No licence.** Upstream has no licence file and the content is the game
-  publisher's. Keep this folder out of anything you publish.
+  publisher's. Keep this folder out of anything you publish. The generated
+  tables are excerpts of it.
 - **Long paths.** Some image paths are over 100 characters. Where the project
   itself sits in a deep folder, they pass Windows' 260-character limit; this
   repository sets `core.longpaths`, but other tools may not cope.
-- **Nothing reads it yet.** The built-in name tables
-  (`crates/nte-engine/data/*.json`) were made by hand from the same files.
-  Generating them from this folder is the next step, so that a patch needs
-  only an update and a rebuild.
 - Pushing to the `nte-assets` remote is disabled.
 
 ## Credits

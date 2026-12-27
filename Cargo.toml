@@ -14,6 +14,7 @@ publish = false
 [workspace.dependencies]
 nte-capture = { path = "crates/nte-capture" }
 nte-engine = { path = "crates/nte-engine" }
+nte-gamedata = { path = "crates/nte-gamedata" }
 nte-protocol = { path = "crates/nte-protocol" }
 nte-store = { path = "crates/nte-store" }
 

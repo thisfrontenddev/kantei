@@ -9,7 +9,7 @@ const clockTricks: Location = {
     kind: "instance",
     id: "DLC_equipment_001",
     name: "Clock Tricks",
-    category: "Equipment",
+    category: "Console",
     level: 6,
   },
   sinceUs: 90 * SECOND,
@@ -49,7 +49,7 @@ function status(overrides: Partial<Status> = {}): Status {
 
 describe("placeLabel", () => {
   it("names an instance with what it is for and its difficulty", () => {
-    expect(placeLabel(clockTricks)).toBe("Clock Tricks · Equipment · difficulty 6");
+    expect(placeLabel(clockTricks)).toBe("Clock Tricks · Console · difficulty 6");
   });
 
   it("falls back to the id for an instance without a name", () => {
@@ -110,7 +110,7 @@ describe("overlayView", () => {
     expect(view).toEqual({
       tone: "combat",
       headline: "In combat · 12 s",
-      place: "Clock Tricks · Equipment · difficulty 6",
+      place: "Clock Tricks · Console · difficulty 6",
       recording: true,
     });
   });
