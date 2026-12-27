@@ -10,6 +10,7 @@ import {
   loadKeyLayout,
   saveKeyLayout,
 } from "../lib/keyLayout";
+import { loadLayout, movedCount, resetLayout } from "../lib/widgets";
 import { useStore } from "../state/store";
 
 function Setting({
@@ -84,6 +85,13 @@ export function SettingsPage() {
   const chooseKeyLayout = (layout: KeyLayout) => {
     saveKeyLayout(layout);
     setKeyLayout(layout);
+  };
+  // Widgets are moved in the overlay, so this is read again on every draw.
+  const [, redraw] = useState(0);
+  const moved = movedCount(loadLayout());
+  const resetPlaces = () => {
+    resetLayout();
+    redraw((count) => count + 1);
   };
 
   if (!info) return null;
@@ -193,6 +201,26 @@ export function SettingsPage() {
               names={KEY_LAYOUT_NAMES}
               onChange={chooseKeyLayout}
             />
+          }
+        />
+        <Setting
+          title="Places"
+          about={
+            <>
+              Where the widgets sit over the game. Hold Alt over the game and drag one to move it; a
+              moved widget stays where you left it, also when the keys' layout changes. Resetting
+              puts all three back in the bottom-left corner.
+            </>
+          }
+          status={
+            moved === 0
+              ? "All widgets are in their default places."
+              : `${moved} of 3 widgets ${moved === 1 ? "was" : "were"} moved.`
+          }
+          control={
+            <Button onClick={resetPlaces} className="h-6" disabled={moved === 0}>
+              Reset places
+            </Button>
           }
         />
       </Panel>

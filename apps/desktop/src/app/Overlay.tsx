@@ -38,6 +38,7 @@ import {
   placeWidget,
   type Size,
   type Sizes,
+  sameLayout,
   saveLayout,
   WIDGETS,
   type WidgetId,
@@ -74,11 +75,13 @@ export function Overlay() {
   const [keyLayout, setKeyLayout] = useState(loadKeyLayout);
   const [layout, setLayout] = useState<Layout>(loadLayout);
   // The look and the keys' layout are chosen in the main window, which
-  // shares this page's storage.
+  // shares this page's storage. So is a reset of the widgets' places.
   useEffect(() => {
     const read = () => {
       setStyle(loadStyle());
       setKeyLayout(loadKeyLayout());
+      const stored = loadLayout();
+      setLayout((known) => (sameLayout(known, stored) ? known : stored));
     };
     window.addEventListener("storage", read);
     const timer = window.setInterval(read, STYLE_EVERY_MS);

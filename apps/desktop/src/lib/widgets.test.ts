@@ -6,11 +6,13 @@ import {
   defaultPlace,
   dragged,
   hudScale,
+  movedCount,
   parseLayout,
   place,
   placeWidget,
   SAFE_AREA,
   type Sizes,
+  sameLayout,
   WIDGETS,
   type WidgetId,
 } from "./widgets";
@@ -229,6 +231,22 @@ describe("dragged", () => {
       x: SAFE_AREA,
       y: SAFE_AREA,
     });
+  });
+});
+
+describe("a reset of the places", () => {
+  const moved: Anchor = { h: "left", v: "bottom", dx: 30, dy: 173 };
+
+  it("counts the widgets that were moved", () => {
+    expect(movedCount({})).toBe(0);
+    expect(movedCount({ status: moved, keys: moved })).toBe(2);
+  });
+
+  it("is noticed by comparing what is stored with what is drawn", () => {
+    expect(sameLayout({}, {})).toBe(true);
+    expect(sameLayout({ status: moved }, { status: { ...moved } })).toBe(true);
+    expect(sameLayout({ status: moved }, {})).toBe(false);
+    expect(sameLayout({ status: moved }, { status: { ...moved, dy: 174 } })).toBe(false);
   });
 });
 

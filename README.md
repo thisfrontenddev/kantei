@@ -781,6 +781,13 @@ yet). They stay whole inside the game window with a 10-pixel margin to each
 edge, also when the window is resized, and a moved widget is remembered
 relative to its nearest edges.
 
+A moved widget stays where it was left when the keys' layout changes, so it
+can end up under a keyboard that is taller than the row was. Settings →
+Overlay → Places says how many widgets were moved, and "Reset places" puts
+all of them back; the overlay follows within a second. Places stored before
+the keyboard layouts existed are not read: the status line, nudged under
+the row layout, was left sitting on the keyboard.
+
 The overlay window does not take the mouse for this: the click always goes
 through. The app follows the drag from the outside, by asking Windows where
 the cursor is and whether the left button is down, and tells the page how
