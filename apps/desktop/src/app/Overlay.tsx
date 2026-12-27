@@ -14,7 +14,7 @@ import {
   earlierLine,
   lastedUs,
   meterRows,
-  perSecond,
+  rateText,
 } from "../lib/combatLog";
 import { loadStyle } from "../lib/hudStyle";
 import {
@@ -327,7 +327,7 @@ function Meter({ fight, nowUs }: { fight: FightView; nowUs: number }) {
         </p>
         <p className="hud-sum">
           <span className="hud-figure hud-total">{amount(fight.damage)}</span>
-          <span className="hud-figure hud-rate">{amount(perSecond(fight, nowUs))}/s</span>
+          <span className="hud-figure hud-rate">{rateText(fight, nowUs)}</span>
         </p>
       </div>
       <ul className="hud-rows">

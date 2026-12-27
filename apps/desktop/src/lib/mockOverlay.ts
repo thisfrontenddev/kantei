@@ -109,6 +109,7 @@ const VIEW_FIGHTS = 3;
 function fightAt(index: number, startUs: number, nowUs: number, newest: boolean): FightView {
   const actions: ActionView[] = [];
   const dealt = new Map<string, { damage: number; hits: number }>();
+  let firstHitUs: number | null = null;
   for (const step of SCRIPT) {
     const atUs = startUs + step.at * SECOND;
     if (atUs > nowUs) break;
@@ -125,6 +126,7 @@ function fightAt(index: number, startUs: number, nowUs: number, newest: boolean)
     }
     const action = actions.at(-1);
     if (step.kind !== "hit" || !action?.character) continue;
+    firstHitUs ??= atUs;
     action.hits += 1;
     action.damage += step.damage;
     const name = step.target ?? "Octowpus";
@@ -142,6 +144,8 @@ function fightAt(index: number, startUs: number, nowUs: number, newest: boolean)
     hits: totals.reduce((sum, one) => sum + one.hits, 0),
     damage: totals.reduce((sum, one) => sum + one.damage, 0),
     dealt: totals,
+    firstHitUs,
+    pausedBeforeHitUs: 0,
     // The app sends an action once it has hit something.
     actions: newest ? actions.filter((action) => action.hits > 0).slice(-VIEW_ACTIONS) : [],
   };

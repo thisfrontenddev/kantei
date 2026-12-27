@@ -10,6 +10,7 @@ import {
   lastedUs,
   meterRows,
   perSecond,
+  rateText,
 } from "./combatLog";
 import type { ActionView, FightView } from "./types";
 
@@ -64,6 +65,90 @@ describe("a fight's length and rate", () => {
     expect(perSecond(hidden, 17 * SECOND)).toBe(10_000);
     // A fight that was all cinematic does not divide by nothing.
     expect(perSecond(fight({ damage: 500, pausedSinceUs: 10 * SECOND }), 13 * SECOND)).toBe(500);
+  });
+});
+
+describe("the clock of the rate", () => {
+  it("starts at the first hit, however long the fight was on by then", () => {
+    const late = fight({ endedAtUs: 32 * SECOND, damage: 60_000, firstHitUs: 30 * SECOND });
+    expect(activeUs(late, 0)).toBe(2 * SECOND);
+    expect(perSecond(late, 0)).toBe(30_000);
+    // The timer still counts the whole fight.
+    expect(lastedUs(late, 0)).toBe(22 * SECOND);
+  });
+
+  it("leaves out only the hidden time after the first hit", () => {
+    // Hidden for 5 s before the hit at 20 s and for 2 s after it.
+    const both = fight({
+      endedAtUs: 26 * SECOND,
+      damage: 40_000,
+      firstHitUs: 20 * SECOND,
+      pausedUs: 7 * SECOND,
+      pausedBeforeHitUs: 5 * SECOND,
+    });
+    expect(activeUs(both, 0)).toBe(4 * SECOND);
+    expect(perSecond(both, 0)).toBe(10_000);
+  });
+
+  it("has no rate before the first hit and runs from there", () => {
+    const waiting = fight({ damage: 0, hits: 0, dealt: [], firstHitUs: null });
+    expect(activeUs(waiting, 25 * SECOND)).toBe(0);
+    expect(perSecond(waiting, 25 * SECOND)).toBe(0);
+    expect(rateText(waiting, 25 * SECOND)).toBe("–/s");
+    const running = fight({ damage: 12_000, firstHitUs: 25 * SECOND });
+    expect(rateText(running, 25.2 * SECOND)).toBe("12,000/s");
+    expect(rateText(running, 29 * SECOND)).toBe("3,000/s");
+    // The interface has been gone since before the hit: only the time since
+    // the hit is taken off.
+    const hidden = { ...running, pausedSinceUs: 24 * SECOND };
+    expect(activeUs(hidden, 29 * SECOND)).toBe(0);
+    expect(activeUs({ ...hidden, pausedSinceUs: 27 * SECOND }, 29 * SECOND)).toBe(2 * SECOND);
+  });
+
+  describe("in a log saved before the first hit was kept", () => {
+    const at = (seconds: number, shown: boolean) => ({
+      atUs: seconds * SECOND,
+      kind: "interface",
+      shown,
+    });
+    const hit = (seconds: number, byPlayer = true) => ({
+      atUs: seconds * SECOND,
+      kind: "hit",
+      byPlayer,
+    });
+    const old = { startedAtUs: 10 * SECOND, endedAtUs: 30 * SECOND, damage: 60_000 };
+
+    it("takes the first hit from the log's lines", () => {
+      const entries = [{ atUs: 9 * SECOND, kind: "input" }, hit(11, false), hit(24), hit(28)];
+      expect(activeUs({ ...old, entries }, 0)).toBe(6 * SECOND);
+      expect(perSecond({ ...old, entries }, 0)).toBe(10_000);
+      // Nobody of the player's hit anything.
+      expect(rateText({ ...old, damage: 0, entries: [hit(11, false)] }, 0)).toBe("–/s");
+    });
+
+    it("takes the hidden time before that hit from them too", () => {
+      // Hidden 12 to 15 s, 19 to 21 s around the hit at 20 s, 25 to 27 s.
+      const entries = [
+        at(12, false),
+        at(15, true),
+        at(19, false),
+        hit(20),
+        at(21, true),
+        at(25, false),
+        at(27, true),
+      ];
+      expect(activeUs({ ...old, pausedUs: 7 * SECOND, entries }, 0)).toBe(7 * SECOND);
+      // Hidden from the fight's start to 13 s: only the return has a line.
+      const from = [at(13, true), hit(20)];
+      expect(activeUs({ ...old, pausedUs: 3 * SECOND, entries: from }, 0)).toBe(10 * SECOND);
+      // Hidden from start to end: no line at all.
+      expect(activeUs({ ...old, pausedUs: 20 * SECOND, entries: [hit(20)] }, 0)).toBe(0);
+    });
+
+    it("counts the whole fight when the lines are missing or cut", () => {
+      expect(activeUs({ ...old, pausedUs: 4 * SECOND }, 0)).toBe(16 * SECOND);
+      expect(activeUs({ ...old, entries: [hit(24)], dropped: 3 }, 0)).toBe(20 * SECOND);
+    });
   });
 });
 
