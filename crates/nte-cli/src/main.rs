@@ -1138,6 +1138,16 @@ fn unit_key(unit: &nte_engine::Unit) -> String {
             "{:08x}{:08x}{:08x}{:08x}.{group}.{member}.{extra}",
             id[0], id[1], id[2], id[3]
         ),
+        nte_engine::Unit::Part {
+            id,
+            group,
+            member,
+            extra,
+            part,
+        } => format!(
+            "{:08x}{:08x}{:08x}{:08x}.{group}.{member}.{extra}.part{part}",
+            id[0], id[1], id[2], id[3]
+        ),
     }
 }
 
@@ -1346,7 +1356,8 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 },
                 match &hit.attacker {
                     nte_engine::Unit::Character { .. } => skill_label(hit),
-                    nte_engine::Unit::Entity { .. } => String::new(),
+                    nte_engine::Unit::Entity { .. } | nte_engine::Unit::Part { .. } =>
+                        String::new(),
                 },
                 labels.label(&hit.target),
                 grouped(hit.damage),
