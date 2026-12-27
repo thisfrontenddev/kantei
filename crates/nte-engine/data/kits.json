@@ -7554,48 +7554,405 @@
         {
           "group": "active",
           "id": "GA_Nitsa_Melee",
-          "parts": [],
-          "ratios": []
+          "parts": [
+            {
+              "text": "Nitsa strikes with martial arts and her Esper Locks in up to 5 consecutive attacks, dealing Psyche DMG and Mental DMG. When Basic Attack: Lockdown deals damage, Nitsa gains Scattered Thoughts, up to 100, and the cooldown of Redirect Skill: Sow Fear is reduced.",
+              "title": "Lockdown"
+            },
+            {
+              "text": "Tap Basic Attack in mid-air: on landing, Nitsa deals Psyche DMG once in an area. The damage grows with the height of the fall, up to 1 time more.",
+              "title": "Pressure Play"
+            },
+            {
+              "text": "Use Basic Attack: Lockdown after a Critical Dodge: Nitsa dashes in and strikes the target with her Esper Locks, dealing Psyche DMG. When Gambit deals damage, Nitsa gains Scattered Thoughts, up to 100, and the cooldown of Redirect Skill: Sow Fear is reduced.",
+              "title": "Gambit"
+            }
+          ],
+          "ratios": [
+            {
+              "effects": [
+                "GE_Player_Nitsa_Melee1_1_Damage",
+                "GE_Player_Nitsa_Melee1_2_Damage"
+              ],
+              "formula": "{0}%+{1}% , 4",
+              "label": "Lockdown: 1st Instance DMG Ratio & Scattered Thoughts Gained"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Melee2_1_Damage",
+                "GE_Player_Nitsa_Melee2_2_Damage"
+              ],
+              "formula": "{0}%+{1}% , 6",
+              "label": "Lockdown: 2nd Instance DMG Ratio & Scattered Thoughts Gained"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Melee3_1_Damage"
+              ],
+              "formula": "{0}% , 1",
+              "label": "Lockdown: 3rd Instance DMG Ratio & Scattered Thoughts Gained"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Melee3_2_Damage"
+              ],
+              "formula": "{0}%*2 , 7",
+              "label": "Lockdown: 3rd Instance DMG Ratio (Mental) & Scattered Thoughts Gained"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Melee4_1_Damage",
+                "GE_Player_Nitsa_Melee4_2_Damage"
+              ],
+              "formula": "{0}%+{1}% , 4",
+              "label": "Lockdown: 4th Instance DMG Ratio & Scattered Thoughts Gained"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Melee4_3_Damage"
+              ],
+              "formula": "{0}%*8 , 8",
+              "label": "Lockdown: 4th Instance DMG Ratio (Mental) & Scattered Thoughts Gained"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Melee5_1_Damage"
+              ],
+              "formula": "{0}% , 3",
+              "label": "Lockdown: 5th Instance DMG Ratio & Scattered Thoughts Gained"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Melee5_2_Damage"
+              ],
+              "formula": "{0}% , 7",
+              "label": "Lockdown: 5th Instance DMG Ratio (Mental) & Scattered Thoughts Gained"
+            },
+            {
+              "effects": [],
+              "formula": "{0}",
+              "label": "Lockdown Cycle Energy"
+            },
+            {
+              "effects": [],
+              "formula": "{0}s",
+              "label": "Total Sow Fear Cooldown Reduction from Lockdown"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_AirAttack_Damage"
+              ],
+              "formula": "{0}% , 2",
+              "label": "Plunge DMG Ratio & Scattered Thoughts Gained"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_PerfectEvadeAttack_Damage"
+              ],
+              "formula": "{0}% , 8",
+              "label": "Critical Riposte Ratio & Scattered Thoughts Gained"
+            },
+            {
+              "effects": [],
+              "formula": "{0}s",
+              "label": "Sow Fear Cooldown Reduction from Critical Riposte"
+            }
+          ]
         },
         {
           "group": "active",
           "id": "GA_Nitsa_Skill",
-          "parts": [],
-          "ratios": []
+          "parts": [
+            {
+              "text": "Tap Skill: Nitsa quickly attacks the target from several directions, dealing Psyche DMG. When Redirect Skill: Sow Fear deals damage, Nitsa gains Scattered Thoughts, up to 100.",
+              "title": "Sow Fear"
+            },
+            {
+              "text": "With 100 Scattered Thoughts, tap Skill: Nitsa circles the target with Esper attacks, dealing Psyche DMG and Mental DMG. Using this skill consumes all Scattered Thoughts.",
+              "title": "Hyperempathy"
+            },
+            {
+              "text": "While in the Hyperempathy state, Nitsa's Esper Locks can turn into Dreadforms to fight. Tap Skill: Nitsa performs up to 3 consecutive attacks with martial arts and Dreadforms, dealing Psyche DMG; the 3rd attack also deals Mental DMG. Each attack grants Nitsa 1 Condensed Emotion, up to 3.",
+              "title": "Dread Manifest"
+            },
+            {
+              "text": "With Condensed Emotion, hold Basic Attack: Nitsa moves above the target, stomps down and attacks around it, dealing Psyche DMG and Mental DMG. When the move starts she gains buffs by her stacks of Condensed Emotion: ATK up (1 stack), CRIT DMG up (2 stacks), Mental DMG up (3 stacks). When the move ends, all Condensed Emotion is consumed and she gains as many stacks of Renewed Resolve.",
+              "title": "Checkmate"
+            },
+            {
+              "text": "While Nitsa is off-field, each time another character of the team uses a Redirect Skill or a Support Skill, if Nitsa has Condensed Emotion she consumes 1 stack and triggers Fractured Psyche.\nWhen Fractured Psyche deals damage, Nitsa's Psyche DMG is increased, stacking up to 3 times. It deals Psyche DMG to the target in an area, and Nitsa gains 1 stack of Reforged Self.",
+              "title": "Fractured Psyche"
+            }
+          ],
+          "ratios": [
+            {
+              "effects": [
+                "GE_Player_Nitsa_Skill1_1_Damage",
+                "GE_Player_Nitsa_Skill1_2_Damage",
+                "GE_Player_Nitsa_Skill1_3_Damage",
+                "GE_Player_Nitsa_Skill1_4_Damage"
+              ],
+              "formula": "{0}%+{1}%+{2}%+{3}% , 30",
+              "label": "Sow Fear DMG Ratio & Scattered Thoughts Gained"
+            },
+            {
+              "effects": [],
+              "formula": "{0}s",
+              "label": "Redirect Skill: Sow Fear Cooldown"
+            },
+            {
+              "effects": [],
+              "formula": "{0}",
+              "label": "Sow Fear Cycle Energy"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Sup_Skill_2_Damage"
+              ],
+              "formula": "{0}%*2",
+              "label": "Hyperempathy DMG Ratio"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Sup_Skill_3_Damage"
+              ],
+              "formula": "{0}%",
+              "label": "Hyperempathy DMG Ratio (Mental)"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Sup_Skill1_1_Damage",
+                "GE_Player_Nitsa_Sup_Skill1_2_Damage"
+              ],
+              "formula": "{0}%*2+{1}%",
+              "label": "Dread Manifest: 1st Instance DMG Ratio"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Sup_Skill2_1_Damage"
+              ],
+              "formula": "{0}%",
+              "label": "Dread Manifest: 2nd Instance DMG Ratio"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Sup_Skill3_2_Damage"
+              ],
+              "formula": "{0}%",
+              "label": "Dread Manifest: 3rd Instance DMG Ratio (Mental)"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_SuperSkill_End_1_Damage",
+                "GE_Player_Nitsa_SuperSkill_End_2_Damage"
+              ],
+              "formula": "{0}%+{1}%",
+              "label": "Checkmate DMG Ratio"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_SuperSkill_End_3_Damage",
+                "GE_Player_Nitsa_SuperSkill_End_4_Damage"
+              ],
+              "formula": "{0}%*5+{1}%",
+              "label": "Checkmate DMG Ratio (Mental)"
+            },
+            {
+              "effects": [],
+              "formula": "{0}%",
+              "label": "Checkmate: Extra DMG Ratio (Mental) per Condensed Emotion Stack"
+            },
+            {
+              "effects": [],
+              "formula": "{0}%",
+              "label": "Checkmate: ATK +"
+            },
+            {
+              "effects": [],
+              "formula": "{0}%",
+              "label": "Checkmate: CRIT DMG +"
+            },
+            {
+              "effects": [],
+              "formula": "{0}%",
+              "label": "Checkmate: Mental DMG +"
+            },
+            {
+              "effects": [],
+              "formula": "{0}s",
+              "label": "Checkmate: Buff Duration"
+            },
+            {
+              "effects": [
+                "GE_Player_Nitsa_Blur_1_Damage"
+              ],
+              "formula": "{0}%",
+              "label": "Fractured Psyche: Extra DMG Ratio of Condensed Emotion"
+            },
+            {
+              "effects": [],
+              "formula": "{0}%",
+              "label": "Fractured Psyche: Psyche DMG Bonus"
+            },
+            {
+              "effects": [],
+              "formula": "{0}s",
+              "label": "Fractured Psyche: Buff Duration"
+            }
+          ]
         },
         {
           "group": "active",
           "id": "GA_Nitsa_UltraSkill",
-          "parts": [],
-          "ratios": []
+          "parts": [
+            {
+              "text": "With Ultimate Energy full, tap to cast Ultimate: Unraveled Alter Ego. Nitsa pushes her Esper to the edge of losing control: her Esper Locks turn into several Dreadforms that rush the target. The Ultimate is strengthened by all the Reforged Self and Renewed Resolve she holds, and deals several instances of Psyche DMG. Enemies hit are suppressed for a time (bosses are not) and cannot move meanwhile.\n\nReforged Self: each stack makes this Ultimate ignore part of the target's Psyche resistance and deal extra Psyche DMG.\nRenewed Resolve: each stack makes this Ultimate ignore part of the target's Mental resistance and deal extra Mental DMG.\nAfter the Ultimate, Nitsa consumes all Reforged Self and Renewed Resolve.",
+              "title": null
+            }
+          ],
+          "ratios": [
+            {
+              "effects": [
+                "GE_Player_Nitsa_UltraSkill_Damage",
+                "GE_Player_Nitsa_UltraSkill_Damage1"
+              ],
+              "formula": "{0}%*6+{1}%",
+              "label": "Ultimate: Unraveled Alter Ego DMG Ratio"
+            },
+            {
+              "effects": [],
+              "formula": "{0}s",
+              "label": "Ultimate Cooldown"
+            },
+            {
+              "effects": [],
+              "formula": "{0}",
+              "label": "Ultimate Energy Cost"
+            },
+            {
+              "effects": [],
+              "formula": "{0}s",
+              "label": "Suppression Duration"
+            },
+            {
+              "effects": [],
+              "formula": "{0}%",
+              "label": "Extra DMG Ratio (Mental) per Renewed Resolve Stack"
+            },
+            {
+              "effects": [],
+              "formula": "{0}%",
+              "label": "Extra Mental Resistance Ignored per Renewed Resolve Stack"
+            },
+            {
+              "effects": [],
+              "formula": "{0}s , 5",
+              "label": "Renewed Resolve Duration & Max Stacks"
+            },
+            {
+              "effects": [],
+              "formula": "{0}%",
+              "label": "Extra DMG Ratio per Reforged Self Stack"
+            },
+            {
+              "effects": [],
+              "formula": "{0}%",
+              "label": "Extra Psyche Resistance Ignored per Reforged Self Stack"
+            },
+            {
+              "effects": [],
+              "formula": "{0}s , 5",
+              "label": "Reforged Self Duration & Max Stacks"
+            }
+          ]
         },
         {
           "group": "active",
           "id": "GA_Nitsa_QTE",
-          "parts": [],
-          "ratios": []
+          "parts": [
+            {
+              "text": "Nitsa pulls the target with her Esper Locks and kicks it, dealing Psyche DMG 1 time.",
+              "title": "Final Piece"
+            }
+          ],
+          "ratios": [
+            {
+              "effects": [
+                "GE_Player_Nitsa_QTE_Damage"
+              ],
+              "formula": "{0}%",
+              "label": "DMG Ratio"
+            }
+          ]
         },
         {
           "group": "passive",
           "id": "GA_Nitsa_Passive_1",
-          "parts": [],
+          "parts": [
+            {
+              "text": "When an Esper Cycle that involves Psyche is triggered through a Support Skill, the on-field character and Nitsa each gain 1 stack of 10% more Psyche DMG and Mental DMG for 30s, up to 2 stacks. Then each of them deals 2 extra instances of Mental DMG equal to 600% of the character's ATK to the target, counted as Redirect Skill DMG. At most once every 18s.\n\nNova Enhancement: when Nova ends, Nitsa deals extra Mental DMG equal to 12% of the damage the target actually took during Nova (not counting the Support Skill that triggered that Nova, nor that Nova's own damage), up to 800 times Nitsa's base ATK and unaffected by other damage bonuses or reductions. Nitsa then applies Nova to the target once. A Nova applied this way cannot trigger another. (Of effects of this kind, the one with the highest damage applies, and only 1 at a time.)",
+              "title": null
+            }
+          ],
           "ratios": []
         },
         {
           "group": "passive",
           "id": "GA_Nitsa_Passive_2",
-          "parts": [],
+          "parts": [
+            {
+              "text": "On entering the Hyperempathy state, Nitsa's ATK is increased by 7.5% for 30s. If the team includes a Chaos character, Redirect Skill: Hyperempathy applies Nova once to the targets it hits.",
+              "title": null
+            }
+          ],
           "ratios": []
         },
         {
           "group": "trait",
           "id": "GA_Nitsa_Passive_3",
-          "parts": [],
+          "parts": [
+            {
+              "text": "Out of combat and above a certain height from the ground, Nitsa can use her Esper Locks to swing through the city.",
+              "title": null
+            }
+          ],
           "ratios": []
         }
       ],
       "element": "Psyche",
-      "terms": []
+      "terms": [
+        {
+          "id": "Nitsa_Energy",
+          "name": "Scattered Thoughts",
+          "text": "Nitsa's own combat resource, up to 100 points, gained when certain combat skills deal damage."
+        },
+        {
+          "id": "Nitsa_Hun",
+          "name": "Reforged Self",
+          "text": "Nitsa's own combat resource. Stacks up to 5 times and lasts 60s. Strengthens certain combat skills."
+        },
+        {
+          "id": "Nitsa_SuperSkill",
+          "name": "Dreadform",
+          "text": "The new shape Nitsa's Esper Locks take when her Esper reacts to emotion."
+        },
+        {
+          "id": "Nitsa_SuperSkill_Source",
+          "name": "Condensed Emotion",
+          "text": "Nitsa's own combat resource. Stacks up to 3 times, and turns into Reforged Self or Renewed Resolve depending on how it is consumed."
+        },
+        {
+          "id": "Nitsa_SuperState",
+          "name": "Hyperempathy State",
+          "text": "With 100 Scattered Thoughts, tapping Skill consumes them all and Nitsa enters the Hyperempathy state: her resistance to interruption is increased by 50%, and she can cast Redirect Skill: Dread Manifest and gain Condensed Emotion.\nDuring the state, after a full Dread Manifest or after switching character, Nitsa has to build 100 Scattered Thoughts again before she can cast Dread Manifest again.\nOnce she has gained Condensed Emotion and consumed all of it, Nitsa leaves the state."
+        },
+        {
+          "id": "Nitsa_Xingling",
+          "name": "Renewed Resolve",
+          "text": "Nitsa's own combat resource. Stacks up to 5 times and lasts 60s. Strengthens certain combat skills."
+        }
+      ],
+      "unofficial": true
     },
     "1090": {
       "abilities": [

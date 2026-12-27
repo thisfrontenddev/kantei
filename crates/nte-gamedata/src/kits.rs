@@ -83,6 +83,8 @@ pub struct Kit {
     pub abilities: Vec<Ability>,
     /// The glossary terms the ability texts link to.
     pub terms: Vec<Term>,
+    /// Some of its text is the hand-kept fallback's, not the game data's.
+    pub unofficial: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +104,10 @@ pub struct Kits {
     /// Characters whose abilities have rows but no text in this language
     /// yet: the extraction's text lags behind its data tables.
     pub untranslated: Vec<String>,
+    /// The fallback text keys the kits use.
+    pub fallbacks_used: Vec<String>,
+    /// The fallback text keys the game data has a text for by now.
+    pub fallbacks_redundant: Vec<String>,
 }
 
 /// The text without the game's markup: `<NumGreen>4th</>` is `4th`, an
@@ -146,7 +152,7 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 
 /// A field that holds a text: a string, a link to the game's text, or a
 /// fixed string. Blank and `None` count as nothing.
-fn field_text<'a>(field: &'a Value, text: &'a Localization) -> Option<&'a str> {
+pub(crate) fn field_text<'a>(field: &'a Value, text: &'a Localization) -> Option<&'a str> {
     let found = match field {
         Value::String(string) => Some(string.as_str()),
         Value::Object(fields) if fields.contains_key("Key") => text.text(field),
@@ -155,6 +161,15 @@ fn field_text<'a>(field: &'a Value, text: &'a Localization) -> Option<&'a str> {
     }?;
     let found = found.trim();
     (!found.is_empty() && found != "None").then_some(found)
+}
+
+/// The formula of a figure this language has no text for: the game data's
+/// own source text when it is figures and signs only, with the Chinese
+/// for seconds as `s`.
+fn source_formula(field: &Value) -> Option<String> {
+    let source = field.get("SourceString")?.as_str()?.trim();
+    let source = source.replace('秒', "s");
+    (!source.is_empty() && source.is_ascii()).then_some(source)
 }
 
 fn strings(value: Option<&Value>) -> Vec<String> {
@@ -202,11 +217,15 @@ fn ability(
             let label = field_text(level.get("Desc")?, text)?;
             let formula = level
                 .get("DescValue")
-                .and_then(|field| field_text(field, text))
+                .and_then(|field| {
+                    field_text(field, text)
+                        .map(str::to_owned)
+                        .or_else(|| source_formula(field))
+                })
                 .unwrap_or_default();
             Some(Ratio {
                 label: plain(label, terms),
-                formula: formula.to_owned(),
+                formula,
                 effects: strings(
                     level
                         .get("LevelUpData")
@@ -225,7 +244,12 @@ fn ability(
 
 /// Reads the assets under `assets` and collects the kits in `language`.
 pub fn generate(assets: &Path, language: &str) -> Result<Kits, Error> {
-    let text = Localization::load(assets, language)?;
+    generate_from(assets, &Localization::load(assets, language)?)
+}
+
+/// Reads the assets under `assets` and collects the kits, in the language
+/// of `text`.
+pub fn generate_from(assets: &Path, text: &Localization) -> Result<Kits, Error> {
     let table = |relative: &str| rows(&assets.join("DataTable").join(relative));
     let tips = table("Skill/DT_GameplayAbilityTipsData.json")?;
     let glossary = table("NounsExplanation/DT_NounsExplanation.json")?;
@@ -234,7 +258,7 @@ pub fn generate(assets: &Path, language: &str) -> Result<Kits, Error> {
         table("Reaction/DT_ReactionElementTypeData.json")?
             .iter()
             .filter_map(|(id, row)| {
-                let name = field_text(row.get("ElementText")?, &text)?;
+                let name = field_text(row.get("ElementText")?, text)?;
                 Some((id.clone(), name.to_owned()))
             })
             .collect();
@@ -247,6 +271,7 @@ pub fn generate(assets: &Path, language: &str) -> Result<Kits, Error> {
     let mut kits = Kits::default();
     for (character, row) in table("Character/DT_CharacterAbilityConfig.json")? {
         let mut linked = BTreeSet::new();
+        let served = text.served();
         let mut kit = Kit {
             element: characters
                 .get(&character)
@@ -261,7 +286,7 @@ pub fn generate(assets: &Path, language: &str) -> Result<Kits, Error> {
                 .flatten()
                 .filter_map(|entry| entry.get("Key")?.as_str())
             {
-                match ability(id, group, &tips, &text, &mut linked) {
+                match ability(id, group, &tips, text, &mut linked) {
                     Some(found) => kit.abilities.push(found),
                     None => kits.without_text.push(format!("{character}/{id}")),
                 }
@@ -273,8 +298,8 @@ pub fn generate(assets: &Path, language: &str) -> Result<Kits, Error> {
                 let (_, row) = glossary
                     .iter()
                     .find(|(known, _)| known.eq_ignore_ascii_case(id))?;
-                let name = field_text(row.get("Title")?, &text)?;
-                let body = field_text(row.get("Explanation")?, &text)?;
+                let name = field_text(row.get("Title")?, text)?;
+                let body = field_text(row.get("Explanation")?, text)?;
                 Some(Term {
                     id: id.clone(),
                     name: plain(name, &mut BTreeSet::new()),
@@ -282,6 +307,7 @@ pub fn generate(assets: &Path, language: &str) -> Result<Kits, Error> {
                 })
             })
             .collect();
+        kit.unofficial = text.served() > served;
         let silent = |ability: &Ability| ability.parts.is_empty() && ability.ratios.is_empty();
         if !kit.abilities.is_empty() && kit.abilities.iter().all(silent) {
             kits.untranslated.push(character.clone());
@@ -292,10 +318,10 @@ pub fn generate(assets: &Path, language: &str) -> Result<Kits, Error> {
     for row in table("Reaction/DT_ReactionDetailUIData.json")?.values() {
         let name = row
             .get("ReactionResultName")
-            .and_then(|field| field_text(field, &text));
+            .and_then(|field| field_text(field, text));
         let body = row
             .get("ReactionResultDesc")
-            .and_then(|field| field_text(field, &text));
+            .and_then(|field| field_text(field, text));
         let (Some(name), Some(body)) = (name, body) else {
             continue;
         };
@@ -308,6 +334,8 @@ pub fn generate(assets: &Path, language: &str) -> Result<Kits, Error> {
     }
     kits.reactions.sort_by(|a, b| a.name.cmp(&b.name));
     kits.without_text.sort();
+    kits.fallbacks_used = text.fallbacks_used();
+    kits.fallbacks_redundant = text.fallbacks_redundant();
     Ok(kits)
 }
 
@@ -342,8 +370,12 @@ impl Kits {
                     .iter()
                     .map(|term| json!({ "id": term.id, "name": term.name, "text": term.text }))
                     .collect();
-                let kit = json!({ "element": kit.element, "abilities": abilities, "terms": terms });
-                (id.clone(), kit)
+                let mut entry =
+                    json!({ "element": kit.element, "abilities": abilities, "terms": terms });
+                if kit.unofficial {
+                    entry["unofficial"] = json!(true);
+                }
+                (id.clone(), entry)
             })
             .collect();
         let reactions: Vec<Value> = self

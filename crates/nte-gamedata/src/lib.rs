@@ -56,7 +56,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-pub use text::Localization;
+pub use text::{Localization, TEXT_FALLBACK_FILE};
 
 /// File names inside the engine's data directory.
 pub const NAMES_FILE: &str = "names.json";

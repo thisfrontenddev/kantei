@@ -853,6 +853,11 @@ fn print_kit(character: Option<&str>, active_only: bool) -> Result<()> {
         name_of(id),
         kit.element.as_deref().unwrap_or("no element")
     );
+    if kit.unofficial {
+        println!(
+            "The game data has this kit in Chinese only. Names and row labels below are the English\nclient's as skill-data sites give them; the descriptions are a translation, not the game's wording."
+        );
+    }
     for ability in &kit.abilities {
         if active_only && ability.group != "active" {
             continue;
@@ -1007,7 +1012,21 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
         );
     }
 
-    let kits = nte_gamedata::kits::generate(assets, language)
+    let texts_path = out.join(nte_gamedata::TEXT_FALLBACK_FILE);
+    let mut text = nte_gamedata::Localization::load(assets, language)
+        .with_context(|| format!("reading the game data in {}", assets.display()))?;
+    match std::fs::read_to_string(&texts_path) {
+        Ok(fallback) => {
+            text = text
+                .with_fallback(&fallback)
+                .with_context(|| format!("reading {}", texts_path.display()))?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(error).with_context(|| format!("reading {}", texts_path.display()))
+        }
+    }
+    let kits = nte_gamedata::kits::generate_from(assets, &text)
         .with_context(|| format!("reading the game data in {}", assets.display()))?;
     println!(
         "Kits           : {} characters, {} abilities, {} Esper Cycle reactions",
@@ -1033,13 +1052,35 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
         );
     }
 
-    let effects = nte_gamedata::effects::generate(assets)
+    let effects = nte_gamedata::effects::generate_named(assets, &text)
         .with_context(|| format!("reading the game data in {}", assets.display()))?;
     println!(
         "Damage effects : {} by number, {} of them with an ability",
         effects.by_number.len(),
         effects.with_damage
     );
+    let unofficial: Vec<String> = kits
+        .characters
+        .iter()
+        .filter(|(_, kit)| kit.unofficial)
+        .map(|(id, _)| id.clone())
+        .collect();
+    let texts_used = text.fallbacks_used();
+    if !texts_used.is_empty() {
+        println!(
+            "Fallback texts : {} from {} (the game data has no {} for them), for the kits of {}",
+            texts_used.len(),
+            nte_gamedata::TEXT_FALLBACK_FILE,
+            report.language,
+            id_list(&unofficial)
+        );
+    }
+    for key in text.fallbacks_redundant() {
+        println!(
+            "Fallback unused: the text {key} is now in the game data; delete it from {}",
+            nte_gamedata::TEXT_FALLBACK_FILE
+        );
+    }
 
     let monsters = nte_gamedata::monsters::generate(assets, language)
         .with_context(|| format!("reading the game data in {}", assets.display()))?;

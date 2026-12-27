@@ -7,7 +7,9 @@
 //! damage, the ability it belongs to. The character's kit
 //! ([`crate::kits`]) says what the game calls the damage on the character
 //! screen: the label of the damage ratio that lists the effect
-//! ("Flickering Shadow DMG Ratio").
+//! ("Flickering Shadow DMG Ratio"). An effect no ratio lists, or one whose
+//! ratio has no name of its own ("DMG Ratio"), goes by its ability's name
+//! with its own short name: "Wildfire (Branch2)".
 //!
 //! This is read from the hit itself, so it does not depend on which
 //! animation the character started last: damage that lingers is named for
@@ -22,6 +24,7 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 
 use crate::kits::Kits;
+use crate::monsters;
 
 const BUILTIN: &str = include_str!("../data/effects.json");
 
@@ -54,6 +57,9 @@ pub struct Effect {
     /// The ability it belongs to (`GA_Zankou_Melee`), for one that deals damage.
     #[serde(default)]
     pub ability: Option<String>,
+    /// What the game calls that ability ("Sanguine Dash").
+    #[serde(default, rename = "abilityName")]
+    pub ability_name: Option<String>,
     /// The letter of the game's "damage source category".
     #[serde(default)]
     pub source: Option<String>,
@@ -93,22 +99,26 @@ pub fn effect(number: u32) -> Option<&'static Effect> {
 
 /// A ratio's label without what only tells its figures apart: "Wildfire"
 /// for "Wildfire 3rd Instance DMG Ratio", "Heartwrench" for "Heartwrench
-/// Single DMG Ratio".
+/// Single DMG Ratio", "Lockdown" for "Lockdown: 3rd Instance DMG Ratio
+/// (Mental) & Scattered Thoughts Gained". Nothing is left of a label that
+/// names no attack ("DMG Ratio", "1st Instance Ratio").
 fn plain_label(label: &str) -> &str {
     let mut text = label.trim();
-    for suffix in [" DMG Ratio", " Single"] {
-        text = text.strip_suffix(suffix).unwrap_or(text);
+    if let Some(at) = text.find("Ratio") {
+        text = text[..at].trim_end();
+        text = text.strip_suffix("DMG").unwrap_or(text).trim_end();
     }
-    if let Some((before, ordinal)) = text
-        .strip_suffix(" Instance")
-        .and_then(|rest| rest.rsplit_once(' '))
-    {
+    text = text.strip_suffix(" Single").unwrap_or(text);
+    if let Some(rest) = text.strip_suffix("Instance") {
+        let rest = rest.trim_end();
+        let (before, ordinal) = rest.rsplit_once(' ').unwrap_or(("", rest));
         let digits = ordinal.trim_end_matches(|c: char| c.is_ascii_lowercase());
         if !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) {
             text = before;
         }
     }
-    text
+    let text = text.strip_suffix(" Extra").unwrap_or(text);
+    text.trim_end_matches([':', ' '])
 }
 
 /// What the kits call the damage of each effect, by the effect's name.
@@ -123,11 +133,15 @@ fn kit_labels() -> &'static HashMap<String, String> {
                 .into_iter()
                 .flat_map(|kit| &kit.abilities);
             for ratio in abilities.flat_map(|ability| &ability.ratios) {
+                let label = plain_label(&ratio.label);
+                if label.is_empty() {
+                    continue;
+                }
                 for effect in &ratio.effects {
                     // An effect two ratios list keeps the first one's label.
                     labels
                         .entry(effect.clone())
-                        .or_insert_with(|| plain_label(&ratio.label).to_owned());
+                        .or_insert_with(|| label.to_owned());
                 }
             }
         }
@@ -172,18 +186,45 @@ fn short_name(name: &str) -> &str {
     }
 }
 
-/// What to call the damage of an effect: the kit's word for it, else the
-/// effect's own name cut short, else its number.
+/// The effect an "extra" one adds to: `GE_Player_BlackBird_Evolve_Skill_Damage`
+/// for `GE_Player_BlackBird_Evolve_Skill_Extra_Damage`.
+fn base_effect(name: &str) -> Option<String> {
+    name.contains("_Extra_")
+        .then(|| name.replacen("_Extra_", "_", 1))
+}
+
+/// What to call the damage of an effect: the kit's word for it; else its
+/// ability's name, or for a monster's own effect the monster's, with the
+/// effect's name cut short; else that short name alone; else its number.
 pub fn label(number: u32) -> String {
-    match effect(number) {
-        Some(effect) => COMMON
-            .iter()
-            .find(|(name, _)| *name == effect.name)
-            .map(|(_, label)| (*label).to_owned())
-            .or_else(|| kit_labels().get(&effect.name).cloned())
-            .unwrap_or_else(|| short_name(&effect.name).to_owned()),
-        None => format!("effect {number}"),
+    let Some(effect) = effect(number) else {
+        return format!("effect {number}");
+    };
+    if let Some((_, label)) = COMMON.iter().find(|(name, _)| *name == effect.name) {
+        return (*label).to_owned();
     }
+    let labels = kit_labels();
+    let listed = labels.get(&effect.name).or_else(|| {
+        // The extra damage of an attack goes by the attack's name.
+        base_effect(&effect.name).and_then(|base| labels.get(&base))
+    });
+    if let Some(label) = listed {
+        return label.clone();
+    }
+    let short = short_name(&effect.name);
+    if let Some(name) = &effect.ability_name {
+        return format!("{name} ({short})");
+    }
+    if let Some(family) = monsters::family_in(short) {
+        if let Some(name) = monsters::family_name(&family) {
+            let own = short
+                .get(family.len()..)
+                .filter(|_| short.to_ascii_lowercase().starts_with(&family))
+                .map_or(short, |rest| rest.trim_start_matches('_'));
+            return format!("{name} ({own})");
+        }
+    }
+    short.to_owned()
 }
 
 #[cfg(test)]
@@ -201,6 +242,22 @@ mod tests {
         // Not an ordinal: kept.
         assert_eq!(plain_label("Every Instance DMG Ratio"), "Every Instance");
         assert_eq!(plain_label("Skill Cooldown"), "Skill Cooldown");
+        // What follows the ratio, and a colon before the instance.
+        assert_eq!(
+            plain_label("Pyreflame: 1st Instance DMG Ratio"),
+            "Pyreflame"
+        );
+        assert_eq!(
+            plain_label("Lockdown: 3rd Instance DMG Ratio (Mental) & Scattered Thoughts Gained"),
+            "Lockdown"
+        );
+        assert_eq!(
+            plain_label("Critical Riposte Ratio & Scattered Thoughts Gained"),
+            "Critical Riposte"
+        );
+        // Labels that name no attack.
+        assert_eq!(plain_label("DMG Ratio"), "");
+        assert_eq!(plain_label("1st Instance Ratio"), "");
     }
 
     #[test]
@@ -239,8 +296,16 @@ mod tests {
         assert_eq!(branch.name, "GE_Player_Zankou_Branch1_Damage");
         assert_eq!(branch.ability.as_deref(), Some("GA_Zankou_Melee"));
         assert_eq!(label(5253), "Flickering Shadow");
-        // Nitsa's kit has no text yet: her ultimate goes by the effect's name.
-        assert_eq!(label(7039), "UltraSkill");
+        // Nitsa's kit is in Chinese only in the game data: the fallback
+        // texts name it.
+        assert_eq!(label(7039), "Ultimate: Unraveled Alter Ego");
+        assert_eq!(label(6848), "Dread Manifest");
+        // No ratio lists it: its ability's name, and its own.
+        assert_eq!(label(5717), "Wildfire (Branch2)");
+        // The extra damage of an attack goes by the attack's name.
+        assert_eq!(label(6085), "Flames of Deliverance");
+        // A boss's own effect.
+        assert_eq!(label(3741), "Nestbound Bird (act15_reduceHP)");
         assert_eq!(effect(7039).and_then(Effect::kind), Some("Ultimate"));
         // Shared by every character: named here.
         assert_eq!(
