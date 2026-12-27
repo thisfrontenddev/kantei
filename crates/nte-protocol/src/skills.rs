@@ -6,7 +6,8 @@
 //! time the character starts something:
 //!
 //! ```text
-//! u32      the animation, by an id that belongs to the session
+//! u32      the ability, by the number the server gave it for the session
+//!          (see [`crate::abilities`]): one ability covers several moves
 //! 10 bits  the value 2
 //! name     the section of the animation: `Melee1`, `Skill2`, `PowerSkill1`,
 //!          `FrontEvade`, ...; or none
@@ -17,6 +18,11 @@
 //! [`START_CALL`] (the first section of an animation) and [`CONTINUE_CALL`]
 //! (a later one: the next attack of a chain). A name is one bit, then either
 //! a built-in name's number or a string and the name's instance number.
+//!
+//! Two built-in names are used. Number 0 is "none". Number 204 is `Default`
+//! in Unreal Engine's list of built-in names (`NAME_Default`): the name of
+//! an animation's only section when its author gave it no other. Nitsa's
+//! ultimate is started that way, and for a while was not read at all.
 //!
 //! The section is the game's own name for the move, the same for every
 //! character: it says "third basic attack", not which character's. Which
@@ -43,11 +49,15 @@ pub const CONTINUE_CALL: u32 = 84;
 /// real count is between 97 and 100, and every value in that range reads
 /// every call seen so far the same way.
 const CALL_LIMIT: u32 = 100;
-/// The ten bits between the animation and the section.
+/// The ten bits between the ability and the section.
 const MARK: u64 = 2;
 /// The shortest skill call seen is 585 bits.
 const MIN_BITS: usize = 300;
 const MAX_SECTION_CHARS: usize = 48;
+/// The number of `Default` among the engine's built-in names.
+const BUILTIN_DEFAULT: u32 = 204;
+/// The section of an animation that has only one.
+pub const DEFAULT_SECTION: &str = "Default";
 
 /// One skill call.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -57,8 +67,9 @@ pub struct SkillUse {
     pub part: u32,
     /// The call's number: [`START_CALL`] or [`CONTINUE_CALL`] in 1.6.x.
     pub call: u32,
-    /// The animation, by an id that only means something within a session.
-    pub animation: u32,
+    /// The ability the call is for, by a number that only means something
+    /// within a session: [`crate::abilities::handle_of`] gives its handle.
+    pub ability_id: u32,
     /// The section of the animation, when the call names one.
     pub section: Option<String>,
 }
@@ -119,7 +130,7 @@ pub fn read(message: &Message) -> Vec<SkillUse> {
             continue;
         }
         for call in calls(message, &block, CALL_LIMIT).unwrap_or_default() {
-            if let Some((animation, section)) = parse(&message.data, call.start, call.bits) {
+            if let Some((ability_id, section)) = parse(&message.data, call.start, call.bits) {
                 // Without a section there is nothing but the shape of the
                 // first 43 bits to go by, so the call's number has to fit.
                 if section.is_none() && ![START_CALL, CONTINUE_CALL].contains(&call.index) {
@@ -128,7 +139,7 @@ pub fn read(message: &Message) -> Vec<SkillUse> {
                 found.push(SkillUse {
                     part,
                     call: call.index,
-                    animation,
+                    ability_id,
                     section,
                 });
             }
@@ -144,13 +155,25 @@ fn parse(data: &[u8], start: usize, bits: usize) -> Option<(u32, Option<String>)
         return None;
     }
     let mut reader = BitReader::at(data, start);
-    let animation = reader.read_u32()?;
+    let ability_id = reader.read_u32()?;
     if reader.read_bits(10)? != MARK {
         return None;
     }
     if reader.read_bit()? {
-        // A built-in name; number 0, "none", is the only one seen.
-        return (reader.read_u8()? == 0).then_some((animation, None));
+        // A built-in name, by a number in 7-bit groups.
+        let mut number = 0u32;
+        for group in 0..5 {
+            let byte = u32::from(reader.read_u8()?);
+            number |= (byte >> 1).checked_shl(7 * group)?;
+            if byte & 1 == 0 {
+                break;
+            }
+        }
+        return match number {
+            0 => Some((ability_id, None)),
+            BUILTIN_DEFAULT => Some((ability_id, Some(DEFAULT_SECTION.to_owned()))),
+            _ => None,
+        };
     }
     let section = reader.read_fstring()?;
     let instance = reader.read_i32()?;
@@ -160,14 +183,14 @@ fn parse(data: &[u8], start: usize, bits: usize) -> Option<(u32, Option<String>)
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_');
     (named && instance == 0 && reader.bit_position() <= start + bits)
-        .then_some((animation, Some(section)))
+        .then_some((ability_id, Some(section)))
 }
 
 /// The arguments of a skill call with the decoded parts in their places and
 /// filler after them. For tests and sample data.
-pub fn synth_skill_use(animation: u32, section: Option<&str>) -> (Vec<u8>, usize) {
+pub fn synth_skill_use(ability_id: u32, section: Option<&str>) -> (Vec<u8>, usize) {
     let mut writer = BitWriter::new();
-    writer.write_u32(animation);
+    writer.write_u32(ability_id);
     writer.write_bits(MARK, 10);
     match section {
         Some(section) => {
@@ -232,12 +255,27 @@ mod tests {
             vec![SkillUse {
                 part: 360_492,
                 call: CONTINUE_CALL,
-                animation: 299_479,
+                ability_id: 299_479,
                 section: Some("Branch1".to_owned()),
             }]
         );
         // The server sends no such call.
         assert!(read(&message(Sender::Server, (bytes(BRANCH), 771))).is_empty());
+    }
+
+    // The call Nitsa's ultimate was started with in a recorded boss fight.
+    const NITSA_ULTIMATE: &str = "9521050002cc1410b3c60fd1f436b40af4cf76e87af093bdfb0f0000000000000000000000000000000000000000\
+        00000000000000000000fccf1efe1c320000007f625709af8527e08200";
+
+    #[test]
+    fn a_call_can_name_its_section_with_a_built_in_name() {
+        assert_eq!(
+            parse(&bytes(NITSA_ULTIMATE), 0, 593),
+            Some((336_277, Some("Default".to_owned())))
+        );
+        // "None" still reads as no section.
+        let (data, bits) = synth_skill_use(9, None);
+        assert_eq!(parse(&data, 0, bits), Some((9, None)));
     }
 
     #[test]
@@ -298,7 +336,7 @@ mod tests {
             vec![SkillUse {
                 part: 360_432,
                 call: START_CALL,
-                animation: 77,
+                ability_id: 77,
                 section: Some("PowerSkill1".to_owned()),
             }]
         );
@@ -313,7 +351,7 @@ mod tests {
             vec![SkillUse {
                 part: 5,
                 call: START_CALL,
-                animation: 9,
+                ability_id: 9,
                 section: None,
             }]
         );

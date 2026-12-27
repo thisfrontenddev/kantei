@@ -38,6 +38,16 @@ export type Place =
       category: string | null;
       /** Believed to be the difficulty chosen. */
       level: number;
+    }
+  | {
+      /** A marked part of the open world: a world boss's arena. */
+      kind: "activity";
+      /** Its row in the game's `DT_GameplayEntrance` table, such as `WorldBoss_Boss33`. */
+      id: string;
+      /** The name the game shows, when known: the boss's. */
+      name: string | null;
+      /** What the game calls that kind of fight, when known. */
+      category: string | null;
     };
 
 export interface Location {
@@ -333,14 +343,26 @@ export interface Dealt {
   hits: number;
 }
 
-/** A section a character started, with the hits that followed it. */
+/** What one target took from an action. */
+export interface TargetDamage {
+  name: string;
+  damage: number;
+}
+
+/** Something a character did, with the damage it dealt. */
 export interface ActionView {
   atUs: number;
-  /** The character, once it is known whose call this was. */
+  /** The character, once it is known whose it was. */
   character: string | null;
-  section: string;
-  hits: number;
+  /**
+   * What the game calls the damage (`Flickering Shadow`, `UltraSkill`), or
+   * the animation section the character started.
+   */
+  label: string;
   damage: number;
+  hits: number;
+  /** Each target it damaged with the total that target took, in order of first hit. */
+  targets: TargetDamage[];
 }
 
 /** One fight, summed up. */

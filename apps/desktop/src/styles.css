@@ -264,7 +264,8 @@ html.overlay body {
 
 .hud-name,
 .hud-who,
-.hud-section {
+.hud-label,
+.hud-target-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -309,21 +310,28 @@ html.overlay body {
   width: 4rem;
 }
 
-.hud-section {
+.hud-label {
   color: rgb(255 255 255 / 0.88);
-}
-
-.hud-hits {
-  flex: none;
-  margin-left: auto;
-  color: var(--hud-dim);
-  font-variant-numeric: tabular-nums;
 }
 
 .hud-action-damage {
   flex: none;
   width: 4.5rem;
+  margin-left: auto;
   text-align: right;
+}
+
+/* What each target took, under an action that damaged several: in line
+   with the action's label. */
+.hud-target {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding-left: 4.5rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--hud-dim);
+  white-space: nowrap;
 }
 
 .hud-earlier {
@@ -575,6 +583,10 @@ html.overlay body {
 .hud[data-style="d"] .hud-row-text,
 .hud[data-style="d"] .hud-action {
   line-height: 1.25rem;
+}
+
+.hud[data-style="d"] .hud-target {
+  line-height: 1.125rem;
 }
 
 .hud[data-style="d"] .hud-actions {

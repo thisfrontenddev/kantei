@@ -13,8 +13,29 @@
 //! The answer is decoded in full: on six captures of game version 1.6.x all
 //! 1,251 answers parse to their last bit, and over a fight each target's
 //! health equals its previous health plus the change. The report is decoded
-//! only where its layout is known (see [`HitReport`]); the skill behind a
-//! hit is in there somewhere and is not found yet.
+//! only where its layout is known (see [`HitReport`]): its request number,
+//! the three numbers of each hit, and the gameplay effect that dealt it.
+//!
+//! # The effect in a report
+//!
+//! For each hit a report holds, somewhere after the type name:
+//!
+//! ```text
+//! unit     the attacker
+//! unit     the target
+//! 4 bits   flags; with the second set, 16 more bits follow
+//! u32      the effect, by its `UniqueIndex` in the game's
+//!          `DT_GameplayEffectMappingData` table
+//! then     with the fourth flag set: u16 11 and a u16 count of a list;
+//!          otherwise a u32 count
+//! ```
+//!
+//! It is found by that shape, for hits one of the player's characters
+//! dealt: a unit that names a character is nearly all fixed bits. In three
+//! captures the shape was found in 286 of the 314 reports, once per target,
+//! and nowhere else in them. The other 28 are hits by monsters and the
+//! game's own removals. The effect's name is the game's own name for what
+//! hit: `GE_Player_Zankou_Branch1_Damage`.
 //!
 //! # Layout of an answer
 //!
@@ -187,13 +208,29 @@ pub struct Claim {
     pub max_health: f32,
 }
 
-/// The parts of a client's hit report that are decoded: its request number
-/// and, per hit, the [`Claim`]. Positions, the targets and whatever names
-/// the skill are in the report too and are not read.
+/// The parts of a client's hit report that are decoded: its request number,
+/// per hit the [`Claim`], and the effects that dealt the hits. Positions
+/// are in the report too and are not read.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct HitReport {
     pub request: u32,
     pub claims: Vec<Claim>,
+    /// The gameplay effect of each hit one of the player's characters
+    /// dealt, by its number in the game data, in the order of the hits.
+    /// Empty for a report of a monster's hit.
+    pub effects: Vec<u32>,
+}
+
+impl HitReport {
+    /// The effect that dealt the hit at `index`. A report that names one
+    /// effect names it for all its hits.
+    pub fn effect_of(&self, index: usize) -> Option<u32> {
+        if self.effects.len() == self.claims.len() {
+            self.effects.get(index).copied()
+        } else {
+            self.effects.first().copied()
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -364,7 +401,88 @@ pub fn parse_report(data: &[u8], start: usize, bits: usize) -> Option<HitReport>
             _ => at += 1,
         }
     }
-    Some(HitReport { request, claims })
+    let effects = report_effects(data, start + REPORT_TYPE_BIT, end);
+    Some(HitReport {
+        request,
+        claims,
+        effects,
+    })
+}
+
+/// The largest effect number taken for one; the game's table ends below
+/// 10,000.
+const MAX_EFFECT_NUMBER: u32 = 1_000_000;
+/// What precedes the count of the list after an effect, in its long form.
+const EFFECT_LIST_MARK: u64 = 11;
+const MAX_EFFECT_LIST: u64 = 64;
+
+/// How many bits a unit that names a character takes at bit `at`, when
+/// one is there: kind 1, a name as a string of digits, the number 0.
+fn character_unit_bits(data: &[u8], at: usize) -> Option<usize> {
+    let mut reader = BitReader::at(data, at);
+    if reader.read_bits(4)? != 1 {
+        return None;
+    }
+    let length = reader.read_i32()?;
+    if !(2..=12).contains(&length) {
+        return None;
+    }
+    for _ in 1..length {
+        if !reader.read_u8()?.is_ascii_digit() {
+            return None;
+        }
+    }
+    (reader.read_u8()? == 0 && reader.read_i32()? == 0).then(|| reader.bit_position() - at)
+}
+
+/// How many bits the unit at bit `at` takes.
+fn unit_bits(data: &[u8], at: usize) -> Option<usize> {
+    match BitReader::at(data, at).read_bits(3)? {
+        0 => Some(3 + 7 * 32),
+        1 => character_unit_bits(data, at),
+        2 => Some(3 + 8 * 32),
+        _ => None,
+    }
+}
+
+/// The effect named after an attacker and a target that start at bit
+/// `at`, and the bit after it.
+fn effect_at(data: &[u8], at: usize, end: usize) -> Option<(u32, usize)> {
+    let attacker = character_unit_bits(data, at)?;
+    let target = unit_bits(data, at + attacker)?;
+    let mut reader = BitReader::at(data, at + attacker + target);
+    let flags = reader.read_bits(4)?;
+    if flags & 0b0010 != 0 {
+        reader.read_bits(16)?;
+    }
+    let number = reader.read_u32()?;
+    let listed = if flags & 0b1000 != 0 {
+        if reader.read_bits(16)? != EFFECT_LIST_MARK {
+            return None;
+        }
+        reader.read_bits(16)?
+    } else {
+        reader.read_bits(32)?
+    };
+    let after = reader.bit_position();
+    (after <= end && (1..=MAX_EFFECT_NUMBER).contains(&number) && listed < MAX_EFFECT_LIST)
+        .then_some((number, after))
+}
+
+/// Every effect named between bits `from` and `end`, in order.
+fn report_effects(data: &[u8], from: usize, end: usize) -> Vec<u32> {
+    let mut effects = Vec::new();
+    let mut at = from;
+    while at < end {
+        match effect_at(data, at, end) {
+            Some((number, after)) => {
+                effects.push(number);
+                at = after;
+            }
+            None => at += 1,
+        }
+    }
+    effects
 }
 
 enum Name {
@@ -595,6 +713,19 @@ pub fn synth_report(report: &HitReport) -> (Vec<u8>, usize) {
     writer.write_u32(report.request);
     write_zeros(&mut writer, REPORT_TYPE_BIT - REPORT_REQUEST_BIT - 32);
     writer.write_fstring(HIT_REPORT_TYPE);
+    for &effect in &report.effects {
+        // The attacker, a target that is a monster, then the effect in its
+        // long form with a list of one.
+        writer.write_bits(1, 4);
+        writer.write_fstring("1036");
+        writer.write_i32(0);
+        writer.write_bits(0, 3);
+        write_zeros(&mut writer, 7 * 32);
+        writer.write_bits(0b1100, 4);
+        writer.write_u32(effect);
+        writer.write_bits(EFFECT_LIST_MARK, 16);
+        writer.write_bits(1, 16);
+    }
     for claim in &report.claims {
         // Filler of a length that is not a whole number of bytes, as in the game.
         for _ in 0..13 {
@@ -826,10 +957,44 @@ mod tests {
         assert_eq!(parse_answer(&data, 0, bits), Some(answer));
     }
 
+    /// A recorded report from its attacker on: Zankou's held attack on
+    /// the Nestbound Bird, then the effect and its list's count.
+    const BRANCH_EFFECT: &str =
+        "51000000100333630300000000002b336e9afdeb2620d6c7b354e6670c1c0000000000000000000000002ea4\
+        0000580010000000b002";
+
+    #[test]
+    fn a_report_names_the_effect_that_dealt_each_hit() {
+        // 5253 is `GE_Player_Zankou_Branch1_Damage` in the game data.
+        assert_eq!(report_effects(&bytes(BRANCH_EFFECT), 0, 427), vec![5253]);
+        // Cut short, it is not taken for one.
+        assert!(report_effects(&bytes(BRANCH_EFFECT), 0, 400).is_empty());
+
+        let claim = Claim {
+            damage: 1.0,
+            health_before: 2.0,
+            max_health: 3.0,
+        };
+        let mut report = HitReport {
+            request: 7,
+            claims: vec![claim, claim],
+            effects: vec![5253, 4184],
+        };
+        let (data, bits) = synth_report(&report);
+        assert_eq!(parse_report(&data, 0, bits), Some(report.clone()));
+        assert_eq!(report.effect_of(1), Some(4184));
+        // One effect for several hits is the effect of each.
+        report.effects.truncate(1);
+        assert_eq!(report.effect_of(1), Some(5253));
+        report.effects.clear();
+        assert_eq!(report.effect_of(0), None);
+    }
+
     #[test]
     fn a_report_gives_its_request_and_three_numbers_per_hit() {
         let report = HitReport {
             request: 651,
+            effects: Vec::new(),
             claims: vec![
                 Claim {
                     damage: 2179.0,
@@ -878,6 +1043,7 @@ mod tests {
 
         let report = HitReport {
             request: 9,
+            effects: Vec::new(),
             claims: vec![Claim {
                 damage: 1.0,
                 health_before: 2.0,

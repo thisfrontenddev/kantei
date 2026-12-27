@@ -15,6 +15,7 @@
 //!   call,
 //! - [`combat`]: the messages that say a fight started or ended.
 
+pub mod abilities;
 pub mod bits;
 pub mod boards;
 pub mod combat;

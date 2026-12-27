@@ -35,12 +35,13 @@
 //! A character has a new part whenever the game makes it anew, so it can own
 //! several over a session.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 
+use nte_protocol::abilities;
 use nte_protocol::hits::{read, HitMessage, HitReport};
 use nte_protocol::skills::{self, Naming};
-use nte_protocol::unreal::{parse_packet, Assembler, Sender};
+use nte_protocol::unreal::{parse_packet, Assembler, Message, Sender};
 use serde::Serialize;
 
 pub use nte_protocol::hits::Unit;
@@ -59,6 +60,8 @@ pub const MAX_SKILL_AGE_US: i64 = 15_000_000;
 pub const VOTE_WINDOW_US: i64 = 1_500_000;
 /// Skill calls kept per part while a session lasts.
 const MAX_USES: usize = 8192;
+/// Abilities kept by handle before the ones no skill call used are dropped.
+const MAX_ABILITIES: usize = 4096;
 /// An animation's path names the part whose skill calls run from this long
 /// after the path to this long before it.
 const NAME_LEAD_US: i64 = 1_000_000;
@@ -119,18 +122,43 @@ pub struct SkillRef {
     /// The game's name for the section: `Melee1`, `Skill2`, `PowerSkill1`.
     /// `None` when the animation was started without naming one.
     pub section: Option<String>,
-    /// The animation, by an id that only means something within a session.
-    pub animation: u32,
+    /// The ability, by a number that only means something within a session.
+    pub ability_id: u32,
+    /// The ability, as the game's files name it (`GA_Nitsa_UltraSkill`):
+    /// known when the capture holds the server giving the character the
+    /// ability, which for most is the login.
+    pub ability: Option<String>,
     /// When the client told the server.
     pub at_us: i64,
 }
 
+/// An ability's name without what every such name has: `UltraSkill` for
+/// `GA_Nitsa_UltraSkill`.
+fn short_ability(ability: &str) -> &str {
+    let rest = ability.strip_prefix("GA_").unwrap_or(ability);
+    rest.split_once('_').map_or(rest, |(_, rest)| rest)
+}
+
+/// What to call a skill call: its section; for an animation with one
+/// section only, or none named, the ability; without either, the ability's
+/// number.
+pub fn skill_label(section: Option<&str>, ability: Option<&str>, ability_id: u32) -> String {
+    match (section, ability) {
+        (Some(section), _) if section != skills::DEFAULT_SECTION => section.to_owned(),
+        (_, Some(ability)) => short_ability(ability).to_owned(),
+        (Some(section), None) => section.to_owned(),
+        (None, None) => format!("ability {ability_id}"),
+    }
+}
+
 impl SkillRef {
-    /// What to call it: the section, or the animation's id without one.
+    /// See [`skill_label`].
     pub fn label(&self) -> String {
-        self.section
-            .clone()
-            .unwrap_or_else(|| format!("animation {}", self.animation))
+        skill_label(
+            self.section.as_deref(),
+            self.ability.as_deref(),
+            self.ability_id,
+        )
     }
 }
 
@@ -159,12 +187,24 @@ pub struct Hit {
     pub server_seconds: f64,
     /// When the client's report was captured.
     pub reported_at_us: Option<i64>,
+    /// The gameplay effect that dealt the hit, by its number in the game
+    /// data: read from the report, for hits by the player's characters.
+    /// [`crate::effects`] names it.
+    pub effect: Option<u32>,
     /// What the attacker started last before the report. See the module
     /// documentation for how far this can be trusted.
     pub skill: Option<SkillRef>,
 }
 
 impl Hit {
+    /// What dealt the hit, in a few words: what the game calls the effect
+    /// the report names, else the section the attacker started last.
+    pub fn dealt_by(&self) -> Option<String> {
+        self.effect
+            .map(crate::effects::label)
+            .or_else(|| self.skill.as_ref().map(SkillRef::label))
+    }
+
     /// The target hit itself. The game does this, for the target's whole
     /// health, to remove what is left of an encounter; it is not damage
     /// anybody dealt.
@@ -203,6 +243,14 @@ pub struct HitTracker {
     names: HashMap<u32, Vec<Named>>,
     /// Skill calls read since they were last taken, with their part.
     fresh: Vec<(u32, SkillRef)>,
+    /// Ability classes the server named, by the id it gave their default
+    /// object, and the channels it named them on.
+    ability_objects: HashMap<u32, String>,
+    ability_channels: HashSet<u32>,
+    /// The ability class of each handle the server listed.
+    abilities: HashMap<u32, String>,
+    /// Handles skill calls have used.
+    called: HashSet<u32>,
 }
 
 impl HitTracker {
@@ -219,6 +267,37 @@ impl HitTracker {
     /// [`HitTracker::owners`] says whose each part is.
     pub fn take_skill_uses(&mut self) -> Vec<(u32, SkillRef)> {
         std::mem::take(&mut self.fresh)
+    }
+
+    /// Learn from a server message which ability each handle stands for
+    /// (see [`nte_protocol::abilities`]).
+    fn learn_abilities(&mut self, message: &Message) {
+        let mut from = 0;
+        if let Some(table) = abilities::exports(message) {
+            from = table.content_start;
+            for export in table.exports {
+                if let Some(class) = abilities::ability_class(&export.path) {
+                    self.ability_objects.insert(export.id, class.to_owned());
+                    self.ability_channels.insert(message.channel);
+                }
+            }
+        }
+        // A character's list of abilities comes on the channel its
+        // abilities were named on.
+        if !self.ability_channels.contains(&message.channel) {
+            return;
+        }
+        let objects = &self.ability_objects;
+        for spec in abilities::ability_specs(message, from, |id| objects.contains_key(&id)) {
+            if self.abilities.len() >= MAX_ABILITIES {
+                // The list is found by its shape: what no call used may be
+                // a chance match.
+                let called = &self.called;
+                self.abilities.retain(|handle, _| called.contains(handle));
+            }
+            self.abilities
+                .insert(spec.handle, objects[&spec.default_object].clone());
+        }
     }
 
     /// The character the server named for a part, if it did.
@@ -367,8 +446,13 @@ impl HitTracker {
         };
         let mut hits = Vec::new();
         for message in &messages {
+            if message.sender == Sender::Server {
+                self.learn_abilities(message);
+            }
             for used in skills::read(message) {
                 self.counts.skill_uses += 1;
+                let handle = abilities::handle_of(used.ability_id);
+                self.called.insert(handle);
                 let part = self.parts.entry(used.part).or_default();
                 part.channel = message.channel;
                 if part.uses.len() >= MAX_USES {
@@ -376,7 +460,8 @@ impl HitTracker {
                 }
                 let skill = SkillRef {
                     section: used.section,
-                    animation: used.animation,
+                    ability_id: used.ability_id,
+                    ability: self.abilities.get(&handle).cloned(),
                     at_us: ts_us,
                 };
                 // Nobody may be taking them: keep the latest only.
@@ -401,6 +486,9 @@ impl HitTracker {
                         {
                             self.vote(id, reported);
                         }
+                        let effects: Vec<Option<u32>> = (0..answer.hits.len())
+                            .map(|index| report.as_ref()?.0.effect_of(index))
+                            .collect();
                         // The report lists its hits in the answer's order.
                         let claims = match report {
                             Some((report, _)) if report.claims.len() == answer.hits.len() => {
@@ -443,6 +531,7 @@ impl HitTracker {
                                     .collect(),
                                 server_seconds: answer.server_seconds,
                                 reported_at_us,
+                                effect: effects[index],
                                 skill: None,
                             };
                             hit.skill = self.skill_of(&hit);
@@ -566,7 +655,9 @@ mod tests {
         synth_answer, synth_report, Change, Claim, HitAnswer, HitRecord, HEALTH_KEY,
     };
     use nte_protocol::skills::{synth_skill_use, CONTINUE_CALL, START_CALL};
-    use nte_protocol::unreal::{synth_call_block, synth_packet, synth_part_call_block, SynthBunch};
+    use nte_protocol::unreal::{
+        synth_call_block, synth_exports_packet, synth_packet, synth_part_call_block, SynthBunch,
+    };
 
     use super::*;
 
@@ -619,6 +710,7 @@ mod tests {
             self.request += 1;
             let report = HitReport {
                 request: self.request,
+                effects: Vec::new(),
                 claims: vec![claim(10.0, 100.0)],
             };
             let sent = self.packet(Sender::Client, 101, synth_report(&report));
@@ -697,6 +789,7 @@ mod tests {
         let mut tracker = HitTracker::new();
         let report = HitReport {
             request: 5,
+            effects: Vec::new(),
             claims: vec![claim(49.0, 1000.0), claim(300.0, 2000.0)],
         };
         let sent = session.packet(Sender::Client, 101, synth_report(&report));
@@ -728,6 +821,7 @@ mod tests {
                 other_changes: vec![4],
                 server_seconds: 100.0,
                 reported_at_us: Some(1),
+                effect: None,
                 skill: None,
             }
         );
@@ -816,6 +910,79 @@ mod tests {
         );
         assert_eq!(parts_of(&tracker, "1042"), vec![(999, None)]);
         assert!(parts_of(&tracker, "1036").is_empty());
+    }
+
+    #[test]
+    fn a_skill_call_is_named_by_its_ability_once_the_server_listed_it() {
+        let mut session = Session::new();
+        let mut tracker = HitTracker::new();
+        let call = |session: &mut Session, ability_id: u32, section: &str| {
+            let (arguments, bits) = synth_skill_use(ability_id, Some(section));
+            let block = synth_part_call_block(408, 100, &[(START_CALL, &arguments, bits)]);
+            session.send(Sender::Client, 8, block)
+        };
+        let label = |tracker: &mut HitTracker| {
+            let (_, skill) = tracker
+                .take_skill_uses()
+                .pop()
+                .expect("a skill call was read");
+            (skill.ability.clone(), skill.label())
+        };
+
+        // Before the server lists the abilities, a call has its number only.
+        let sent = call(&mut session, 299_503, skills::DEFAULT_SECTION);
+        tracker.offer(SECOND, Sender::Client, &sent);
+        assert_eq!(label(&mut tracker), (None, "Default".to_owned()));
+
+        // The server names two abilities and lists them for the character
+        // on channel 8: handle 149751 is the ultimate.
+        let (data, data_bits) = abilities::synth_ability_list(&[
+            (
+                40,
+                41,
+                "/Game/Blueprints/Abilities/Player/Ability_078_Nitsa/GA_Nitsa_UltraSkill",
+                149_751,
+            ),
+            (
+                42,
+                43,
+                "/Game/Blueprints/Abilities/Player/Ability_078_Nitsa/GA_Nitsa_Melee",
+                149_748,
+            ),
+        ]);
+        session.sequence[1] += 1;
+        session.reliable[1] += 1;
+        let listed = synth_exports_packet(
+            Sender::Server,
+            session.sequence[1],
+            0,
+            &[SynthBunch {
+                channel: 8,
+                reliable: Some(session.reliable[1]),
+                data,
+                data_bits,
+                ..SynthBunch::default()
+            }],
+        );
+        tracker.offer(2 * SECOND, Sender::Server, &listed);
+
+        // An animation with one section goes by its ability; one with
+        // several keeps the section, with the ability beside it.
+        let sent = call(&mut session, 299_503, skills::DEFAULT_SECTION);
+        tracker.offer(3 * SECOND, Sender::Client, &sent);
+        assert_eq!(
+            label(&mut tracker),
+            (
+                Some("GA_Nitsa_UltraSkill".to_owned()),
+                "UltraSkill".to_owned()
+            )
+        );
+        let sent = call(&mut session, 299_497, "Melee2");
+        tracker.offer(4 * SECOND, Sender::Client, &sent);
+        assert_eq!(
+            label(&mut tracker),
+            (Some("GA_Nitsa_Melee".to_owned()), "Melee2".to_owned())
+        );
     }
 
     #[test]
@@ -933,6 +1100,7 @@ mod tests {
         // The report claims two hits, the server answers one.
         let report = HitReport {
             request: 3,
+            effects: Vec::new(),
             claims: vec![claim(1.0, 10.0), claim(2.0, 20.0)],
         };
         let sent = session.packet(Sender::Client, 101, synth_report(&report));

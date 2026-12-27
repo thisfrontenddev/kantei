@@ -565,6 +565,27 @@ pub struct SynthBunch {
 
 /// Build a packet as the game would write it. For tests and sample data.
 pub fn synth_packet(sender: Sender, sequence: u16, acked: u16, bunches: &[SynthBunch]) -> Vec<u8> {
+    write_packet(sender, sequence, acked, bunches, false)
+}
+
+/// [`synth_packet`], with every bunch marked as starting with an export
+/// table.
+pub fn synth_exports_packet(
+    sender: Sender,
+    sequence: u16,
+    acked: u16,
+    bunches: &[SynthBunch],
+) -> Vec<u8> {
+    write_packet(sender, sequence, acked, bunches, true)
+}
+
+fn write_packet(
+    sender: Sender,
+    sequence: u16,
+    acked: u16,
+    bunches: &[SynthBunch],
+    exports: bool,
+) -> Vec<u8> {
     let mut writer = BitWriter::new();
     writer.write_bits(0b00_0100, HANDLER_BITS);
     writer.write_bits(0, HISTORY_COUNT_BITS);
@@ -582,7 +603,7 @@ pub fn synth_packet(sender: Sender, sequence: u16, acked: u16, bunches: &[SynthB
         writer.write_bit(false);
         writer.write_bit(bunch.reliable.is_some());
         write_packed(&mut writer, bunch.channel);
-        writer.write_bit(false);
+        writer.write_bit(exports);
         writer.write_bit(false);
         writer.write_bit(bunch.fragment.is_some());
         if let Some(sequence) = bunch.reliable {

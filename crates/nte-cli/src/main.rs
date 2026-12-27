@@ -1033,14 +1033,22 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
         );
     }
 
+    let effects = nte_gamedata::effects::generate(assets)
+        .with_context(|| format!("reading the game data in {}", assets.display()))?;
+    println!(
+        "Damage effects : {} by number, {} of them with an ability",
+        effects.by_number.len(),
+        effects.with_damage
+    );
+
     let files = tables.render();
     let kits_text = kits.render();
+    let effects_text = effects.render();
     let mut stale = Vec::new();
-    for (name, text) in files
-        .each()
-        .into_iter()
-        .chain([(nte_gamedata::kits::KITS_FILE, kits_text.as_str())])
-    {
+    for (name, text) in files.each().into_iter().chain([
+        (nte_gamedata::kits::KITS_FILE, kits_text.as_str()),
+        (nte_gamedata::effects::EFFECTS_FILE, effects_text.as_str()),
+    ]) {
         let path = out.join(name);
         let current = std::fs::read_to_string(&path).unwrap_or_default();
         if current.replace("\r\n", "\n") == text {
@@ -1118,11 +1126,10 @@ impl UnitLabels {
     }
 }
 
-/// The section a hit is listed under, or a dash.
+/// What dealt a hit, or a dash: what the game calls the effect its report
+/// names, else the section the attacker started last.
 fn skill_label(hit: &nte_engine::Hit) -> String {
-    hit.skill
-        .as_ref()
-        .map_or_else(|| "-".to_owned(), nte_engine::SkillRef::label)
+    hit.dealt_by().unwrap_or_else(|| "-".to_owned())
 }
 
 /// The id a unit has on the wire, for the CSV.
@@ -1294,11 +1301,11 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
         if !skills.is_empty() {
             skills.sort_by_key(|row| std::cmp::Reverse(row.2));
             println!(
-                "  After               skill             hits       damage   share  biggest hit"
+                "  Dealt by            what                         hits       damage   share  biggest hit"
             );
             for ((name, skill), count, damage, biggest) in &skills {
                 println!(
-                    "  {:<18}  {:<16} {:>5} {:>12}  {:>5.1}%  {:>11}",
+                    "  {:<18}  {:<27} {:>5} {:>12}  {:>5.1}%  {:>11}",
                     name,
                     skill,
                     count,
@@ -1329,7 +1336,7 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
         } else {
             limit.min(hits.len())
         };
-        println!("  time       attacker           after             target         damage  health left          client worked out");
+        println!("  time       attacker           what                         target         damage  health left          client worked out");
         for hit in &hits[..shown] {
             let left = match hit.max_health {
                 Some(max) if max > 0.0 => format!(
@@ -1347,7 +1354,7 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 None => "-".to_owned(),
             };
             println!(
-                "  {:>8.2}s  {:<18} {:<16}  {:<10} {:>10}  {:<20} {}{}",
+                "  {:>8.2}s  {:<18} {:<27}  {:<10} {:>10}  {:<20} {}{}",
                 seconds(hit.at_us - origin),
                 if hit.by_itself() {
                     "(the game)".to_owned()
@@ -1397,7 +1404,7 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
             })
             .collect();
         println!(
-            "\"After\" is the animation section the attacker started last, up to {} s before the hit: a link by time, so damage from an effect that lingers is listed under whatever came last. {} skill calls were read; {}.",
+            "A hit is listed under what the game calls the effect its report names; a hit whose report names none, under the animation section the attacker started last, up to {} s before: a link by time. {} skill calls were read; {}.",
             nte_engine::MAX_SKILL_AGE_US / 1_000_000,
             counts.skill_uses,
             learned.join(", ")
@@ -1412,11 +1419,12 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
 
     if let Some(path) = csv {
         let mut out = String::from(
-            "seconds,utc,fight,request,attacker,attacker_id,target,target_id,damage,health_left,max_health,defeated,client_damage,other_changes,server_seconds,after,animation,seconds_before\n",
+            "seconds,utc,fight,request,attacker,attacker_id,target,target_id,damage,health_left,max_health,defeated,client_damage,other_changes,server_seconds,dealt_by,effect_number,effect,effect_ability,effect_kind,after,ability,ability_id,seconds_before\n",
         );
         for hit in &list.hits {
+            let effect = hit.effect.and_then(nte_engine::effect);
             out.push_str(&format!(
-                "{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{},{},{}\n",
+                "{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{},{},{},{},{},{},{},{},{}\n",
                 seconds(hit.at_us - origin),
                 utc_clock(hit.at_us),
                 fight_of(hit).map_or_else(String::new, |index| (index + 1).to_string()),
@@ -1438,12 +1446,26 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                     .collect::<Vec<_>>()
                     .join(" "),
                 hit.server_seconds,
+                hit.dealt_by().unwrap_or_default(),
+                hit.effect
+                    .map_or_else(String::new, |number| number.to_string()),
+                effect.map_or_else(String::new, |effect| effect.name.clone()),
+                effect
+                    .and_then(|effect| effect.ability.clone())
+                    .unwrap_or_default(),
+                effect
+                    .and_then(|effect| effect.kind().map(str::to_owned).or(effect.source.clone()))
+                    .unwrap_or_default(),
                 hit.skill
                     .as_ref()
                     .map_or_else(String::new, nte_engine::SkillRef::label),
                 hit.skill
                     .as_ref()
-                    .map_or_else(String::new, |skill| skill.animation.to_string()),
+                    .and_then(|skill| skill.ability.clone())
+                    .unwrap_or_default(),
+                hit.skill
+                    .as_ref()
+                    .map_or_else(String::new, |skill| skill.ability_id.to_string()),
                 match (&hit.skill, hit.reported_at_us) {
                     (Some(skill), Some(reported)) =>
                         format!("{:.3}", seconds(reported - skill.at_us)),

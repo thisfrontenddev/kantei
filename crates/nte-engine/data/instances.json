@@ -80,5 +80,11 @@
   "WeeklyClone_Boss26": { "name": "Debt Collector", "category": "Anomaly Pilgrimage" },
   "WeeklyClone_Boss36": { "name": "Amber Broodmother", "category": "Anomaly Pilgrimage" },
   "WeeklyClone_Boss39": { "category": "Anomaly Pilgrimage" },
+  "WorldBoss_Boss08": { "name": "Swallowtail", "category": "Anomaly Hunt" },
+  "WorldBoss_Boss09": { "name": "Black Tome", "category": "Anomaly Hunt" },
+  "WorldBoss_Boss13": { "name": "Headless Rider", "category": "Anomaly Hunt" },
+  "WorldBoss_Boss15": { "name": "Beat King", "category": "Anomaly Hunt" },
+  "WorldBoss_Boss19": { "name": "Sea Prisoner", "category": "Anomaly Hunt" },
+  "WorldBoss_Boss33": { "name": "Nestbound Bird", "category": "Anomaly Hunt" },
   "robbank": { "name": "Pink Paws Heist" }
 }

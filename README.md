@@ -39,32 +39,32 @@ Captures contain your account's traffic. They stay on this machine, and
 
 ## What works today
 
-| Area                                                                                                                                 | State                                                                                                                                                                                                                    |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Live capture of the game's UDP/TCP traffic (IPv4)                                                                                    | Built; needs administrator rights                                                                                                                                                                                        |
-| Game-only filtering (by the ports `HTGame.exe` owns)                                                                                 | Built                                                                                                                                                                                                                    |
-| Capture files (`.pcap`, opens in Wireshark) and session history                                                                      | Built                                                                                                                                                                                                                    |
-| Packet table, hex view, bit-shifted string finder, traffic chart                                                                     | Built                                                                                                                                                                                                                    |
-| Overlay over the game: in combat or not, and where you are                                                                           | Built, on by default; see "Overlay" for what was checked                                                                                                                                                                 |
-| Location: open world, or which instance and difficulty (`nte fights`, overlay, fight log)                                            | Works live for a Console instance (Clock Tricks, Sculpture Gallery); a "Beyond the Rails" stage was read live on entering, but no fight there has been seen live yet                                                     |
-| Pull-history request recognizer                                                                                                      | Matched 80 of 80 pages in a real capture                                                                                                                                                                                 |
-| Pull-history decoder (`nte pulls`)                                                                                                   | Decodes 80 of 80 real pages; see caveats below                                                                                                                                                                           |
-| Pull-history page count (how many pages the game lists)                                                                              | Confirmed: 475 announced, 475 pages paged                                                                                                                                                                                |
-| Stored pull history, merged across captures, updated live                                                                            | Built; stored 475 pages live in a real capture                                                                                                                                                                           |
-| Pulls page: history, pity and Points Gift counters                                                                                   | Built; shows the stored history                                                                                                                                                                                          |
-| Automatic capture while the game runs (Settings)                                                                                     | Run with the game: starts on launch, ends on exit                                                                                                                                                                        |
-| Start with Windows, notification-area icon, single copy                                                                              | Built; the sign-in task is **untested**                                                                                                                                                                                  |
-| The game's own board counters (pity, Points Gift, roll totals)                                                                       | Decoded and shown on Pulls; read from 2 logins, no roll between                                                                                                                                                          |
-| Mystery Box request recognizer                                                                                                       | From community notes, **unverified**                                                                                                                                                                                     |
-| Game channel framing: packets, messages, remote calls (`nte calls`)                                                                  | Built; 11,072 of 11,076 real packets split exactly                                                                                                                                                                       |
-| In combat or not (`nte fights`, header indicator during a capture)                                                                   | Works live: the running app saw real fights start and end as they happened. In one instance fight the game sent no enter call, and the fight was noticed at its first hit instead                                        |
-| Record fights (debug setting: a screen recording per fight, plus a fight log)                                                        | Works: the installed app recorded a real fight from its first hit to 3 s after its end                                                                                                                                   |
-| Hits: who hit whom, damage, health left, max health (`nte hits`)                                                                     | Decoded from capture files: all 1,251 server answers in six captures read to the last bit, and six numbers read off a fight video match. Not in the running app yet                                                      |
-| Skill behind a hit: the animation section the attacker started last (`nte hits`, "after" column)                                     | Decoded from capture files and linked to hits by time. Every player hit in five captures gets one, 90% in the eight-character one. It is the game's section name (`Skill2`, `PowerSkill1`), not the skill's display name |
-| Overlay damage meter per fight and keys held; the full record of presses, skill calls and hits goes to `recordings/fight-*.log.json` | Works live: see "Overlay"                                                                                                                                                                                                |
-| Character kits: the game's ability texts and damage ratios (`nte kit`)                                                               | Generated from the game data for 35 characters; Nitsa and one other have no English text in it yet                                                                                                                       |
-| Combat: critical hits, element, attribute changes                                                                                    | Found in the traffic or not looked for, **not decoded**                                                                                                                                                                  |
-| Damage meter, HUD, build simulation                                                                                                  | Not started                                                                                                                                                                                                              |
+| Area                                                                                                                                                                            | State                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Live capture of the game's UDP/TCP traffic (IPv4)                                                                                                                               | Built; needs administrator rights                                                                                                                                                                                                                                   |
+| Game-only filtering (by the ports `HTGame.exe` owns)                                                                                                                            | Built                                                                                                                                                                                                                                                               |
+| Capture files (`.pcap`, opens in Wireshark) and session history                                                                                                                 | Built                                                                                                                                                                                                                                                               |
+| Packet table, hex view, bit-shifted string finder, traffic chart                                                                                                                | Built                                                                                                                                                                                                                                                               |
+| Overlay over the game: in combat or not, and where you are                                                                                                                      | Built, on by default; see "Overlay" for what was checked                                                                                                                                                                                                            |
+| Location: open world, which instance and difficulty, or which world boss's arena (`nte fights`, overlay, fight log)                                                             | Works live for a Console instance (Clock Tricks, Sculpture Gallery); a "Beyond the Rails" stage was read live on entering, but no fight there has been seen live yet. A world boss's arena (Nestbound Bird) is read from the two recorded visits, not seen live yet |
+| Pull-history request recognizer                                                                                                                                                 | Matched 80 of 80 pages in a real capture                                                                                                                                                                                                                            |
+| Pull-history decoder (`nte pulls`)                                                                                                                                              | Decodes 80 of 80 real pages; see caveats below                                                                                                                                                                                                                      |
+| Pull-history page count (how many pages the game lists)                                                                                                                         | Confirmed: 475 announced, 475 pages paged                                                                                                                                                                                                                           |
+| Stored pull history, merged across captures, updated live                                                                                                                       | Built; stored 475 pages live in a real capture                                                                                                                                                                                                                      |
+| Pulls page: history, pity and Points Gift counters                                                                                                                              | Built; shows the stored history                                                                                                                                                                                                                                     |
+| Automatic capture while the game runs (Settings)                                                                                                                                | Run with the game: starts on launch, ends on exit                                                                                                                                                                                                                   |
+| Start with Windows, notification-area icon, single copy                                                                                                                         | Built; the sign-in task is **untested**                                                                                                                                                                                                                             |
+| The game's own board counters (pity, Points Gift, roll totals)                                                                                                                  | Decoded and shown on Pulls; read from 2 logins, no roll between                                                                                                                                                                                                     |
+| Mystery Box request recognizer                                                                                                                                                  | From community notes, **unverified**                                                                                                                                                                                                                                |
+| Game channel framing: packets, messages, remote calls (`nte calls`)                                                                                                             | Built; 11,072 of 11,076 real packets split exactly                                                                                                                                                                                                                  |
+| In combat or not (`nte fights`, header indicator during a capture)                                                                                                              | Works live: the running app saw real fights start and end as they happened. In one instance fight the game sent no enter call, and the fight was noticed at its first hit instead                                                                                   |
+| Record fights (debug setting: a screen recording per fight, plus a fight log)                                                                                                   | Works: the installed app recorded a real fight from its first hit to 3 s after its end                                                                                                                                                                              |
+| Hits: who hit whom, damage, health left, max health (`nte hits`)                                                                                                                | Decoded from capture files: all 1,251 server answers in six captures read to the last bit, and six numbers read off a fight video match. Not in the running app yet                                                                                                 |
+| What dealt a hit: the game's damage effect, named in the hit report (`nte hits`, overlay, fight log)                                                                            | Decoded: all 843 hits by characters in five captures carry the effect's number, and the game data names every one. Shown by the kit's word for it ("Flickering Shadow") where the kit has English text, else by the effect's own name                               |
+| Overlay damage meter per fight (with what each enemy took from an action) and keys held; the full record of presses, skill calls and hits goes to `recordings/fight-*.log.json` | Works live: see "Overlay". The per-enemy lines are new and not seen on the game yet                                                                                                                                                                                 |
+| Character kits: the game's ability texts and damage ratios (`nte kit`)                                                                                                          | Generated from the game data for 35 characters; Nitsa and one other have no English text in it yet                                                                                                                                                                  |
+| Combat: critical hits, element, attribute changes                                                                                                                               | Found in the traffic or not looked for, **not decoded**                                                                                                                                                                                                             |
+| Damage meter, HUD, build simulation                                                                                                                                             | Not started                                                                                                                                                                                                                                                         |
 
 "Load sample" in the app, and `nte sample`, produce **synthetic** traffic for
 trying the interface. It is not game data.
@@ -609,6 +609,32 @@ game names the two halves of that run `Abyss_16_12_0` and `Abyss_16_12_1`.
 Neither of its fights began with the fight state call, and the second did
 not end with one either.
 
+**A world boss's arena is not a clone.** It is part of the open world's map,
+and `CurCloneSaveData` does not change on entering it. The server marks it
+with another entry of the same kind, `CurrentGameplayID`: a name such as
+`WorldBoss_Boss33` on entering, and no name on leaving
+([`instance.rs`](crates/nte-protocol/src/instance.rs)).
+
+```text
+name     "CurrentGameplayID"
+i32      size of the value in bytes
+value    a name: 0 bit, text, i32 number (0)  |  1 bit and a zero byte: none
+...      zero bits to a whole byte, then 32 zero bits
+```
+
+The id is a row of the game's `DT_GameplayEntrance` table. For a world boss
+the app shows the boss's name and what the game calls the fight: "Nestbound
+Bird · Anomaly Hunt". Both recorded visits read this way, and both fights in
+them are now listed in the arena.
+
+- **Seen for one boss**, two visits. The table has 36 entries; the six
+  `WorldBoss_Boss<n>` ones get a name, any other shows its id.
+- **Left about 5 s late.** The server clears the entry 5.2 s after the exit
+  teleport, so the overlay says the arena that long after you are out.
+- **Not in the login data**, so a capture that starts inside an arena says
+  "open world" until you leave and come back. A restart of the app keeps it,
+  like an instance.
+
 - **Names and kinds** are generated from the game's instance table in
   `repos/NTE_Assets` (see [Game data](#game-data-reposnte_assets)) into
   `crates/nte-engine/data/instances.json`: `DLC_equipment_001` is
@@ -643,9 +669,13 @@ what the app read from the network next to what happened on screen:
 - **Combat**: a damage meter for the newest fight: its number, duration,
   total damage and damage per second (see "Damage per second" below); one
   thin bar per character with its
-  damage and share; then the latest four actions, one line each (character,
-  animation section, hits, damage). An action is a skill call of the game
-  client with the server's hits filed under it. The fight before stays as
+  damage and share; then the latest actions, one line each (character, what
+  dealt the damage, total damage). An action is the hits of one character
+  that the game files under one name ("Flickering Shadow") and that landed
+  within 3 seconds of each other. When an action damaged two or more
+  enemies, each gets a line under it with what it took (up to four, then
+  "+N more"). Hit counts are not drawn; they are in the fight log and in
+  `nte hits`. Actions take six lines at most. The fight before stays as
   one dim line. A finished fight stays until the next one starts, and each
   fight is its own section: leaving combat closes it. Nothing is drawn
   before the first fight of a capture.
@@ -1060,16 +1090,78 @@ What the decoded hits show:
 
 Not decoded, and so not shown:
 
-- **The skill, in the hit itself.** A hit names its attacker only. The skill
-  shown comes from another message, linked by time (see Skill use).
-- Critical hits, element, and anything else behind the damage number.
+- Critical hits, and anything else behind the damage number. The element is
+  in the game data for each effect (`effects.json`), not on the wire.
 - The flag, the two `1055` changes (the first is 0 in most hits, up to 31 in
   "Beyond the Rails"), the effect list (seen once, with a character and
   22,360) and the name some answers end with (a character id).
 - Which monster a target is: targets are numbered in the order a capture
   first shows them.
 
-Hits are read from capture files only. The running app does not show them yet.
+The running app reads hits live: the overlay's meter shows them and the fight
+log lists each one.
+
+### What dealt a hit
+
+**One hit is one target damaged once**: one damage number on screen. An
+attack that strikes three enemies is three hits, each naming its target, so
+damage can be told apart per enemy.
+
+The client's report names **the gameplay effect that dealt each hit**, by a
+number ([`hits.rs`](crates/nte-protocol/src/hits.rs)). For each hit the
+report has:
+
+```text
+unit     the attacker (a character)
+unit     the target
+4 bits   flags; with the second set, 16 more bits follow
+u32      the effect's number
+...      u16 11 and a u16 count with the fourth flag set, else a u32 count
+```
+
+The number is the effect's `UniqueIndex` in the game's
+`DT_GameplayEffectMappingData` table: 5253 is
+`GE_Player_Zankou_Branch1_Damage`. `nte tables` writes that table to
+`effects.json` with, for the effects that deal damage, the ability
+(`GA_Zankou_Melee`), the element and the kind of damage. The kind is a
+letter in the data; which abilities' effects carry which letter gives its
+meaning (A basic attack, X plunge, E skill, Q ultimate, H support skill, Z
+critical riposte, R Esper Cycle), a reading that holds for the eleven
+characters checked but that no table spells out.
+
+What a hit is called ([`effects.rs`](crates/nte-engine/src/effects.rs)):
+
+1. the label of the kit's damage ratio that lists the effect, without "DMG
+   Ratio": `GE_Player_Zankou_Branch1_Damage` is "Flickering Shadow";
+2. else the effect's own name, cut short: `GE_Player_Nitsa_Melee1_2_Damage`
+   is "Melee1";
+3. without a report, the section its attacker started last (see Skill use).
+
+| Capture                             | Hits by characters | With an effect number | Named by the game data |
+| ----------------------------------- | ------------------ | --------------------- | ---------------------- |
+| Two Nestbound Bird fights           | 145                | 145                   | 145                    |
+| A session from its login, 16 fights | 437                | 437                   | 437                    |
+| Sculpture Gallery, six monsters     | 46                 | 46                    | 46                     |
+| Open world, two characters          | 156                | 156                   | 156                    |
+| A boss fight                        | 59                 | 59                    | 59                     |
+
+Hits by monsters carry no effect number that is read.
+
+- **It is read, not guessed.** Naming a hit by the section started last put
+  12 of Zankou's lingering ticks under the wrong attack in one fight; the
+  effect says "Heartwrench" for each.
+- **Break damage.** The effect `Buff_Tenacity_damage`, shared by all
+  characters, is listed as "Break damage". In the recorded Nestbound Bird
+  fight its hit of 589,610 (38% of the boss's health) lands in the frame the
+  bar under the boss's health empties and the screen shatters. Each
+  character dealt one such hit in that fight. One fight was checked.
+- **Nitsa's names are the files' own** (`Sup_Skill2`, `UltraSkill_Psyche`):
+  the vendored game data has no English text for her kit yet. They become
+  the kit's words once an update of the data has them.
+- **`boss_33_act15_reduceHP`** is listed as a hit by the character on the
+  field (30,544 once): the boss losing health through its own mechanic.
+- **One effect per report is assumed** when a report lists fewer effects
+  than hits.
 
 ### Skill use
 
@@ -1078,11 +1170,27 @@ tells the server every animation section the character starts
 ([`skills.rs`](crates/nte-protocol/src/skills.rs)):
 
 ```text
-u32      the animation, by an id that belongs to the session
+u32      the ability: its handle in this session, times two, plus one
 10 bits  the value 2
 name     the section: Melee1, Skill2, PowerSkill1, FrontEvade, ...; or none
 ...      about 600 more bits, not decoded
 ```
+
+A name is written as text, or as a number for the names every Unreal game
+has built in. An animation with one section only uses the built-in name
+`Default` (204): Nitsa's ultimate is such a call, and was dropped while the
+number was read as a single byte.
+
+**Which ability a call is for** comes from the server
+([`abilities.rs`](crates/nte-protocol/src/abilities.rs)). It names each
+ability class once (`.../GA_Nitsa_UltraSkill.Default__GA_Nitsa_UltraSkill_C`,
+in the export table a message starts with) and lists a character's abilities
+on that character's channel as a handle and the class's id. In a capture
+that starts with a login, 415 of 437 hits follow a call whose ability is
+known this way, with none wrong among the 14 abilities checked by hand; the
+rest are calls of abilities all characters share. A capture that starts
+mid-session only learns the abilities granted while it runs, and a call
+without a section then shows as `Default` or `ability <number>`.
 
 Two calls on the part of the character that runs its abilities have this
 shape: #74 starts an animation, #84 moves it on to another section (the next
@@ -1123,14 +1231,18 @@ What this is and is not:
   listed under whatever its owner did last. A character's ticking damage
   after it leaves the field shows up under `DissolveMontage`, the animation
   of leaving.
+- **Hits no longer depend on it.** A hit by a character is named by the
+  effect in its report (see What dealt a hit); the section is kept beside it
+  in the fight log and the CSV, and names a hit only when no report was
+  seen.
 - **The game's section names, not display names.** `Melee1` to `Melee5` are
   the basic attack chain, `Skill` and `Skill1` to `Skill3` the skill,
   `UltraSkill` the ultimate, `Appear` and `AppearMelee` switching in, `QTE`
-  the assist; these readings are from the names alone. Mapping them to the
-  skill names the game shows needs the game data, through `nte tables`.
-- **Animations started without a section** show as `animation <id>`, an id
-  that means nothing outside the session. The server's animation paths
-  (`Zankou_Melee_003`) could name them; that is not done.
+  the assist; these readings are from the names alone. No table of the game
+  data lists sections.
+- **A call without a section** goes by its ability (`UltraSkill` for
+  `GA_Nitsa_UltraSkill`) when the capture has it, else by `ability <number>`,
+  a number that means nothing outside the session.
 - **A hit right after a section starts may belong to the one before.** 124
   of the 1,373 linked hits (9%) were reported less than 0.1 seconds after
   their attacker started a new section. An attack that had not finished could
@@ -1228,12 +1340,13 @@ subtree, without its history (one squashed commit per update).
 `nte tables` (crate `nte-gamedata`) reads the folder and writes the tables
 the app embeds, in `crates/nte-engine/data`:
 
-| File             | Holds                                                                                                               | From                                                                                                                                                                                                                   |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `names.json`     | name and rank of characters, arcs, items and boards                                                                 | `Character/DT_Character`, `Fork/DT_ForkItemData`, `Inventory/DT_ItemConfig`, `Inventory/DT_ItemQuality`, `Monopoly/DT_MonopolyCellDataTable`                                                                           |
-| `instances.json` | name and kind of instances                                                                                          | `CloneSystem/CloneSystemDataTable`, `CloneSystem/DT_CloneOverviewRow`, text table `ST_AbyssBattle`                                                                                                                     |
-| `source.json`    | game version and language the two were made from                                                                    | the folder's README                                                                                                                                                                                                    |
-| `kits.json`      | what each character's abilities do, their damage ratios, the glossary terms they use, and the Esper Cycle reactions | `Character/DT_CharacterAbilityConfig`, `Skill/DT_GameplayAbilityTipsData`, `NounsExplanation/DT_NounsExplanation`, `Character/DT_Character`, `Reaction/DT_ReactionElementTypeData`, `Reaction/DT_ReactionDetailUIData` |
+| File             | Holds                                                                                                                             | From                                                                                                                                                                                                                   |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `names.json`     | name and rank of characters, arcs, items and boards                                                                               | `Character/DT_Character`, `Fork/DT_ForkItemData`, `Inventory/DT_ItemConfig`, `Inventory/DT_ItemQuality`, `Monopoly/DT_MonopolyCellDataTable`                                                                           |
+| `instances.json` | name and kind of instances and of world boss arenas                                                                               | `CloneSystem/CloneSystemDataTable`, `CloneSystem/DT_CloneOverviewRow`, `DT_GameplayEntrance`, text tables `ST_AbyssBattle`, `ST_ActorName`, `ST_Output`                                                                |
+| `effects.json`   | each gameplay effect by its number, with the ability it belongs to, the kind of damage and the element for those that deal damage | `Skill/DT_GameplayEffectMappingData`, `Skill/DT_SkillDamageData`                                                                                                                                                       |
+| `source.json`    | game version and language the two were made from                                                                                  | the folder's README                                                                                                                                                                                                    |
+| `kits.json`      | what each character's abilities do, their damage ratios, the glossary terms they use, and the Esper Cycle reactions               | `Character/DT_CharacterAbilityConfig`, `Skill/DT_GameplayAbilityTipsData`, `NounsExplanation/DT_NounsExplanation`, `Character/DT_Character`, `Reaction/DT_ReactionElementTypeData`, `Reaction/DT_ReactionDetailUIData` |
 
 Every name is resolved through `Localization/en/game.json`
 (`--language` picks another). The files are written one id per line in a
