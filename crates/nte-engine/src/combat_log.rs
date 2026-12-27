@@ -227,6 +227,7 @@ pub struct FightLog {
     pub first_hit_us: Option<i64>,
     /// The part of `paused_us` from before `first_hit_us`, which the rate
     /// must not leave out a second time; all of it while there is no hit.
+    #[serde(default)]
     pub paused_before_hit_us: i64,
     pub entries: Vec<Entry>,
     /// Entries dropped from the front of a very long fight.
@@ -280,6 +281,48 @@ impl FightLog {
             self.first_hit_us = Some(at_us);
             self.count_hidden_before_hit();
         }
+    }
+
+    /// Work `first_hit_us` and `paused_before_hit_us` out from the entries:
+    /// for a record saved before they were kept, or one whose entries were
+    /// put back together. Does nothing when the first entries were dropped,
+    /// since the first hit may be among them.
+    pub fn count_rate_from_entries(&mut self) {
+        if self.dropped > 0 {
+            return;
+        }
+        let mut first_hit = None;
+        let mut changes = Vec::new();
+        for entry in &self.entries {
+            match entry.what {
+                What::Hit {
+                    by_player: true, ..
+                } if first_hit.is_none() => {
+                    first_hit = Some(entry.at_us.max(self.started_at_us));
+                }
+                What::Interface { shown } => changes.push((entry.at_us, shown)),
+                _ => {}
+            }
+        }
+        // A fight that began with the interface hidden has no entry for that
+        // hide: its first change is the return, or there is none at all.
+        let hidden_at_start = changes
+            .first()
+            .map_or(self.paused_us > 0, |&(_, shown)| shown);
+        let mut since = hidden_at_start.then_some(self.started_at_us);
+        self.hides.clear();
+        for (at_us, shown) in changes {
+            if !shown {
+                since.get_or_insert(at_us);
+            } else if let Some(from) = since.take() {
+                self.hides.push((from, at_us));
+            }
+        }
+        if let (Some(from), Some(ended)) = (since, self.ended_at_us) {
+            self.hides.push((from, ended));
+        }
+        self.first_hit_us = first_hit;
+        self.count_hidden_before_hit();
     }
 
     fn count_hidden_before_hit(&mut self) {
@@ -1057,6 +1100,56 @@ mod tests {
         let view = log.view().fights.remove(0);
         assert_eq!(view.first_hit_us, Some(10 * SECOND));
         assert_eq!(view.paused_before_hit_us, 0);
+    }
+
+    #[test]
+    fn a_record_without_its_first_hit_gets_it_from_its_entries() {
+        // The record as an older build saved it: no first hit, nothing
+        // counted before it.
+        let older = |log: &CombatLog| FightLog {
+            first_hit_us: None,
+            paused_before_hit_us: 0,
+            hides: Vec::new(),
+            ..log.newest().unwrap()
+        };
+        let mut log = CombatLog::new(Names::builtin(), None);
+        // Hidden from the fight's start, which has no entry of its own;
+        // around the first hit; and as the fight ends.
+        log.interface(9 * SECOND, false);
+        log.fight_started(&fight(10 * SECOND, None), None);
+        log.interface(12 * SECOND, true);
+        log.hit(&hit(13 * SECOND, monster(1), zankou(), 300, None));
+        log.interface(19 * SECOND, false);
+        log.hit(&hit(20 * SECOND, zankou(), monster(1), 1_000, None));
+        log.interface(22 * SECOND, true);
+        log.interface(29 * SECOND, false);
+        log.fight_ended(&fight(10 * SECOND, Some(30 * SECOND)));
+        let kept = log.newest().unwrap();
+        assert_eq!(kept.paused_us, 6 * SECOND);
+        assert_eq!(kept.paused_before_hit_us, 3 * SECOND);
+        let mut record = older(&log);
+        record.count_rate_from_entries();
+        // The same as what was counted live, hides included.
+        assert_eq!(record, kept);
+        // Counting again changes nothing.
+        record.count_rate_from_entries();
+        assert_eq!(record, kept);
+
+        // With its front lost, the first hit may be too: left alone.
+        let mut cut = older(&log);
+        cut.dropped = 1;
+        cut.count_rate_from_entries();
+        assert_eq!(cut.first_hit_us, None);
+
+        // Hidden from start to end: no entry, only the total.
+        log.fight_started(&fight(40 * SECOND, None), None);
+        log.hit(&hit(43 * SECOND, zankou(), monster(1), 1_000, None));
+        log.fight_ended(&fight(40 * SECOND, Some(50 * SECOND)));
+        let kept = log.newest().unwrap();
+        assert_eq!(kept.paused_before_hit_us, 3 * SECOND);
+        let mut record = older(&log);
+        record.count_rate_from_entries();
+        assert_eq!(record, kept);
     }
 
     #[test]

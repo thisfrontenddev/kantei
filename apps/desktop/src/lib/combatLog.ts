@@ -45,10 +45,12 @@ interface RateStart {
 }
 
 function rateStart(fight: RatedFight): RateStart {
-  if (fight.firstHitUs !== undefined) {
+  if (fight.firstHitUs != null) {
     return { atUs: fight.firstHitUs, hiddenBeforeUs: fight.pausedBeforeHitUs ?? 0 };
   }
-  // Saved before the first hit was kept: look for it in the log's lines.
+  if (fight.firstHitUs === null && fight.damage <= 0) return { atUs: null, hiddenBeforeUs: 0 };
+  // Saved before the first hit was kept (null with damage dealt is such a
+  // log after the app read it back): look for it in the log's lines.
   // Without them, or with the first of them lost, count the whole fight.
   if (!fight.entries || fight.dropped) return { atUs: fight.startedAtUs, hiddenBeforeUs: 0 };
   const first = fight.entries.find((entry) => entry.kind === "hit" && entry.byPlayer);
