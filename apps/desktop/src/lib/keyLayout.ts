@@ -18,7 +18,7 @@ export const KEY_LAYOUT_NAMES: Record<KeyLayout, string> = {
   labels: "Keyboard: with actions",
 };
 
-export const DEFAULT_KEY_LAYOUT: KeyLayout = "row";
+export const DEFAULT_KEY_LAYOUT: KeyLayout = "board";
 
 const STORAGE_KEY = "nte.overlay.keys";
 

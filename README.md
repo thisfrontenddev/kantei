@@ -710,8 +710,8 @@ matches the video.
 
 #### Key layout
 
-Chosen in Settings → Overlay → Keys, independently of the look; the row is
-the default.
+Chosen in Settings → Overlay → Keys, independently of the look; the left-hand
+keyboard is the default.
 
 | Layout                 | What it draws                                                                                                       |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------- |

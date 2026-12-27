@@ -36,13 +36,13 @@ function keys(down: string[] = []): KeyView[] {
 }
 
 describe("pickKeyLayout", () => {
-  it("is the row until another is chosen", () => {
-    expect(pickKeyLayout("", null)).toBe("row");
-    expect(pickKeyLayout("?window=overlay", null)).toBe("row");
+  it("is the left-hand keyboard until another is chosen", () => {
+    expect(pickKeyLayout("", null)).toBe("board");
+    expect(pickKeyLayout("?window=overlay", null)).toBe("board");
   });
 
   it("uses the stored choice", () => {
-    expect(pickKeyLayout("?window=overlay", "board")).toBe("board");
+    expect(pickKeyLayout("?window=overlay", "row")).toBe("row");
   });
 
   it("lets the address override the stored choice, for previews", () => {
@@ -51,8 +51,8 @@ describe("pickKeyLayout", () => {
 
   it("ignores a layout that does not exist", () => {
     expect(pickKeyLayout("?keys=dvorak", "labels")).toBe("labels");
-    expect(pickKeyLayout("?keys=dvorak", "wide")).toBe("row");
-    expect(pickKeyLayout("?keys=", null)).toBe("row");
+    expect(pickKeyLayout("?keys=dvorak", "wide")).toBe("board");
+    expect(pickKeyLayout("?keys=", null)).toBe("board");
   });
 
   it("names every layout", () => {
