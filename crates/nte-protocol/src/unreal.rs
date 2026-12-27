@@ -467,12 +467,11 @@ pub fn content_blocks(message: &Message) -> Option<Vec<Block>> {
         let mut part = None;
         if !is_actor {
             part = Some(cursor.packed()?);
-            let stably_named = cursor.bit()?;
-            if !stably_named && message.sender == Sender::Server {
-                // The part's class follows; a class of 0 deletes the part.
-                if cursor.packed()? == 0 {
-                    continue;
-                }
+            // Only the server says more about the part: whether it has a
+            // stable name, and if not its class; a class of 0 deletes it.
+            // The client sends the id alone.
+            if message.sender == Sender::Server && !cursor.bit()? && cursor.packed()? == 0 {
+                continue;
             }
         }
         let bits = cursor.packed()? as usize;
@@ -626,6 +625,35 @@ pub fn synth_call_block(limit: u32, calls: &[(u32, &[u8], usize)]) -> (Vec<u8>, 
     let mut writer = BitWriter::new();
     writer.write_bit(false);
     writer.write_bit(true);
+    write_packed(&mut writer, body_bits as u32);
+    for position in 0..body_bits {
+        writer.write_bit((body[position / 8] >> (position % 8)) & 1 == 1);
+    }
+    let bits = writer.bit_len();
+    (writer.into_bytes(), bits)
+}
+
+/// A client message with one content block of remote calls for a part of
+/// the channel's actor. For tests and sample data.
+pub fn synth_part_call_block(
+    part: u32,
+    limit: u32,
+    calls: &[(u32, &[u8], usize)],
+) -> (Vec<u8>, usize) {
+    let mut body = BitWriter::new();
+    for &(index, data, bits) in calls {
+        write_bounded(&mut body, index, limit);
+        write_packed(&mut body, bits as u32);
+        for position in 0..bits {
+            body.write_bit((data[position / 8] >> (position % 8)) & 1 == 1);
+        }
+    }
+    let body_bits = body.bit_len();
+    let body = body.into_bytes();
+    let mut writer = BitWriter::new();
+    writer.write_bit(false);
+    writer.write_bit(false);
+    write_packed(&mut writer, part);
     write_packed(&mut writer, body_bits as u32);
     for position in 0..body_bits {
         writer.write_bit((body[position / 8] >> (position % 8)) & 1 == 1);
@@ -879,6 +907,27 @@ mod tests {
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks[0].part, Some(294_762));
         assert_eq!(blocks[0].bits, 12);
+        // The client sends the part's id alone, without the "stably named"
+        // bit: every client message of six captures splits exactly this way,
+        // and 962 of the 13,208 in one of them only this way.
+        let (data, bit_len) = synth_part_call_block(294_762, 100, &[(74, &[0xbc, 0x0a], 12)]);
+        let from_client = Message {
+            sender: Sender::Client,
+            data,
+            bit_len,
+            ..message.clone()
+        };
+        let blocks = content_blocks(&from_client).unwrap();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].part, Some(294_762));
+        assert_eq!(
+            calls(&from_client, &blocks[0], 100).unwrap(),
+            vec![Call {
+                index: 74,
+                start: blocks[0].start + 15,
+                bits: 12
+            }]
+        );
         // A message that opens a channel is laid out differently.
         let opening = Message {
             open: true,

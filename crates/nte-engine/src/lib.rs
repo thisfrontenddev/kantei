@@ -37,7 +37,10 @@ pub use combat::{
 };
 pub use diagnostics::{diagnose, Diagnostics};
 pub use engine::{Engine, EngineConfig, EngineError, LiveOptions, PullReport};
-pub use hits::{read_hits, Hit, HitCounts, HitList, HitTracker, Unit};
+pub use hits::{
+    read_hits, CharacterSkills, Hit, HitCounts, HitList, HitTracker, Owner, SkillRef, Unit,
+    MAX_SKILL_AGE_US,
+};
 pub use location::{instance_category, instance_name, Location, LocationTracker, Place};
 pub use model::{
     FlowStat, Mode, PacketDetail, PacketSummary, PollResult, RateBucket, Stats, Status,

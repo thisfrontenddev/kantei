@@ -30,29 +30,30 @@ Captures contain your account's traffic. They stay on this machine, and
 
 ## What works today
 
-| Area                                                                                      | State                                                                                                                                                                             |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Live capture of the game's UDP/TCP traffic (IPv4)                                         | Built; needs administrator rights                                                                                                                                                 |
-| Game-only filtering (by the ports `HTGame.exe` owns)                                      | Built                                                                                                                                                                             |
-| Capture files (`.pcap`, opens in Wireshark) and session history                           | Built                                                                                                                                                                             |
-| Packet table, hex view, bit-shifted string finder, traffic chart                          | Built                                                                                                                                                                             |
-| Overlay over the game: in combat or not, and where you are                                | Built, on by default; see "Overlay" for what was checked                                                                                                                          |
-| Location: open world, or which instance and difficulty (`nte fights`, overlay, fight log) | Works live for a Console instance (Clock Tricks, Sculpture Gallery); a "Beyond the Rails" stage was read live on entering, but no fight there has been seen live yet              |
-| Pull-history request recognizer                                                           | Matched 80 of 80 pages in a real capture                                                                                                                                          |
-| Pull-history decoder (`nte pulls`)                                                        | Decodes 80 of 80 real pages; see caveats below                                                                                                                                    |
-| Pull-history page count (how many pages the game lists)                                   | Confirmed: 475 announced, 475 pages paged                                                                                                                                         |
-| Stored pull history, merged across captures, updated live                                 | Built; stored 475 pages live in a real capture                                                                                                                                    |
-| Pulls page: history, pity and Points Gift counters                                        | Built; shows the stored history                                                                                                                                                   |
-| Automatic capture while the game runs (Settings)                                          | Run with the game: starts on launch, ends on exit                                                                                                                                 |
-| Start with Windows, notification-area icon, single copy                                   | Built; the sign-in task is **untested**                                                                                                                                           |
-| The game's own board counters (pity, Points Gift, roll totals)                            | Decoded and shown on Pulls; read from 2 logins, no roll between                                                                                                                   |
-| Mystery Box request recognizer                                                            | From community notes, **unverified**                                                                                                                                              |
-| Game channel framing: packets, messages, remote calls (`nte calls`)                       | Built; 11,072 of 11,076 real packets split exactly                                                                                                                                |
-| In combat or not (`nte fights`, header indicator during a capture)                        | Works live: the running app saw real fights start and end as they happened. In one instance fight the game sent no enter call, and the fight was noticed at its first hit instead |
-| Record fights (debug setting: a screen recording per fight, plus a fight log)             | Works: the installed app recorded a real fight from its first hit to 3 s after its end                                                                                            |
-| Hits: who hit whom, damage, health left, max health (`nte hits`)                          | Decoded from capture files: all 1,251 server answers in six captures read to the last bit, and six numbers read off a fight video match. Not in the running app yet               |
-| Combat: which skill a hit came from, skill use, attribute changes                         | Found in the traffic, **not decoded**                                                                                                                                             |
-| Damage meter, HUD, build simulation                                                       | Not started                                                                                                                                                                       |
+| Area                                                                                             | State                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Live capture of the game's UDP/TCP traffic (IPv4)                                                | Built; needs administrator rights                                                                                                                                                                                        |
+| Game-only filtering (by the ports `HTGame.exe` owns)                                             | Built                                                                                                                                                                                                                    |
+| Capture files (`.pcap`, opens in Wireshark) and session history                                  | Built                                                                                                                                                                                                                    |
+| Packet table, hex view, bit-shifted string finder, traffic chart                                 | Built                                                                                                                                                                                                                    |
+| Overlay over the game: in combat or not, and where you are                                       | Built, on by default; see "Overlay" for what was checked                                                                                                                                                                 |
+| Location: open world, or which instance and difficulty (`nte fights`, overlay, fight log)        | Works live for a Console instance (Clock Tricks, Sculpture Gallery); a "Beyond the Rails" stage was read live on entering, but no fight there has been seen live yet                                                     |
+| Pull-history request recognizer                                                                  | Matched 80 of 80 pages in a real capture                                                                                                                                                                                 |
+| Pull-history decoder (`nte pulls`)                                                               | Decodes 80 of 80 real pages; see caveats below                                                                                                                                                                           |
+| Pull-history page count (how many pages the game lists)                                          | Confirmed: 475 announced, 475 pages paged                                                                                                                                                                                |
+| Stored pull history, merged across captures, updated live                                        | Built; stored 475 pages live in a real capture                                                                                                                                                                           |
+| Pulls page: history, pity and Points Gift counters                                               | Built; shows the stored history                                                                                                                                                                                          |
+| Automatic capture while the game runs (Settings)                                                 | Run with the game: starts on launch, ends on exit                                                                                                                                                                        |
+| Start with Windows, notification-area icon, single copy                                          | Built; the sign-in task is **untested**                                                                                                                                                                                  |
+| The game's own board counters (pity, Points Gift, roll totals)                                   | Decoded and shown on Pulls; read from 2 logins, no roll between                                                                                                                                                          |
+| Mystery Box request recognizer                                                                   | From community notes, **unverified**                                                                                                                                                                                     |
+| Game channel framing: packets, messages, remote calls (`nte calls`)                              | Built; 11,072 of 11,076 real packets split exactly                                                                                                                                                                       |
+| In combat or not (`nte fights`, header indicator during a capture)                               | Works live: the running app saw real fights start and end as they happened. In one instance fight the game sent no enter call, and the fight was noticed at its first hit instead                                        |
+| Record fights (debug setting: a screen recording per fight, plus a fight log)                    | Works: the installed app recorded a real fight from its first hit to 3 s after its end                                                                                                                                   |
+| Hits: who hit whom, damage, health left, max health (`nte hits`)                                 | Decoded from capture files: all 1,251 server answers in six captures read to the last bit, and six numbers read off a fight video match. Not in the running app yet                                                      |
+| Skill behind a hit: the animation section the attacker started last (`nte hits`, "after" column) | Decoded from capture files and linked to hits by time. Every player hit in five captures gets one, 90% in the eight-character one. It is the game's section name (`Skill2`, `PowerSkill1`), not the skill's display name |
+| Combat: critical hits, element, attribute changes                                                | Found in the traffic or not looked for, **not decoded**                                                                                                                                                                  |
+| Damage meter, HUD, build simulation                                                              | Not started                                                                                                                                                                                                              |
 
 "Load sample" in the app, and `nte sample`, produce **synthetic** traffic for
 trying the interface. It is not game data.
@@ -487,6 +488,11 @@ finds it per channel: the range of counts under which every block divides
 exactly (882 to 1007 for the class that carries the fight state call). Call
 numbers belong to one game build, and channel numbers to one session.
 
+A block for a part of an actor is headed differently by each side: the server
+adds whether the part has a stable name (and its class if not), the client
+sends the part's id alone. Reading the client's the server's way left 962 of
+13,208 client messages of one capture unsplit; all of them split now.
+
 Blocks of replicated properties (3,036 in the first capture) are not decoded:
 they carry no lengths, so reading them needs each class's property list.
 
@@ -768,9 +774,8 @@ What the decoded hits show:
 
 Not decoded, and so not shown:
 
-- **Which skill a hit came from.** The cause is known down to the attacking
-  character only. The report is about 2,700 bits per hit and has room for it;
-  another route is the skill-use call (see below), matched by time.
+- **The skill, in the hit itself.** A hit names its attacker only. The skill
+  shown comes from another message, linked by time (see Skill use).
 - Critical hits, element, and anything else behind the damage number.
 - The flag, the two `1055` changes (the first is 0 in most hits, up to 31 in
   "Beyond the Rails"), the effect list (seen once, with a character and
@@ -780,18 +785,85 @@ Not decoded, and so not shown:
 
 Hits are read from capture files only. The running app does not show them yet.
 
+### Skill use
+
+Each character of the team has a channel of its own, and on it the client
+tells the server every animation section the character starts
+([`skills.rs`](crates/nte-protocol/src/skills.rs)):
+
+```text
+u32      the animation, by an id that belongs to the session
+10 bits  the value 2
+name     the section: Melee1, Skill2, PowerSkill1, FrontEvade, ...; or none
+...      about 600 more bits, not decoded
+```
+
+Two calls on the part of the character that runs its abilities have this
+shape: #74 starts an animation, #84 moves it on to another section (the next
+attack of a chain). Numbers are as in game version 1.6.x.
+
+`nte hits` gives each hit **the section its attacker started last**, up to
+15 seconds before the client reported the hit, in the "after" column, with a
+table of damage per character and section for each fight. In the first
+recorded fight the 215,560 hit lands under Zankou's `PowerSkill1`, and
+128,678 under Nitsa's `Skill3`.
+
+**Whose skill call it is** is not in the call. It is found in one of two ways
+([`hits.rs`](crates/nte-engine/src/hits.rs)):
+
+- **By name.** The first time in a session the server mentions a character's
+  blueprint (when the character appears) or one of its animations, it sends
+  the asset's path on that character's channel:
+  `/Game/Blueprints/Character/Player/player_076_shinku`. The number in it is
+  the character's id less 1000. This is certain.
+- **By its hits.** A capture that starts mid-session can lack those paths.
+  Then each hit reported within 1.5 seconds of a skill call counts as a vote
+  that the call was its attacker's. This worked for two characters taking
+  turns; with a full team's effects landing at once it gave wrong answers
+  until the names were used.
+
+| Capture                                    | Characters found by                                     | Player hits with a section |
+| ------------------------------------------ | ------------------------------------------------------- | -------------------------- |
+| First session, one fight                   | name                                                    | 72 of 72                   |
+| Four other open-world and Console captures | name; hits for Zankou in the two that start mid-session | 760 of 760                 |
+| "Beyond the Rails", two teams of four      | name, all eight                                         | 541 of 602                 |
+
+The 61 without one are hits by a character that had started nothing for 15
+seconds: effects left on the field by characters who had been switched out.
+
+What this is and is not:
+
+- **A link by time, not by cause.** Damage from an effect that lingers is
+  listed under whatever its owner did last. A character's ticking damage
+  after it leaves the field shows up under `DissolveMontage`, the animation
+  of leaving.
+- **The game's section names, not display names.** `Melee1` to `Melee5` are
+  the basic attack chain, `Skill` and `Skill1` to `Skill3` the skill,
+  `UltraSkill` the ultimate, `Appear` and `AppearMelee` switching in, `QTE`
+  the assist; these readings are from the names alone. Mapping them to the
+  skill names the game shows needs the game data, through `nte tables`.
+- **Animations started without a section** show as `animation <id>`, an id
+  that means nothing outside the session. The server's animation paths
+  (`Zankou_Melee_003`) could name them; that is not done.
+- **None of it is checked against a video yet**: that a hit listed under
+  `Skill2` is one the second part of the skill dealt is inferred from order
+  and timing.
+- Another call on the same part carries tags such as
+  `Event.Montage.Player.Skill.3`, which look like the moments inside an
+  animation that deal damage. It is not decoded.
+
 ### What the recorded fight shows
 
 One fight of about 15 seconds with Zankou (`1036`) against three monsters, in
 the first capture. Call numbers are as seen in that session.
 
-| Who    | Channel, call  | Count | What it carries                                                                                                                       |
-| ------ | -------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Client | 5, #79         | 108   | Skill use, by animation section name: `MeleePre`, `Branch1`, `PowerSkill1`, `MagicMelee2`, `FrontEvade`. Buffs applied, by asset name |
-| Server | 5 (properties) |       | The same skills echoed back (`Zankou_PowerSkill1`), cooldown tags (`CoolDown.Player.Skill.ShortPress`)                                |
-| Client | 3, #101        | 48    | Hit reports: one to three hits per call, each about 2,780 bits, naming `FCharacterForNet` and the attacker's id                       |
-| Server | 3, #150        | 48    | One answer per hit report: the health change and the target's health afterwards (see Hits)                                            |
-| Server | 4, #501        | 32    | Attribute changes by name: `UnbalCurrent` on every hit; `MaxHP`, `Atk`, `UnbalMax`, shield values when a monster appears              |
+| Who    | Channel, call             | Count | What it carries                                                                                                          |
+| ------ | ------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------ |
+| Client | 5, part calls #74 and #84 | 13    | Skill use, by animation section name: `MeleePre`, `Branch1`, `PowerSkill1`, `MagicMelee2`, `FrontEvade` (see Skill use)  |
+| Server | 5 (properties)            |       | The same skills echoed back (`Zankou_PowerSkill1`), cooldown tags (`CoolDown.Player.Skill.ShortPress`)                   |
+| Client | 3, #101                   | 48    | Hit reports: one to three hits per call, each about 2,780 bits, naming `FCharacterForNet` and the attacker's id          |
+| Server | 3, #150                   | 48    | One answer per hit report: the health change and the target's health afterwards (see Hits)                               |
+| Server | 4, #501                   | 32    | Attribute changes by name: `UnbalCurrent` on every hit; `MaxHP`, `Atk`, `UnbalMax`, shield values when a monster appears |
 
 The client reports its own hits and the server answers, so both damage dealt
 and the target's remaining health are on the wire. In the answers, the change
@@ -799,8 +871,8 @@ is a whole number (−567, −3,465, −4,939, −757 on four consecutive hits) 
 health left is a 32-bit float; over those four hits each health value equals
 the previous one plus the change (44,749 → 44,182 → 40,717 → 35,778 → 35,021).
 
-Hit reports and answers are decoded since (see Hits). Skill use and attribute
-changes are not.
+Hit reports, their answers and skill use are decoded since (see Hits and Skill
+use). Attribute changes are not.
 
 ## Roadmap
 
@@ -808,9 +880,10 @@ changes are not.
 2. **Protocol decoding.** Channel and call framing is built, and the
    instance the player is in is read. Next: more instance kinds (EXP runs,
    "Beyond the Rails") to learn their ids. Hits are decoded from capture
-   files: damage, health left and maximum health per target. Next: the skill
-   behind each hit (the skill-use call, or the rest of the hit report), then
-   attribute changes.
+   files: damage, health left and maximum health per target, and the
+   animation section the attacker started last. Next: a fight on video to
+   check that link, display names for sections from the game data, the
+   damage events inside an animation, then attribute changes.
 3. **Combat log.** Hits in the running app: stored per fight, damage history
    and per-skill breakdowns, then the HUD.
 4. **Pull tracker.** History, pity counters and the stored, merged history are

@@ -906,6 +906,13 @@ impl UnitLabels {
     }
 }
 
+/// The section a hit is listed under, or a dash.
+fn skill_label(hit: &nte_engine::Hit) -> String {
+    hit.skill
+        .as_ref()
+        .map_or_else(|| "-".to_owned(), nte_engine::SkillRef::label)
+}
+
 /// The id a unit has on the wire, for the CSV.
 fn unit_key(unit: &nte_engine::Unit) -> String {
     match unit {
@@ -996,6 +1003,8 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
 
         let mut attackers: Vec<(String, u32, i64, i64)> = Vec::new();
         let mut targets: Vec<(String, u32, i64, Option<f32>, bool)> = Vec::new();
+        // Per attacker and skill: hits, damage, biggest hit.
+        let mut skills: Vec<((String, String), u32, i64, i64)> = Vec::new();
         for hit in hits {
             // A unit hitting itself is the game removing it, not damage.
             let counted = !hit.by_itself();
@@ -1011,6 +1020,20 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 row.1 += 1;
                 row.2 += hit.damage;
                 row.3 = row.3.max(hit.damage);
+
+                if matches!(hit.attacker, nte_engine::Unit::Character { .. }) {
+                    let key = (labels.label(&hit.attacker), skill_label(hit));
+                    let row = match skills.iter().position(|row| row.0 == key) {
+                        Some(index) => &mut skills[index],
+                        None => {
+                            skills.push((key, 0, 0, 0));
+                            skills.last_mut().expect("just pushed")
+                        }
+                    };
+                    row.1 += 1;
+                    row.2 += hit.damage;
+                    row.3 = row.3.max(hit.damage);
+                }
             }
 
             let target = labels.label(&hit.target);
@@ -1046,6 +1069,27 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 grouped((*damage as f64 / span).round() as i64),
             );
         }
+        if !skills.is_empty() {
+            skills.sort_by_key(|row| std::cmp::Reverse(row.2));
+            println!(
+                "  After               skill             hits       damage   share  biggest hit"
+            );
+            for ((name, skill), count, damage, biggest) in &skills {
+                println!(
+                    "  {:<18}  {:<16} {:>5} {:>12}  {:>5.1}%  {:>11}",
+                    name,
+                    skill,
+                    count,
+                    grouped(*damage),
+                    if total > 0 {
+                        100.0 * *damage as f64 / total as f64
+                    } else {
+                        0.0
+                    },
+                    grouped(*biggest),
+                );
+            }
+        }
         println!("  Taken by            hits       damage  max health  defeated");
         for (name, count, damage, max_health, defeated) in &targets {
             println!(
@@ -1063,7 +1107,7 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
         } else {
             limit.min(hits.len())
         };
-        println!("  time       attacker           target         damage  health left          client worked out");
+        println!("  time       attacker           after             target         damage  health left          client worked out");
         for hit in &hits[..shown] {
             let left = match hit.max_health {
                 Some(max) if max > 0.0 => format!(
@@ -1081,12 +1125,16 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 None => "-".to_owned(),
             };
             println!(
-                "  {:>8.2}s  {:<18} {:<10} {:>10}  {:<20} {}{}",
+                "  {:>8.2}s  {:<18} {:<16}  {:<10} {:>10}  {:<20} {}{}",
                 seconds(hit.at_us - origin),
                 if hit.by_itself() {
                     "(the game)".to_owned()
                 } else {
                     labels.label(&hit.attacker)
+                },
+                match &hit.attacker {
+                    nte_engine::Unit::Character { .. } => skill_label(hit),
+                    nte_engine::Unit::Entity { .. } => String::new(),
                 },
                 labels.label(&hit.target),
                 grouped(hit.damage),
@@ -1108,6 +1156,30 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
         );
     }
     println!("Damage and health left are the server's. \"Client worked out\" is the damage in the client's report when it differs.");
+    if !list.characters.is_empty() {
+        let learned: Vec<String> = list
+            .characters
+            .iter()
+            .map(|entry| {
+                let name = labels.label(&nte_engine::Unit::Character {
+                    id: entry.character.clone(),
+                });
+                if entry.parts == 0 {
+                    format!("{name} could not be told apart")
+                } else if entry.named {
+                    format!("{name} named by the server")
+                } else {
+                    format!("{name} told apart by {} hits", entry.votes)
+                }
+            })
+            .collect();
+        println!(
+            "\"After\" is the animation section the attacker started last, up to {} s before the hit: a link by time, so damage from an effect that lingers is listed under whatever came last. {} skill calls were read; {}.",
+            nte_engine::MAX_SKILL_AGE_US / 1_000_000,
+            counts.skill_uses,
+            learned.join(", ")
+        );
+    }
     let removed = list.hits.iter().filter(|hit| hit.by_itself()).count();
     if removed > 0 {
         println!(
@@ -1117,11 +1189,11 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
 
     if let Some(path) = csv {
         let mut out = String::from(
-            "seconds,utc,fight,request,attacker,attacker_id,target,target_id,damage,health_left,max_health,defeated,client_damage,other_changes,server_seconds\n",
+            "seconds,utc,fight,request,attacker,attacker_id,target,target_id,damage,health_left,max_health,defeated,client_damage,other_changes,server_seconds,after,animation,seconds_before\n",
         );
         for hit in &list.hits {
             out.push_str(&format!(
-                "{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3}\n",
+                "{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{},{},{}\n",
                 seconds(hit.at_us - origin),
                 utc_clock(hit.at_us),
                 fight_of(hit).map_or_else(String::new, |index| (index + 1).to_string()),
@@ -1143,6 +1215,17 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                     .collect::<Vec<_>>()
                     .join(" "),
                 hit.server_seconds,
+                hit.skill
+                    .as_ref()
+                    .map_or_else(String::new, nte_engine::SkillRef::label),
+                hit.skill
+                    .as_ref()
+                    .map_or_else(String::new, |skill| skill.animation.to_string()),
+                match (&hit.skill, hit.reported_at_us) {
+                    (Some(skill), Some(reported)) =>
+                        format!("{:.3}", seconds(reported - skill.at_us)),
+                    _ => String::new(),
+                },
             ));
         }
         std::fs::write(path, out).with_context(|| format!("could not write {}", path.display()))?;
