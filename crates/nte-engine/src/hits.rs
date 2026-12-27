@@ -539,7 +539,7 @@ pub fn read_hits(path: &Path) -> Result<HitList, EngineError> {
         .iter()
         .filter_map(|hit| match &hit.attacker {
             Unit::Character { id } => Some(id.clone()),
-            Unit::Entity { .. } => None,
+            Unit::Entity { .. } | Unit::Part { .. } => None,
         })
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()

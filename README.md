@@ -1000,8 +1000,10 @@ f64      the server's clock, in seconds
 ```
 
 A unit is 3 bits of kind, then a name holding the character's id (kind 1, one
-of the player's characters) or four `u32` and three `i32` (kind 0, anything
-else; monsters so far). Every standard hit has three changes: key `1030` is
+of the player's characters), four `u32` and three `i32` (kind 0, a monster
+or an object) or four `u32` and four `i32` (kind 2, something that belongs
+to a kind 0 unit and has health of its own; see below). Every standard hit
+has three changes: key `1030` is
 the change to the target's health, negative for damage, and the number the
 game shows; then two keyed `1055`.
 
@@ -1018,6 +1020,20 @@ What was checked, on six captures of game version 1.6.x:
 | A target's health equals its previous health minus the damage | 1,306 of 1,322 hits on a target seen before; see below for the 16 |
 | Six numbers read off the first fight video                    | each is a decoded hit of that fight, by the right character       |
 | Report and answer list the same number of hits                | 1,224 of 1,251; the others get no maximum health                  |
+
+**Kind 2 units were missed at first.** The table above counts the answers
+the decoder recognised, so it could not show what it skipped. In a later
+capture with two Nestbound Bird fights, 26 of 155 answers named a unit of
+kind 2 and were dropped: the hits on the level 70 cage of red threads the
+boss wraps itself in, which has its own health bar (195,353) while the boss
+takes no damage. With kind 2 read, all 155 answers of that capture decode,
+the cage's health adds up hit by hit, and the numbers on the video
+(12,078 three times, 2,903, 17,818, 7,749) are decoded hits. The cage is
+listed as an enemy of its own. Its last number was 0 in the first fight and
+1 in the second. When the second fight ended with the cage still up, it hit
+itself for twice the health it had left; like other such hits this is
+listed under "(the game)" and not counted. Fight logs written before this
+fix lack those hits; `nte hits` on the capture has them.
 
 What the decoded hits show:
 

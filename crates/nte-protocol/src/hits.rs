@@ -40,8 +40,9 @@
 //! ```
 //!
 //! A unit is 3 bits of kind followed by a name (kind 1: one of the player's
-//! characters, by its id in the game data) or by four `u32` and three `i32`
-//! (kind 0: anything else, monsters so far).
+//! characters, by its id in the game data), by four `u32` and three `i32`
+//! (kind 0: a monster or an object) or by four `u32` and four `i32` (kind
+//! 2: something that belongs to a kind 0 unit and has health of its own).
 //!
 //! Numbers are written lowest bit first, with no padding between fields.
 
@@ -93,6 +94,18 @@ pub enum Unit {
         group: i32,
         member: i32,
         extra: i32,
+    },
+    /// Something that belongs to an entity and has health of its own: the
+    /// entity's four numbers, and one more. Seen with one boss, the
+    /// Nestbound Bird: the level 70 cage of red threads it wraps itself in,
+    /// which takes hits on its own health bar while the boss takes none.
+    /// `part` was 0 in the first fight of a session and 1 in the second.
+    Part {
+        id: [u32; 4],
+        group: i32,
+        member: i32,
+        extra: i32,
+        part: i32,
     },
 }
 
@@ -466,6 +479,13 @@ impl<'a> Reader<'a> {
                 member: self.i32()?,
                 extra: self.i32()?,
             }),
+            2 => Some(Unit::Part {
+                id: [self.u32()?, self.u32()?, self.u32()?, self.u32()?],
+                group: self.i32()?,
+                member: self.i32()?,
+                extra: self.i32()?,
+                part: self.i32()?,
+            }),
             _ => None,
         }
     }
@@ -508,6 +528,21 @@ fn write_unit(writer: &mut BitWriter, unit: &Unit) {
                 writer.write_u32(*word);
             }
             for number in [group, member, extra] {
+                writer.write_i32(*number);
+            }
+        }
+        Unit::Part {
+            id,
+            group,
+            member,
+            extra,
+            part,
+        } => {
+            writer.write_bits(2, 3);
+            for word in id {
+                writer.write_u32(*word);
+            }
+            for number in [group, member, extra, part] {
                 writer.write_i32(*number);
             }
         }
@@ -659,6 +694,76 @@ mod tests {
                 amount: 22_360.0
             }]
         );
+    }
+
+    // From two fights with the Nestbound Bird in one session: hits on the
+    // cage it wraps itself in, and what the server sent when the cage went.
+    const CAGE_HIT: &str = "2502000000000000a20000002006e60607000000002000405666dc34fbd74d40ac8f67a9cccf18380000000000000000\
+        0000000000000000c0d50d4800000000000000000000000001000000030000000604000000d2d0ffff1f040000000000\
+        00001f040000000000000000000000015d2522c31370411000";
+    const CAGE_DEFEATED: &str = "2b02000000000000a20000002006e60607000000002000405666dc34fbd74d40ac8f67a9cccf18380000000000000000\
+        00000000000000000000803f000000000100000000000000010000000300000006040000004097fdff1f040000000000\
+        00001f04000000000000000000000057d6f12cc31370411000";
+    const CAGE_REMOVAL: &str = "2f020000000000006465c64db37fdd04c4fa7896cafc8c81030000000000000000000000000000001000202b336e9afd\
+        eb2620d6c7b354e6670c1c00000000000000000000000000000000000000000000000001000000000000800000000000\
+        00000000000000b1329a97e109b8200800";
+    const CAGE_NOTHING: &str = "31020000000000006465c64db37fdd04c4fa7896cafc8c810300000000000000000000000000000000000000000090d7\
+        50f3323c0117040100";
+    const SECOND_CAGE_ENDS: &str = "1d030000000000006465c64db37fdd04c4fa7896cafc8c81030000000000000000000000100000001000202b336e9afd\
+        eb2620d6c7b354e6670c1c000000000000000000000080000000000000c01f0000008000000000000000000000008001\
+        0000000302000000090cfeff0f02000000000000800f020000000000000000000080f44c9f6cf109b8200800";
+
+    fn cage(part: i32) -> Unit {
+        Unit::Part {
+            id: [0x34dc_6656, 0x404d_d7fb, 0xa967_8fac, 0x3818_cfcc],
+            group: 0,
+            member: 0,
+            extra: 0,
+            part,
+        }
+    }
+
+    #[test]
+    fn a_hit_on_a_part_of_a_monster_is_read_like_any_other() {
+        let answer = parse_answer(&bytes(CAGE_HIT), 0, 965).expect("an answer");
+        assert_eq!(answer.request, 274);
+        assert_eq!(answer.attacker, character("1078"));
+        let [hit] = &answer.hits[..] else {
+            panic!("expected one hit, got {:?}", answer.hits);
+        };
+        assert_eq!(hit.target, cage(0));
+        // 12,078 shows three times in one frame of that fight's video.
+        assert_eq!(hit.health_change(), Some(-12_078));
+        assert_eq!(hit.health_left, 145_239.0);
+        assert!(!hit.defeated());
+
+        let answer = parse_answer(&bytes(CAGE_DEFEATED), 0, 965).expect("an answer");
+        let hit = &answer.hits[0];
+        assert_eq!((&hit.target, hit.defeated()), (&cage(0), true));
+        assert_eq!(hit.health_change(), Some(-157_888));
+    }
+
+    #[test]
+    fn a_part_can_be_the_attacker_of_its_own_end() {
+        let answer = parse_answer(&bytes(CAGE_REMOVAL), 0, 900).expect("an answer");
+        assert_eq!(answer.attacker, cage(0));
+        let [record] = &answer.hits[..] else {
+            panic!("expected one record, got {:?}", answer.hits);
+        };
+        assert_eq!((&record.target, record.state), (&cage(0), 2));
+        assert_eq!(record.health_change(), None);
+
+        let answer = parse_answer(&bytes(CAGE_NOTHING), 0, 449).expect("an answer");
+        assert_eq!(answer.attacker, cage(0));
+        assert!(answer.hits.is_empty() && answer.effects.is_empty());
+
+        // In the second fight the cage was still up when the fight ended,
+        // with 127,991 health: it hit itself for twice that.
+        let answer = parse_answer(&bytes(SECOND_CAGE_ENDS), 0, 1116).expect("an answer");
+        assert_eq!(answer.attacker, cage(1));
+        let record = &answer.hits[0];
+        assert_eq!(record.target, cage(1));
+        assert_eq!(record.health_change(), Some(-255_982));
     }
 
     #[test]
