@@ -1169,9 +1169,17 @@ Hits by monsters carry no effect number that is read.
 - **The boss's own effect** (`GE_boss_33_act15_reduceHP`) is listed as a hit
   by the character on the field (30,544 once): the boss losing health
   through its own mechanic.
-- **An effect of another character's kit** can be dealt in the name of the
-  character on the field: Blackbird's "Forsaken Bird: Coordinated Attack"
-  was reported with Nitsa as its attacker, and counts as hers.
+- **A hit counts for the character whose kit its effect belongs to.** The
+  game reports what a character off the field does under the one on the
+  field: Blackbird's "Forsaken Bird: Coordinated Attack"
+  (`GE_Player_BlackBird_SkillAssist_Damage`) came with Nitsa, Zankou or
+  Daffodill as its attacker, 8 hits for 320,219 in two captures. The
+  effect's name says whose it is, so those hits are Blackbird's in the
+  meter, the fight log and `nte hits`; the reported attacker is kept
+  (`reportedBy` in the log, `reported_by` in the CSV). That effect is the
+  only one the captures have this way: Zankou's lingering "Heartwrench" is
+  already reported as his. A character that borrows another's ability
+  would be credited to the lender; none was seen.
 - **Seen live once**: a Nestbound Bird fight on 27 December (21:26 UTC),
   108 hits, every one named; the overlay drew them as they landed.
 - **One effect per report is assumed** when a report lists fewer effects

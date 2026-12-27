@@ -1489,12 +1489,12 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
 
     if let Some(path) = csv {
         let mut out = String::from(
-            "seconds,utc,fight,request,attacker,attacker_id,target,target_id,damage,health_left,max_health,defeated,client_damage,other_changes,server_seconds,dealt_by,effect_number,effect,effect_ability,effect_kind,after,ability,ability_id,seconds_before\n",
+            "seconds,utc,fight,request,attacker,attacker_id,target,target_id,damage,health_left,max_health,defeated,client_damage,other_changes,server_seconds,dealt_by,effect_number,effect,effect_ability,effect_kind,after,ability,ability_id,seconds_before,reported_by\n",
         );
         for hit in &list.hits {
             let effect = hit.effect.and_then(nte_engine::effect);
             out.push_str(&format!(
-                "{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{},{},{},{},{},{},{},{},{}\n",
+                "{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{},{},{},{},{},{},{},{},{},{}\n",
                 seconds(hit.at_us - origin),
                 utc_clock(hit.at_us),
                 fight_of(hit).map_or_else(String::new, |index| (index + 1).to_string()),
@@ -1541,6 +1541,9 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                         format!("{:.3}", seconds(reported - skill.at_us)),
                     _ => String::new(),
                 },
+                hit.reported_by
+                    .as_ref()
+                    .map_or_else(String::new, |unit| labels.label(unit, None)),
             ));
         }
         std::fs::write(path, out).with_context(|| format!("could not write {}", path.display()))?;
