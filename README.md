@@ -719,7 +719,8 @@ still counts everything from the game's fight call, so it matches the video.
   entry at every hide and return, `firstHitUs`, and `pausedBeforeHitUs`: the
   part of `pausedUs` from before that hit, which is not taken off the rate.
   Logs saved before those last two were kept get them from their entries, so
-  `perSecond` in `apps/desktop/src/lib/combatLog.ts` rates any saved fight.
+  `perSecond` in `apps/desktop/src/lib/combatLog.ts` rates any saved fight;
+  `FightLog::count_rate_from_entries` fills them in on the engine's side.
 - **The end of the clock** is still the end of the fight, so the wait for
   the game's "leave" call counts. It comes about 2.0 s after the last hit in
   the open world, 0.2 to 0.7 s after it in instances, 6.7 and 7.0 s in two of the boss fights, 8 s when a

@@ -145,6 +145,14 @@ describe("the clock of the rate", () => {
       expect(activeUs({ ...old, pausedUs: 20 * SECOND, entries: [hit(20)] }, 0)).toBe(0);
     });
 
+    it("treats an empty first hit with damage dealt as not kept", () => {
+      // An old log read back and written again by the app says null.
+      const read = { ...old, firstHitUs: null, pausedBeforeHitUs: 0 };
+      expect(activeUs({ ...read, entries: [hit(24)] }, 0)).toBe(6 * SECOND);
+      expect(activeUs({ ...read, pausedUs: 4 * SECOND }, 0)).toBe(16 * SECOND);
+      expect(rateText(read, 0)).toBe("3,000/s");
+    });
+
     it("counts the whole fight when the lines are missing or cut", () => {
       expect(activeUs({ ...old, pausedUs: 4 * SECOND }, 0)).toBe(16 * SECOND);
       expect(activeUs({ ...old, entries: [hit(24)], dropped: 3 }, 0)).toBe(20 * SECOND);
