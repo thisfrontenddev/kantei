@@ -1252,6 +1252,35 @@ fn unit_key(unit: &nte_engine::Unit) -> String {
     }
 }
 
+/// What else a hit's line says: critical, what it took from the Break bar,
+/// the target's end.
+fn hit_marks(hit: &nte_engine::Hit) -> String {
+    let mut marks = String::new();
+    if hit.critical == Some(true) {
+        marks.push_str("  critical");
+    }
+    if let Some(bar) = &hit.break_bar {
+        marks.push_str("  Break ");
+        if let Some(taken) = bar.taken {
+            marks.push_str(&format!("-{taken:.3} "));
+        }
+        if bar.hits > 1 {
+            marks.push_str(&format!("by {} hits ", bar.hits));
+        }
+        marks.push_str(&format!("to {:.2}", bar.left));
+        if let Some(max) = bar.max {
+            marks.push_str(&format!(" of {max}"));
+        }
+        if bar.emptied {
+            marks.push_str(", Broken");
+        }
+    }
+    if hit.defeated {
+        marks.push_str("  defeated");
+    }
+    marks
+}
+
 fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>) -> Result<()> {
     use std::collections::BTreeMap;
 
@@ -1440,7 +1469,7 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
         } else {
             limit.min(hits.len())
         };
-        println!("  time       attacker           what                         target         damage  health left          client worked out");
+        println!("  time       attacker           what                         target         damage  health left          client worked out  critical, Break");
         for hit in &hits[..shown] {
             let left = match hit.max_health {
                 Some(max) if max > 0.0 => format!(
@@ -1474,7 +1503,7 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 grouped(hit.damage),
                 left,
                 claimed,
-                if hit.defeated { "  defeated" } else { "" },
+                hit_marks(hit),
             );
         }
         if shown < hits.len() {
@@ -1489,6 +1518,13 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
             counts.removals, counts.count_mismatches, counts.answers_without_report
         );
     }
+    if counts.breaks_without_hit > 0 {
+        println!(
+            "A Break bar went down {} times with no hit just before.",
+            counts.breaks_without_hit
+        );
+    }
+    println!("\"Break\" is what a hit took from the target's Break bar and what was left; \"by 2 hits\" when the server gave one number for several.");
     println!("Damage and health left are the server's. \"Client worked out\" is the damage in the client's report when it differs.");
     if !list.characters.is_empty() {
         let learned: Vec<String> = list
@@ -1526,12 +1562,13 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
 
     if let Some(path) = csv {
         let mut out = String::from(
-            "seconds,utc,fight,request,attacker,attacker_id,target,target_id,damage,health_left,max_health,defeated,client_damage,other_changes,server_seconds,dealt_by,effect_number,effect,effect_ability,effect_kind,after,ability,ability_id,seconds_before,reported_by\n",
+            "seconds,utc,fight,request,attacker,attacker_id,target,target_id,damage,health_left,max_health,defeated,client_damage,other_changes,server_seconds,dealt_by,effect_number,effect,effect_ability,effect_kind,after,ability,ability_id,seconds_before,reported_by,critical,break_taken,break_hits,break_left,break_max,break_emptied\n",
         );
         for hit in &list.hits {
             let effect = hit.effect.and_then(nte_engine::effect);
+            let bar = hit.break_bar;
             out.push_str(&format!(
-                "{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{},{},{},{},{},{},{},{},{},{}\n",
+                "{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
                 seconds(hit.at_us - origin),
                 utc_clock(hit.at_us),
                 fight_of(hit).map_or_else(String::new, |index| (index + 1).to_string()),
@@ -1581,6 +1618,15 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 hit.reported_by
                     .as_ref()
                     .map_or_else(String::new, |unit| labels.label(unit, None)),
+                hit.critical
+                    .map_or_else(String::new, |critical| critical.to_string()),
+                bar.and_then(|bar| bar.taken)
+                    .map_or_else(String::new, |taken| format!("{taken:.4}")),
+                bar.map_or_else(String::new, |bar| bar.hits.to_string()),
+                bar.map_or_else(String::new, |bar| format!("{:.4}", bar.left)),
+                bar.and_then(|bar| bar.max)
+                    .map_or_else(String::new, |max| max.to_string()),
+                bar.map_or_else(String::new, |bar| bar.emptied.to_string()),
             ));
         }
         std::fs::write(path, out).with_context(|| format!("could not write {}", path.display()))?;

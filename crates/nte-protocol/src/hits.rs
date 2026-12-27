@@ -24,6 +24,8 @@
 //! unit     the attacker
 //! unit     the target
 //! 4 bits   flags; with the second set, 16 more bits follow
+//! (16 bits the effect's stacks, for one that stacks; the server multiplies
+//!          the damage by them when the client did not)
 //! u32      the effect, by its `UniqueIndex` in the game's
 //!          `DT_GameplayEffectMappingData` table
 //! then     with the fourth flag set: u16 11 and a u16 count of a list;
@@ -36,6 +38,34 @@
 //! and nowhere else in them. The other 28 are hits by monsters and the
 //! game's own removals. The effect's name is the game's own name for what
 //! hit: `GE_Player_Zankou_Branch1_Damage`.
+//!
+//! # The calculation in a report
+//!
+//! After its effect, each hit of a report has the numbers the client got
+//! its damage from:
+//!
+//! ```text
+//! f32      the damage, the same number as in the claim
+//! u32      the element, by number; 8 is true damage
+//! f32      the damage before the factors
+//! f32      0
+//! f32      the critical factor: 1, or for a critical hit the attacker's
+//!          critical damage (3.64 for +264%)
+//! f32      the factor of damage bonuses
+//! f32      the factor of the target's defence
+//! f32      the factor of the target's resistance
+//! f32, f32 1
+//! u32      a number below 32,768, different every time
+//! ```
+//!
+//! It is found by that shape and by the damage it starts with, which must be
+//! the claim's. The base and the factors multiply to the claimed damage, to
+//! the last whole number, for 1,067 of the 1,170 calculations in six
+//! captures; the others are effects with a rule of their own (reactions,
+//! Zankou's ultimate, Break damage), whose damage is a fixed multiple of the
+//! product or has nothing to do with it.
+//! Only the critical factor is kept: it is what was checked against the
+//! game's screen.
 //!
 //! # Layout of an answer
 //!
@@ -69,8 +99,9 @@
 
 use serde::Serialize;
 
+use crate::abilities::blocks_past_exports;
 use crate::bits::{BitReader, BitWriter};
-use crate::unreal::{calls, content_blocks, Message, Sender};
+use crate::unreal::{calls, Message, Sender};
 
 /// A type name in the arguments of every hit report.
 pub const HIT_REPORT_TYPE: &str = "FCharacterForNet";
@@ -148,7 +179,8 @@ pub struct HitRecord {
     /// 0 alive, 1 defeated by this hit, 2 removed (sent without changes,
     /// with the target as its own attacker, right after a defeat).
     pub state: u32,
-    /// 0 or 1; meaning unknown.
+    /// 0 or 1; meaning unknown. Not whether the hit was critical: it is 1
+    /// for nearly all hits, critical or not.
     pub flag: u32,
     pub changes: Vec<Change>,
 }
@@ -199,13 +231,19 @@ pub struct HitAnswer {
 #[serde(rename_all = "camelCase")]
 pub struct Claim {
     /// The damage the client worked out. The server usually applies exactly
-    /// this; for some hits it applies about 5 or 10 times as much.
+    /// this. It applies a lingering effect once per stack, and works with
+    /// buffs the client has not heard of yet.
     pub damage: f32,
     /// The target's health before the hit, as the client saw it. It lags
     /// while earlier hits are still unanswered, so the server's health is
     /// the one to follow.
     pub health_before: f32,
     pub max_health: f32,
+    /// The factor for critical hits in the client's calculation: 1 for a hit
+    /// that was not critical. `None` when the report has no calculation for
+    /// the hit. The game rolls it for Break damage too, whose damage does
+    /// not depend on it.
+    pub critical_factor: Option<f32>,
 }
 
 /// The parts of a client's hit report that are decoded: its request number,
@@ -251,7 +289,7 @@ pub fn read(message: &Message) -> Vec<HitMessage> {
         return Vec::new();
     }
     let mut found = Vec::new();
-    for block in content_blocks(message).unwrap_or_default() {
+    for block in blocks_past_exports(message).unwrap_or_default() {
         if block.part.is_some() || block.has_properties || block.bits < min_bits {
             continue;
         }
@@ -382,7 +420,9 @@ pub fn parse_report(data: &[u8], start: usize, bits: usize) -> Option<HitReport>
             .then(|| reader.f32())
             .flatten()
     };
-    let mut claims = Vec::new();
+    let mut claims: Vec<Claim> = Vec::new();
+    // Where the rest of each hit starts, past its three numbers.
+    let mut starts = Vec::new();
     let mut at = start + REPORT_TYPE_BIT;
     while at + 3 * KEYED_BITS <= end {
         match (
@@ -395,11 +435,19 @@ pub fn parse_report(data: &[u8], start: usize, bits: usize) -> Option<HitReport>
                     damage,
                     health_before,
                     max_health,
+                    critical_factor: None,
                 });
                 at += 3 * KEYED_BITS;
+                starts.push(at);
             }
             _ => at += 1,
         }
+    }
+    for (index, claim) in claims.iter_mut().enumerate() {
+        // A hit's calculation comes before the next hit.
+        let until = starts.get(index + 1).copied().unwrap_or(end);
+        claim.critical_factor = (starts[index]..until)
+            .find_map(|at| critical_factor_at(data, at, until, claim.damage.to_bits()));
     }
     let effects = report_effects(data, start + REPORT_TYPE_BIT, end);
     Some(HitReport {
@@ -407,6 +455,37 @@ pub fn parse_report(data: &[u8], start: usize, bits: usize) -> Option<HitReport>
         claims,
         effects,
     })
+}
+
+/// The factors of a calculation: critical, bonus, defence, resistance and
+/// two more.
+const CALCULATION_FACTORS: usize = 6;
+/// No factor of a calculation was above 6 in the captures read.
+const MAX_FACTOR: f32 = 1000.0;
+/// Elements are numbered below this; 0 to 8 were seen.
+const MAX_ELEMENT: u32 = 16;
+/// The number that ends a calculation is below this.
+const MAX_ROLL: u32 = 1 << 15;
+
+/// The critical factor of the calculation at bit `at`, when one that gives
+/// `damage` (as bits of an `f32`) is there and ends by bit `end`.
+fn critical_factor_at(data: &[u8], at: usize, end: usize, damage: u32) -> Option<f32> {
+    let mut reader = Reader::new(data, at, end.checked_sub(at)?)?;
+    if reader.u32()? != damage || reader.u32()? >= MAX_ELEMENT {
+        return None;
+    }
+    let base = reader.f32()?;
+    if !(base.is_finite() && base >= 0.0) || reader.u32()? != 0 {
+        return None;
+    }
+    let mut factors = [0.0f32; CALCULATION_FACTORS];
+    for factor in &mut factors {
+        *factor = reader.f32()?;
+        if !(*factor > 0.0 && *factor < MAX_FACTOR) {
+            return None;
+        }
+    }
+    (reader.u32()? < MAX_ROLL).then_some(factors[0])
 }
 
 /// The largest effect number taken for one; the game's table ends below
@@ -485,21 +564,21 @@ fn report_effects(data: &[u8], from: usize, end: usize) -> Vec<u32> {
     effects
 }
 
-enum Name {
+pub(crate) enum Name {
     /// One of the engine's built-in names; "none" in every answer so far.
     Builtin,
     Text(String),
 }
 
 /// Reads fields from a bounded run of bits.
-struct Reader<'a> {
+pub(crate) struct Reader<'a> {
     data: &'a [u8],
     bits: BitReader<'a>,
     end: usize,
 }
 
 impl<'a> Reader<'a> {
-    fn new(data: &'a [u8], start: usize, bits: usize) -> Option<Self> {
+    pub(crate) fn new(data: &'a [u8], start: usize, bits: usize) -> Option<Self> {
         let end = start.checked_add(bits)?;
         (end <= data.len() * 8).then(|| Self {
             data,
@@ -508,37 +587,37 @@ impl<'a> Reader<'a> {
         })
     }
 
-    fn done(&self) -> bool {
+    pub(crate) fn done(&self) -> bool {
         self.bits.bit_position() == self.end
     }
 
-    fn take(&mut self, count: u8) -> Option<u64> {
+    pub(crate) fn take(&mut self, count: u8) -> Option<u64> {
         if self.bits.bit_position() + usize::from(count) > self.end {
             return None;
         }
         self.bits.read_bits(count)
     }
 
-    fn skip(&mut self, count: usize) -> Option<()> {
+    pub(crate) fn skip(&mut self, count: usize) -> Option<()> {
         let position = self.bits.bit_position() + count;
         (position <= self.end).then(|| self.bits = BitReader::at(self.data, position))
     }
 
     /// Read `count` bits that every answer seen so far leaves at zero; a set
     /// bit means a layout this decoder does not know.
-    fn zero(&mut self, count: u8) -> Option<()> {
+    pub(crate) fn zero(&mut self, count: u8) -> Option<()> {
         (self.take(count)? == 0).then_some(())
     }
 
-    fn bit(&mut self) -> Option<bool> {
+    pub(crate) fn bit(&mut self) -> Option<bool> {
         self.take(1).map(|bit| bit == 1)
     }
 
-    fn u16(&mut self) -> Option<u16> {
+    pub(crate) fn u16(&mut self) -> Option<u16> {
         self.take(16).map(|value| value as u16)
     }
 
-    fn u32(&mut self) -> Option<u32> {
+    pub(crate) fn u32(&mut self) -> Option<u32> {
         self.take(32).map(|value| value as u32)
     }
 
@@ -546,7 +625,7 @@ impl<'a> Reader<'a> {
         self.u32().map(|value| value as i32)
     }
 
-    fn f32(&mut self) -> Option<f32> {
+    pub(crate) fn f32(&mut self) -> Option<f32> {
         self.u32().map(f32::from_bits)
     }
 
@@ -576,7 +655,7 @@ impl<'a> Reader<'a> {
 
     /// A name: one bit, then a built-in name's number, or a string and the
     /// name's instance number.
-    fn name(&mut self) -> Option<Name> {
+    pub(crate) fn name(&mut self) -> Option<Name> {
         if self.bit()? {
             return self.packed().map(|_| Name::Builtin);
         }
@@ -585,7 +664,7 @@ impl<'a> Reader<'a> {
         Some(Name::Text(text))
     }
 
-    fn unit(&mut self) -> Option<Unit> {
+    pub(crate) fn unit(&mut self) -> Option<Unit> {
         match self.take(3)? {
             1 => match self.name()? {
                 Name::Text(id) => Some(Unit::Character { id }),
@@ -615,7 +694,7 @@ fn write_zeros(writer: &mut BitWriter, count: usize) {
     }
 }
 
-fn write_name(writer: &mut BitWriter, text: Option<&str>) {
+pub(crate) fn write_name(writer: &mut BitWriter, text: Option<&str>) {
     match text {
         Some(text) => {
             writer.write_bit(false);
@@ -629,7 +708,7 @@ fn write_name(writer: &mut BitWriter, text: Option<&str>) {
     }
 }
 
-fn write_unit(writer: &mut BitWriter, unit: &Unit) {
+pub(crate) fn write_unit(writer: &mut BitWriter, unit: &Unit) {
     match unit {
         Unit::Character { id } => {
             writer.write_bits(1, 3);
@@ -735,6 +814,17 @@ pub fn synth_report(report: &HitReport) -> (Vec<u8>, usize) {
             writer.write_i32(CLAIM_KEY);
             writer.write_bits(0, 8);
             writer.write_u32(value.to_bits());
+        }
+        if let Some(critical) = claim.critical_factor {
+            writer.write_bits(0x15, 5);
+            writer.write_u32(claim.damage.to_bits());
+            writer.write_u32(3);
+            writer.write_u32((claim.damage / critical).to_bits());
+            writer.write_u32(0);
+            for factor in [critical, 1.0, 1.0, 1.0, 1.0, 1.0] {
+                writer.write_u32(factor.to_bits());
+            }
+            writer.write_u32(12_345);
         }
     }
     for _ in 0..12 {
@@ -974,6 +1064,7 @@ mod tests {
             damage: 1.0,
             health_before: 2.0,
             max_health: 3.0,
+            critical_factor: None,
         };
         let mut report = HitReport {
             request: 7,
@@ -990,6 +1081,60 @@ mod tests {
         assert_eq!(report.effect_of(0), None);
     }
 
+    // Calculations from recorded reports, each from 5 bits before it: two of
+    // Blackbird's ultimate, one critical, and two ticks of an effect, for one
+    // stack and for ten.
+    const CRITICAL: &str =
+        "0200b7cba8000000600de2b00800000040b81e0d68666600080000e0c7f528ec070000f0070000f0e7f60e\
+        000000";
+    const NOT_CRITICAL: &str =
+        "020074aea8000000600de2b008000000000000f067666600080000e0c7f528ec070000f0070000f007\
+        d30d000000";
+    const TICK: &str = "020000486800000060e3255308000000000000f027ae47f9070000e0a79999e9070000f0070000f0271007000000";
+    const TEN_TICKS: &str =
+        "0200407e68000000405cef8708000000000000f027ae47f9070000e0a79999e9070000f0070000f0878a07\
+        000000";
+
+    #[test]
+    fn a_recorded_calculation_says_whether_the_hit_was_critical() {
+        // The game drew 14,190 with the burst of a critical hit, and 3,898
+        // without.
+        for (hex, damage, factor) in [
+            (CRITICAL, 14_190.0f32, 3.64),
+            (NOT_CRITICAL, 3898.0, 1.0),
+            (TICK, 48.0, 1.0),
+            (TEN_TICKS, 484.0, 1.0),
+        ] {
+            let data = bytes(hex);
+            let read = |at, end, damage: f32| critical_factor_at(&data, at, end, damage.to_bits());
+            let found = read(5, 357, damage).expect("a calculation");
+            assert!((found - factor).abs() < 1e-5);
+            // Not a bit off, not cut short, not for another damage.
+            assert_eq!(read(4, 357, damage), None);
+            assert_eq!(read(5, 356, damage), None);
+            assert_eq!(read(5, 357, damage + 1.0), None);
+        }
+    }
+
+    #[test]
+    fn a_calculation_belongs_to_the_hit_it_follows() {
+        let claim = |critical_factor| Claim {
+            damage: 300.0,
+            health_before: 900.0,
+            max_health: 1000.0,
+            critical_factor,
+        };
+        // Equal damage: only the place tells the calculations apart, and
+        // the second hit's is not taken for the first's.
+        let report = HitReport {
+            request: 7,
+            claims: vec![claim(None), claim(Some(3.0)), claim(Some(1.0))],
+            effects: Vec::new(),
+        };
+        let (data, bits) = synth_report(&report);
+        assert_eq!(parse_report(&data, 0, bits), Some(report));
+    }
+
     #[test]
     fn a_report_gives_its_request_and_three_numbers_per_hit() {
         let report = HitReport {
@@ -1000,11 +1145,13 @@ mod tests {
                     damage: 2179.0,
                     health_before: 552_091.0,
                     max_health: 564_229.0,
+                    critical_factor: None,
                 },
                 Claim {
                     damage: 49.0,
                     health_before: 30_755.0,
                     max_health: 34_240.0,
+                    critical_factor: None,
                 },
             ],
         };
@@ -1038,6 +1185,22 @@ mod tests {
             read(&message(Sender::Server, block.clone())),
             vec![HitMessage::Answer(answer)]
         );
+        // The server puts the names a message needs in front of its calls;
+        // the answer is read from behind them.
+        let mut writer = BitWriter::new();
+        writer.write_bit(false);
+        writer.write_i32(0);
+        for bit in 0..block.1 {
+            writer.write_bit(block.0[bit / 8] >> (bit % 8) & 1 == 1);
+        }
+        let bits = writer.bit_len();
+        let mut behind_names = message(Sender::Server, (writer.into_bytes(), bits));
+        assert!(read(&behind_names).is_empty());
+        behind_names.has_exports = true;
+        assert_eq!(
+            read(&behind_names),
+            vec![HitMessage::Answer(sample_answer())]
+        );
         // The same bits from the client are not an answer.
         assert!(read(&message(Sender::Client, block)).is_empty());
 
@@ -1048,6 +1211,7 @@ mod tests {
                 damage: 1.0,
                 health_before: 2.0,
                 max_health: 3.0,
+                critical_factor: None,
             }],
         };
         let (arguments, bits) = synth_report(&report);

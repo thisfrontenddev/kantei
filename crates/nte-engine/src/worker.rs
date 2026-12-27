@@ -168,7 +168,8 @@ impl Sink {
         };
         let hits = self.hits.offer(ts_us, sender, payload);
         let skills = self.hits.take_skill_uses();
-        if hits.is_empty() && skills.is_empty() {
+        let breaks = self.hits.take_break_hits();
+        if hits.is_empty() && skills.is_empty() && breaks.is_empty() {
             return;
         }
         let owners = self.hits.owners();
@@ -179,6 +180,9 @@ impl Sink {
         }
         for hit in &hits {
             log.hit(hit);
+        }
+        for hit in &breaks {
+            log.hit_broke(hit);
         }
     }
 
