@@ -5,6 +5,7 @@ import {
   actionLines,
   activeUs,
   amount,
+  breakLine,
   clock,
   earlierLine,
   lastedUs,
@@ -161,6 +162,31 @@ describe("the clock of the rate", () => {
 });
 
 describe("the damage meter", () => {
+  it("says how often a character's hits were critical, once some rolled", () => {
+    const dealt = [
+      { name: "Nitsa", damage: 300, hits: 12, rolled: 11, critical: 7 },
+      { name: "Zankou", damage: 100, hits: 1, rolled: 0, critical: 0 },
+    ];
+    const rows = meterRows(fight({ damage: 400, dealt }));
+    expect(rows.map((row) => row.crit)).toEqual(["64% crit", undefined]);
+  });
+
+  it("shows the Break bar of the enemy hit last", () => {
+    expect(breakLine(fight())).toBeNull();
+    const bar = { target: "Sample Boss", left: 62.467, max: 70, broken: false };
+    expect(breakLine(fight({ breakBar: bar }))).toEqual({
+      target: "Sample Boss",
+      text: "62.5 / 70",
+      share: 62.467 / 70,
+      broken: false,
+    });
+    expect(breakLine(fight({ breakBar: { ...bar, left: 4.5, max: null } }))?.text).toBe("4.5");
+    expect(breakLine(fight({ breakBar: { ...bar, left: 0, broken: true } }))).toMatchObject({
+      text: "Broken",
+      share: 0,
+    });
+  });
+
   it("lists who dealt the damage, largest share first", () => {
     expect(meterRows(fight())).toEqual([
       { name: "Nitsa", damage: "310,000", share: 310_000 / 412_300, percent: "75%" },

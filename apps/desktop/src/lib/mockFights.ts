@@ -6,6 +6,8 @@ import type { Backend } from "./backend";
 import type { EnemyTaken, FightDetail, FightEntry, Place, StoredFight } from "./types";
 
 const SECOND = 1_000_000;
+/** A full Break bar in the made-up fights. */
+const BREAK_BAR = 40;
 const HOUR = 3_600 * SECOND;
 
 interface Move {
@@ -154,6 +156,7 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
   const at = (seconds: number) => startedAtUs + Math.round(seconds * SECOND);
   const taken = new Map<string, EnemyTaken>();
   const dealt = new Map<string, { damage: number; hits: number }>();
+  const bars = new Map<string, number>();
   const until = (plan.until ?? plan.seconds) - 2;
   let pausedUs = 0;
   let t = plan.quiet ?? 0;
@@ -198,6 +201,11 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
       // An area attack finds two of them.
       for (const target of alive.slice(0, pick.hits > 2 ? 2 : 1)) {
         const damage = Math.round(pick.damage * (0.85 + random() * 0.4));
+        // Each attack takes its own amount from the bar; an emptied bar is
+        // full again by the next hit.
+        const before = bars.get(target) ?? BREAK_BAR;
+        const left = Math.max(0, before - (pick.hits > 2 ? 2.6 : 1.8));
+        bars.set(target, left === 0 ? BREAK_BAR : left);
         const enemy = taken.get(target) ?? { name: target, damage: 0, hits: 0, defeated: false };
         enemy.damage += damage;
         enemy.hits += 1;
@@ -224,6 +232,14 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
           after: pick.section,
           defeated: enemy.defeated,
           byPlayer: true,
+          critical: damage % 5 < 3,
+          breakBar: {
+            taken: before - left,
+            hits: 1,
+            left,
+            max: BREAK_BAR,
+            emptied: left === 0,
+          },
         });
       }
     }

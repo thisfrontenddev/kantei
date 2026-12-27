@@ -343,6 +343,33 @@ export interface Dealt {
   name: string;
   damage: number;
   hits: number;
+  /**
+   * Of those hits, how many rolled for a critical one and how many were.
+   * Break damage does not roll. Only the live meter's fights carry these.
+   */
+  rolled?: number;
+  critical?: number;
+}
+
+/** The Break bar of the enemy the player's characters hit last. */
+export interface BreakView {
+  target: string;
+  left: number;
+  max: number | null;
+  /** The bar was emptied and nothing has taken from it since. */
+  broken: boolean;
+}
+
+/** What one hit did to its target's Break bar. */
+export interface BreakTaken {
+  /** What the bar lost; null when its value before was never seen. */
+  taken: number | null;
+  /** How many hits that loss is for: usually this one alone. */
+  hits: number;
+  left: number;
+  max: number | null;
+  /** The bar was emptied: the target is Broken from here on. */
+  emptied: boolean;
 }
 
 /** What one target took from an action. */
@@ -392,6 +419,10 @@ export interface FightView {
   firstHitUs?: number | null;
   /** The part of `pausedUs` from before that hit. */
   pausedBeforeHitUs?: number;
+  /** See BreakView; absent until a hit takes from a Break bar. */
+  breakBar?: BreakView | null;
+  /** How many times an enemy's Break bar was emptied. */
+  breaks?: number;
   /** Only the newest fight carries actions, and only its latest, oldest first. */
   actions: ActionView[];
 }
@@ -486,6 +517,10 @@ export interface FightHit {
   defeated: boolean;
   /** Dealt by one of the player's characters to something else. */
   byPlayer: boolean;
+  /** Whether it was critical; absent when the hit did not roll or predates the reading. */
+  critical?: boolean;
+  /** What it took from the target's Break bar, if anything. */
+  breakBar?: BreakTaken;
 }
 
 /** What one enemy took from the player's characters in a fight. */

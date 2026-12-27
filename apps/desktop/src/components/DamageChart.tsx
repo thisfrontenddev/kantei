@@ -43,12 +43,15 @@ export function DamageChart({
   data,
   names,
   hidden,
+  breaks,
   onPick,
 }: {
   data: DamageOverTime;
   names: string[];
   /** When the game had hidden its interface. */
   hidden: Span[];
+  /** When an enemy's Break bar was emptied, since the fight's start. */
+  breaks: { atUs: number; target: string }[];
   onPick(sinceStartUs: number): void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -86,6 +89,8 @@ export function DamageChart({
     return Math.min(columns.length - 1, Math.max(0, index));
   };
   const hovered = hover === null ? undefined : columns[hover];
+  const hoveredBreak =
+    hovered && breaks.find((moment) => moment.atUs >= hovered.fromUs && moment.atUs < hovered.toUs);
   const hoveredHidden =
     hovered && hidden.some((span) => span.fromUs < hovered.toUs && span.toUs > hovered.fromUs);
 
@@ -97,6 +102,12 @@ export function DamageChart({
           <span className="flex items-center gap-1.5">
             <span aria-hidden="true" className="size-2.5 rounded-sm border border-axis bg-raised" />
             Interface hidden, not counted in the rate
+          </span>
+        )}
+        {breaks.length > 0 && (
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-2.5 border-l border-dashed border-dim" />
+            Break bar emptied
           </span>
         )}
       </p>
@@ -155,6 +166,17 @@ export function DamageChart({
                 {chartTime(at, 1_000_000)}
               </text>
             ))}
+            {breaks.map((moment) => (
+              <line
+                key={`${moment.atUs} ${moment.target}`}
+                x1={x(Math.min(spanUs, moment.atUs))}
+                x2={x(Math.min(spanUs, moment.atUs))}
+                y1={MARGIN.top}
+                y2={baseline}
+                className="stroke-dim"
+                strokeDasharray="3 3"
+              />
+            ))}
             {hover !== null && (
               <rect
                 x={MARGIN.left + hover * step}
@@ -203,6 +225,7 @@ export function DamageChart({
             <p className="mb-1 text-dim tabular-nums">
               {chartTime(hovered.fromUs, bucketUs)} to {chartTime(hovered.toUs, bucketUs)}
               {hoveredHidden && " · interface hidden"}
+              {hoveredBreak && ` · ${hoveredBreak.target} Broken`}
             </p>
             {hovered.damage.map(
               (damage, who) =>

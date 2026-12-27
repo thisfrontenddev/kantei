@@ -1,7 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { amount } from "../lib/combatLog";
-import { attackName, lineAt, type TimelineFilter, timelineLines } from "../lib/fights";
+import { attackName, breakText, lineAt, type TimelineFilter, timelineLines } from "../lib/fights";
 import { formatOffset } from "../lib/format";
 import type { FightEntry } from "../lib/types";
 import { EmptyState, Panel, Segmented } from "./ui";
@@ -50,12 +50,16 @@ function line(entry: FightEntry): { text: ReactNode; value: string; title: strin
             {(entry.byPlayer || entry.dealtBy || entry.after) && (
               <span className="text-dim"> · {attackName(entry)}</span>
             )}
+            {entry.critical && <span className="ml-1.5 text-[11px] text-dim">crit</span>}
+            {entry.breakBar?.emptied && <span className="ml-1.5 font-medium">Broken</span>}
             {entry.defeated && <span className="ml-1.5 font-medium">defeated</span>}
           </>
         ),
         value: amount(entry.damage),
         title: [
           `${attackName(entry)} on ${entry.target}`,
+          entry.critical === undefined ? null : entry.critical ? "critical" : "not critical",
+          entry.breakBar && breakText(entry.breakBar),
           entry.effect,
           entry.after && `after ${entry.after}`,
           entry.reportedBy && `the game reported ${entry.reportedBy} as the attacker`,

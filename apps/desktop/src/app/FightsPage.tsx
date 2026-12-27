@@ -6,6 +6,10 @@ import { activeUs, amount, lastedUs } from "../lib/combatLog";
 import {
   type AttackRow,
   attackRows,
+  breakMoments,
+  breakTakenText,
+  characterRolls,
+  critText,
   damageOverTime,
   dayLabel,
   type EnemyRow,
@@ -15,6 +19,7 @@ import {
   mainEnemy,
   percent,
   playerHits,
+  type Rolls,
   rate,
   rateAmount,
   rereadAllText,
@@ -197,6 +202,10 @@ function Stats({ fight, attacks }: { fight: FightSummary; attacks: AttackRow[] }
   const biggest = Math.max(0, ...attacks.map((row) => row.biggest));
   const hidden = fight.pausedUs ?? 0;
   const perSecond = rate(fight);
+  const sum = (pick: (row: AttackRow) => number) =>
+    attacks.reduce((total, row) => total + pick(row), 0);
+  const rolls = { rolled: sum((row) => row.rolled), critical: sum((row) => row.critical) };
+  const emptied = sum((row) => row.emptied);
   return (
     <div className="grid shrink-0 grid-cols-4 gap-3">
       <Stat
@@ -205,7 +214,7 @@ function Stats({ fight, attacks }: { fight: FightSummary; attacks: AttackRow[] }
         note={
           enemies === 0
             ? "no enemy hit"
-            : `${enemies} ${enemies === 1 ? "enemy" : "enemies"}, ${defeated} defeated`
+            : `${enemies} ${enemies === 1 ? "enemy" : "enemies"}, ${defeated} defeated${emptied > 0 ? `, Broken ${times(emptied)}` : ""}`
         }
       />
       <Stat
@@ -229,13 +238,16 @@ function Stats({ fight, attacks }: { fight: FightSummary; attacks: AttackRow[] }
         value={amount(fight.hits)}
         note={
           fight.hits > 0
-            ? `average ${amount(fight.damage / fight.hits)}, biggest ${amount(biggest)}`
+            ? `${rolls.rolled > 0 ? `${critText(rolls)} critical, ` : `average ${amount(fight.damage / fight.hits)}, `}biggest ${amount(biggest)}`
             : "none by your characters"
         }
       />
     </div>
   );
 }
+
+const NO_ROLLS: Rolls = { rolled: 0, critical: 0 };
+const times = (count: number) => (count === 1 ? "once" : `${count} times`);
 
 function Swatch({ index }: { index: number }) {
   return (
@@ -263,7 +275,15 @@ function Figure({ children }: { children: ReactNode }) {
 }
 
 /** Damage per character; its swatches are the chart's legend. */
-function CharacterTable({ fight, names }: { fight: FightSummary; names: string[] }) {
+function CharacterTable({
+  fight,
+  names,
+  rolls,
+}: {
+  fight: FightSummary;
+  names: string[];
+  rolls: Map<string, Rolls>;
+}) {
   const rows = [...fight.dealt].sort((a, b) => b.damage - a.damage);
   return (
     <table className="w-full border-collapse text-xs tabular-nums">
@@ -274,6 +294,7 @@ function CharacterTable({ fight, names }: { fight: FightSummary; names: string[]
           <Head>Share</Head>
           <Head>Per second</Head>
           <Head>Hits</Head>
+          <Head>Crit</Head>
         </tr>
       </thead>
       <tbody>
@@ -300,6 +321,7 @@ function CharacterTable({ fight, names }: { fight: FightSummary; names: string[]
               <Figure>{percent(dealt.damage, fight.damage)}</Figure>
               <Figure>{rateAmount(rate(fight, dealt.damage))}</Figure>
               <Figure>{amount(dealt.hits)}</Figure>
+              <Figure>{critText(rolls.get(dealt.name) ?? NO_ROLLS)}</Figure>
             </tr>
           );
         })}
@@ -316,6 +338,8 @@ function AttackCells({ row, whole }: { row: AttackRow; whole: number }) {
       <Figure>{amount(row.hits)}</Figure>
       <Figure>{amount(row.average)}</Figure>
       <Figure>{amount(row.biggest)}</Figure>
+      <Figure>{critText(row)}</Figure>
+      <Figure>{breakTakenText(row.breakTaken)}</Figure>
     </>
   );
 }
@@ -341,6 +365,8 @@ function BreakdownHead({ first }: { first: string }) {
         <Head>Hits</Head>
         <Head>Average</Head>
         <Head>Biggest</Head>
+        <Head>Crit</Head>
+        <Head>Break</Head>
       </tr>
     </thead>
   );
@@ -392,6 +418,7 @@ function EnemyTable({ rows, names, whole }: { rows: EnemyRow[]; names: string[];
                 {enemy.name}{" "}
                 <span className="font-normal text-dim">
                   {enemy.defeated ? "defeated" : "not defeated"}
+                  {enemy.emptied > 0 && `, Broken ${times(enemy.emptied)}`}
                 </span>
               </td>
               <Figure>{amount(enemy.damage)}</Figure>
@@ -399,6 +426,8 @@ function EnemyTable({ rows, names, whole }: { rows: EnemyRow[]; names: string[];
               <Figure>{amount(enemy.hits)}</Figure>
               <Figure>{amount(enemy.damage / enemy.hits)}</Figure>
               <Figure>{amount(biggest)}</Figure>
+              <Figure>{critText(enemy)}</Figure>
+              <Figure>{breakTakenText(enemy.breakTaken)}</Figure>
             </tr>
             {enemy.attacks.map((row) => (
               <tr key={attackKey(row)} className="h-7 border-b border-line hover:bg-raised">
@@ -481,6 +510,8 @@ function FightView({ detail }: { detail: FightDetail }) {
       enemies: enemyRows(hits),
       overTime: damageOverTime(fight, hits, names),
       hidden: hiddenSpans(fight, entries),
+      breaks: breakMoments(fight, hits),
+      rolls: characterRolls(hits),
     };
   }, [fight, entries, names]);
   const dealt = fight.hits > 0;
@@ -497,12 +528,13 @@ function FightView({ detail }: { detail: FightDetail }) {
                 data={figures.overTime}
                 names={names}
                 hidden={figures.hidden}
+                breaks={figures.breaks}
                 onPick={(atUs) => setJump({ atUs })}
               />
             </Panel>
             <Panel className="min-w-0" title="Characters">
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <CharacterTable fight={fight} names={names} />
+                <CharacterTable fight={fight} names={names} rolls={figures.rolls} />
               </div>
             </Panel>
           </div>

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   attackRows,
+  breakMoments,
+  breakText,
+  characterRolls,
+  critText,
   damageOverTime,
   dayLabel,
   enemyRows,
@@ -89,6 +93,48 @@ describe("damage by attack and by enemy", () => {
       ["Zankou", "Unknown attack", 10],
     ]);
     expect(attackRows(hits)[1]).toMatchObject({ hits: 2, average: 200, biggest: 300 });
+  });
+
+  it("counts critical hits among those that rolled, and what the Break bar lost", () => {
+    const bar = { hits: 1, max: 70, emptied: false };
+    const rolled = [
+      hit(0, { critical: true, breakBar: { ...bar, taken: 0.9, left: 69.1 } }),
+      hit(1, { critical: false, breakBar: { ...bar, taken: 0.9, left: 68.2 } }),
+      hit(2, { critical: true }),
+      // Break damage does not roll, and a hit read before does not say.
+      hit(3, { dealtBy: "Break damage" }),
+      hit(4, { attacker: "Nitsa", breakBar: { ...bar, taken: 68.2, left: 0, emptied: true } }),
+    ];
+    const [wildfire] = attackRows(rolled).filter((row) => row.attacker === "Zankou");
+    expect(wildfire).toMatchObject({ hits: 3, rolled: 3, critical: 2, emptied: 0 });
+    expect(wildfire?.breakTaken).toBeCloseTo(1.8);
+    expect(critText(wildfire ?? { rolled: 0, critical: 0 })).toBe("67%");
+    expect(critText({ rolled: 0, critical: 0 })).toBe("–");
+    expect(characterRolls(rolled).get("Zankou")).toEqual({ rolled: 3, critical: 2 });
+    expect(characterRolls(rolled).get("Nitsa")).toEqual({ rolled: 0, critical: 0 });
+    const [boss] = enemyRows(rolled);
+    expect(boss).toMatchObject({ rolled: 3, critical: 2, emptied: 1 });
+    expect(boss?.breakTaken).toBeCloseTo(70);
+  });
+
+  it("says what a hit did to the Break bar, and when a bar was emptied", () => {
+    const bar = { hits: 1, max: 70, emptied: false };
+    expect(breakText({ ...bar, taken: 0.9, left: 68.18 })).toBe("Break -0.9 to 68.2 of 70");
+    expect(breakText({ ...bar, hits: 3, taken: 2.7, left: 5.25, max: null })).toBe(
+      "Break -2.7 (with 2 more) to 5.25",
+    );
+    expect(breakText({ ...bar, taken: null, left: 40 })).toBe("Break to 40 of 70");
+    expect(breakText({ ...bar, taken: 65.485, left: 0, emptied: true })).toBe(
+      "Break -65.5, bar emptied: Broken",
+    );
+    const fight = { startedAtUs: START } as FightSummary;
+    expect(
+      breakMoments(fight, [
+        hit(1),
+        hit(2, { breakBar: { ...bar, taken: 1, left: 0, emptied: true } }),
+        hit(3, { breakBar: { ...bar, taken: 1, left: 69 } }),
+      ]),
+    ).toEqual([{ atUs: 2 * SECOND, target: "Sample Boss" }]);
   });
 
   it("lists each enemy with what hit it and whether it was defeated", () => {
