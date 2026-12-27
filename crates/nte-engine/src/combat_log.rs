@@ -1,0 +1,835 @@
+//! The live record of fights, for the overlay: what the player pressed,
+//! which skills the game client announced and which hits the server
+//! confirmed, fight by fight.
+//!
+//! Three sources feed a [`CombatLog`], each with its own clock reading:
+//!
+//! - **Keys.** The app reads which of [`WATCHED_KEYS`] are down while the
+//!   game's window is in front and offers that here. A press is listed at
+//!   the moment the key went down, with how long it was held once it is
+//!   released. Only those keys are read, never text.
+//! - **Skill calls** of the game client ([`nte_protocol::skills`]), at the
+//!   time the packet left.
+//! - **Hits**, at the time the client reported them when that is known,
+//!   else when the server's answer came.
+//!
+//! A fight is opened and closed by the fight tracker
+//! ([`crate::combat::CombatTracker`]), so the sections here are exactly the
+//! fights the rest of the app counts. A key press or skill call up to
+//! [`LEAD_US`] before a fight belongs to it: the attack that starts a fight
+//! is pressed before its first hit.
+//!
+//! While "Record fights" is on, each fight's whole record is also written
+//! next to its video as `fight-<start>.log.json`.
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use serde::Serialize;
+
+use crate::clock;
+use crate::combat::Fight;
+use crate::hits::{Hit, Owner, SkillRef, Unit};
+use crate::location::Place;
+use crate::names::Names;
+
+/// A key the app watches while the game is in front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchedKey {
+    /// What the overlay calls it.
+    pub name: &'static str,
+    /// Windows virtual-key code.
+    #[serde(skip)]
+    pub vk: u16,
+    /// What the key does with the game's default bindings, when known.
+    pub action: Option<&'static str>,
+}
+
+/// The keys read, in the order of the bits of a key mask.
+///
+/// The actions are the game's default bindings as the player described
+/// them. `Q` has none: the game's own interface shows it on the ultimate
+/// button in some recordings, so it is listed by name only.
+pub const WATCHED_KEYS: &[WatchedKey] = &[
+    WatchedKey {
+        name: "LMB",
+        vk: 0x01,
+        action: Some("Basic attack"),
+    },
+    WatchedKey {
+        name: "RMB",
+        vk: 0x02,
+        action: Some("Dodge"),
+    },
+    WatchedKey {
+        name: "L Shift",
+        vk: 0xA0,
+        action: Some("Dodge"),
+    },
+    WatchedKey {
+        name: "E",
+        vk: 0x45,
+        action: Some("Skill"),
+    },
+    WatchedKey {
+        name: "R",
+        vk: 0x52,
+        action: Some("Ultimate"),
+    },
+    WatchedKey {
+        name: "Q",
+        vk: 0x51,
+        action: None,
+    },
+    WatchedKey {
+        name: "1",
+        vk: 0x31,
+        action: Some("Switch"),
+    },
+    WatchedKey {
+        name: "2",
+        vk: 0x32,
+        action: Some("Switch"),
+    },
+    WatchedKey {
+        name: "3",
+        vk: 0x33,
+        action: Some("Switch"),
+    },
+    WatchedKey {
+        name: "4",
+        vk: 0x34,
+        action: Some("Switch"),
+    },
+    WatchedKey {
+        name: "Space",
+        vk: 0x20,
+        action: None,
+    },
+];
+
+/// A basic attack held this long is the held ("branch") attack, not a tap.
+pub const HOLD_US: i64 = 300_000;
+/// Key presses and skill calls this long before a fight belong to it.
+pub const LEAD_US: i64 = 2_000_000;
+/// A hit answered this long after its fight ended still belongs to it.
+const TAIL_US: i64 = 2_000_000;
+/// Fights kept in memory.
+const MAX_FIGHTS: usize = 12;
+/// Entries kept per fight; a longer fight loses its oldest.
+const MAX_ENTRIES: usize = 20_000;
+/// Key presses and skill calls kept from outside fights.
+const MAX_RECENT: usize = 64;
+/// Lines of the newest fight the overlay is given.
+pub const VIEW_ENTRIES: usize = 16;
+/// Fights the overlay is given.
+pub const VIEW_FIGHTS: usize = 3;
+/// Key presses the overlay is given.
+const VIEW_PRESSES: usize = 6;
+
+/// One line of a fight's record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub at_us: i64,
+    #[serde(flatten)]
+    pub what: What,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum What {
+    /// A watched key went down.
+    #[serde(rename_all = "camelCase")]
+    Input {
+        key: &'static str,
+        action: Option<&'static str>,
+        /// How long it was held; `None` while it still is.
+        held_us: Option<i64>,
+    },
+    /// The game client started an animation section for a character.
+    #[serde(rename_all = "camelCase")]
+    Skill {
+        /// The part of a character the call was for.
+        part: u32,
+        /// The character's name, once it is known whose part that is.
+        character: Option<String>,
+        section: Option<String>,
+        animation: u32,
+    },
+    /// The server confirmed a hit.
+    #[serde(rename_all = "camelCase")]
+    Hit {
+        attacker: String,
+        target: String,
+        damage: i64,
+        /// The section the attacker started last, when one is linked.
+        after: Option<String>,
+        defeated: bool,
+        /// Dealt by one of the player's characters to something else.
+        by_player: bool,
+    },
+}
+
+/// Damage one character dealt in a fight.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Dealt {
+    pub name: String,
+    pub damage: i64,
+    pub hits: u32,
+}
+
+/// One fight's record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FightLog {
+    /// Counts fights since the capture started, from 1.
+    pub index: u32,
+    pub started_at_us: i64,
+    pub ended_at_us: Option<i64>,
+    /// Where the fight started, when the capture says.
+    pub place: Option<Place>,
+    /// Hits by the player's characters, and their damage.
+    pub hits: u32,
+    pub damage: i64,
+    pub dealt: Vec<Dealt>,
+    pub entries: Vec<Entry>,
+    /// Entries dropped from the front of a very long fight.
+    pub dropped: u32,
+}
+
+impl FightLog {
+    fn new(index: u32, fight: &Fight, place: Option<Place>) -> Self {
+        Self {
+            index,
+            started_at_us: fight.started_at_us,
+            ended_at_us: None,
+            place,
+            hits: 0,
+            damage: 0,
+            dealt: Vec::new(),
+            entries: Vec::new(),
+            dropped: 0,
+        }
+    }
+
+    /// Put an entry at its place in time.
+    fn insert(&mut self, entry: Entry) {
+        let after = self
+            .entries
+            .iter()
+            .rposition(|known| known.at_us <= entry.at_us)
+            .map_or(0, |index| index + 1);
+        self.entries.insert(after, entry);
+        if self.entries.len() > MAX_ENTRIES {
+            let extra = self.entries.len() - MAX_ENTRIES;
+            self.entries.drain(..extra);
+            self.dropped += extra as u32;
+        }
+    }
+}
+
+/// A watched key and whether it is down, for the overlay.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyView {
+    pub name: &'static str,
+    pub action: Option<&'static str>,
+    /// When it went down, while it is down.
+    pub down_since_us: Option<i64>,
+}
+
+/// What the overlay shows of the record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CombatLogView {
+    pub keys: Vec<KeyView>,
+    /// The latest key presses, oldest first, in or out of a fight.
+    pub presses: Vec<Entry>,
+    /// The latest fights, oldest first. Only the newest carries entries,
+    /// and only its last [`VIEW_ENTRIES`].
+    pub fights: Vec<FightLog>,
+}
+
+/// Where each fight's record is written, and whether it is.
+pub struct LogFiles {
+    pub enabled: Arc<AtomicBool>,
+    pub directory: PathBuf,
+}
+
+/// See the module documentation.
+pub struct CombatLog {
+    names: Names,
+    files: Option<LogFiles>,
+    /// When each watched key went down, while it is down.
+    down: Vec<Option<i64>>,
+    /// Key presses and skill calls outside fights, oldest first.
+    recent: VecDeque<Entry>,
+    /// The latest key presses, oldest first.
+    presses: VecDeque<Entry>,
+    fights: VecDeque<FightLog>,
+    /// A fight is on: the last of `fights`.
+    fighting: bool,
+    fights_seen: u32,
+    /// Whose part of a character is whose, as last told.
+    owners: HashMap<u32, String>,
+    /// Everything that is not a character, in the order it first showed.
+    others: Vec<Unit>,
+}
+
+impl CombatLog {
+    pub fn new(names: Names, files: Option<LogFiles>) -> Self {
+        Self {
+            names,
+            files,
+            down: vec![None; WATCHED_KEYS.len()],
+            recent: VecDeque::new(),
+            presses: VecDeque::new(),
+            fights: VecDeque::new(),
+            fighting: false,
+            fights_seen: 0,
+            owners: HashMap::new(),
+            others: Vec::new(),
+        }
+    }
+
+    /// A new capture starts: forget the fights of the last one.
+    pub fn reset(&mut self) {
+        self.recent.clear();
+        self.fights.clear();
+        self.fighting = false;
+        self.fights_seen = 0;
+        self.owners.clear();
+        self.others.clear();
+    }
+
+    fn character_name(&self, id: &str) -> String {
+        self.names
+            .get(id)
+            .map_or_else(|| id.to_owned(), |info| info.name.clone())
+    }
+
+    fn label(&mut self, unit: &Unit) -> String {
+        match unit {
+            Unit::Character { id } => self.character_name(id),
+            other => {
+                let number = match self.others.iter().position(|known| known == other) {
+                    Some(index) => index,
+                    None => {
+                        self.others.push(other.clone());
+                        self.others.len() - 1
+                    }
+                };
+                format!("enemy {}", number + 1)
+            }
+        }
+    }
+
+    fn current(&mut self) -> Option<&mut FightLog> {
+        if self.fighting {
+            self.fights.back_mut()
+        } else {
+            None
+        }
+    }
+
+    /// An entry that is not a hit: into the fight that is on, else kept for
+    /// the next one.
+    fn note(&mut self, entry: Entry) {
+        match self.current() {
+            Some(fight) => fight.insert(entry),
+            None => {
+                self.recent.push_back(entry);
+                while self.recent.len() > MAX_RECENT {
+                    self.recent.pop_front();
+                }
+            }
+        }
+    }
+
+    /// Which watched keys are down now: bit `n` of `mask` is
+    /// `WATCHED_KEYS[n]`. Offer an empty mask when the game is not in
+    /// front, so no key stays down.
+    pub fn keys(&mut self, now_us: i64, mask: u32) {
+        for (index, key) in WATCHED_KEYS.iter().enumerate() {
+            let is_down = mask & (1 << index) != 0;
+            match (self.down[index], is_down) {
+                (None, true) => {
+                    self.down[index] = Some(now_us);
+                    let entry = Entry {
+                        at_us: now_us,
+                        what: What::Input {
+                            key: key.name,
+                            action: key.action,
+                            held_us: None,
+                        },
+                    };
+                    self.presses.push_back(entry.clone());
+                    while self.presses.len() > MAX_RECENT {
+                        self.presses.pop_front();
+                    }
+                    self.note(entry);
+                }
+                (Some(since), false) => {
+                    self.down[index] = None;
+                    let held = now_us - since;
+                    let release = |entry: &mut Entry| match &mut entry.what {
+                        What::Input {
+                            key: name, held_us, ..
+                        } if *name == key.name && entry.at_us == since && held_us.is_none() => {
+                            *held_us = Some(held);
+                            true
+                        }
+                        _ => false,
+                    };
+                    let _ = self.presses.iter_mut().rev().any(release);
+                    let _ = self.recent.iter_mut().rev().any(release);
+                    if let Some(fight) = self.fights.back_mut() {
+                        let _ = fight.entries.iter_mut().rev().any(release);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Whose each part of a character is, as far as the hit tracker knows.
+    pub fn set_owners(&mut self, owners: &HashMap<u32, Owner>) {
+        self.owners = owners
+            .iter()
+            .map(|(&part, owner)| (part, self.character_name(&owner.character)))
+            .collect();
+    }
+
+    /// The game client started an animation section for the character that
+    /// owns `part`.
+    pub fn skill(&mut self, part: u32, skill: &SkillRef) {
+        self.note(Entry {
+            at_us: skill.at_us,
+            what: What::Skill {
+                part,
+                character: None,
+                section: skill.section.clone(),
+                animation: skill.animation,
+            },
+        });
+    }
+
+    /// The server confirmed a hit.
+    pub fn hit(&mut self, hit: &Hit) {
+        let at_us = hit.reported_at_us.unwrap_or(hit.at_us);
+        let by_player = matches!(hit.attacker, Unit::Character { .. }) && !hit.by_itself();
+        let attacker = self.label(&hit.attacker);
+        let target = self.label(&hit.target);
+        let entry = Entry {
+            at_us,
+            what: What::Hit {
+                attacker: attacker.clone(),
+                target,
+                damage: hit.damage,
+                after: hit.skill.as_ref().map(SkillRef::label),
+                defeated: hit.defeated,
+                by_player,
+            },
+        };
+        // The answer to a hit can come after the fight was declared over.
+        let fighting = self.fighting;
+        let Some(fight) = self.fights.back_mut().filter(|fight| {
+            fighting
+                || fight
+                    .ended_at_us
+                    .is_some_and(|ended| hit.at_us <= ended + TAIL_US)
+        }) else {
+            return;
+        };
+        if by_player {
+            fight.hits += 1;
+            fight.damage += hit.damage;
+            match fight.dealt.iter_mut().find(|dealt| dealt.name == attacker) {
+                Some(dealt) => {
+                    dealt.damage += hit.damage;
+                    dealt.hits += 1;
+                }
+                None => fight.dealt.push(Dealt {
+                    name: attacker,
+                    damage: hit.damage,
+                    hits: 1,
+                }),
+            }
+        }
+        fight.insert(entry);
+    }
+
+    /// A fight started, at `place`.
+    pub fn fight_started(&mut self, fight: &Fight, place: Option<Place>) {
+        self.fights_seen += 1;
+        let mut log = FightLog::new(self.fights_seen, fight, place);
+        let from = fight.started_at_us - LEAD_US;
+        for entry in self.recent.drain(..) {
+            if entry.at_us >= from {
+                log.insert(entry);
+            }
+        }
+        self.fights.push_back(log);
+        while self.fights.len() > MAX_FIGHTS {
+            self.fights.pop_front();
+        }
+        self.fighting = true;
+    }
+
+    /// The fight that was on ended.
+    pub fn fight_ended(&mut self, fight: &Fight) {
+        if !self.fighting {
+            return;
+        }
+        self.fighting = false;
+        if let Some(log) = self.fights.back_mut() {
+            log.ended_at_us = fight.ended_at_us;
+        }
+        self.save_last();
+    }
+
+    /// A copy of a fight with each skill call's character filled in.
+    fn resolved(&self, fight: &FightLog, last: Option<usize>) -> FightLog {
+        let skip = last.map_or(0, |last| fight.entries.len().saturating_sub(last));
+        let entries = fight.entries[skip..]
+            .iter()
+            .map(|entry| self.with_owner(entry))
+            .collect();
+        FightLog {
+            index: fight.index,
+            started_at_us: fight.started_at_us,
+            ended_at_us: fight.ended_at_us,
+            place: fight.place.clone(),
+            hits: fight.hits,
+            damage: fight.damage,
+            dealt: fight.dealt.clone(),
+            entries,
+            dropped: fight.dropped,
+        }
+    }
+
+    fn with_owner(&self, entry: &Entry) -> Entry {
+        let mut entry = entry.clone();
+        if let What::Skill {
+            part, character, ..
+        } = &mut entry.what
+        {
+            *character = self.owners.get(part).cloned();
+        }
+        entry
+    }
+
+    /// Write the fight that just ended next to its video, if recording is on.
+    fn save_last(&self) {
+        let (Some(files), Some(fight)) = (&self.files, self.fights.back()) else {
+            return;
+        };
+        if !files.enabled.load(Ordering::Relaxed) {
+            return;
+        }
+        let name = format!("fight-{}.log.json", clock::file_stamp(fight.started_at_us));
+        let written = std::fs::create_dir_all(&files.directory)
+            .and_then(|()| {
+                serde_json::to_vec_pretty(&self.resolved(fight, None)).map_err(std::io::Error::from)
+            })
+            .and_then(|json| std::fs::write(files.directory.join(&name), json));
+        if let Err(e) = written {
+            tracing::warn!("could not write {name}: {e}");
+        }
+    }
+
+    /// What the overlay shows.
+    pub fn view(&self) -> CombatLogView {
+        let keys = WATCHED_KEYS
+            .iter()
+            .zip(&self.down)
+            .map(|(key, down)| KeyView {
+                name: key.name,
+                action: key.action,
+                down_since_us: *down,
+            })
+            .collect();
+        let skip = self.presses.len().saturating_sub(VIEW_PRESSES);
+        let newest = self.fights.len().saturating_sub(1);
+        let fights = self
+            .fights
+            .iter()
+            .enumerate()
+            .skip(self.fights.len().saturating_sub(VIEW_FIGHTS))
+            .map(|(index, fight)| {
+                self.resolved(fight, Some(if index == newest { VIEW_ENTRIES } else { 0 }))
+            })
+            .collect();
+        CombatLogView {
+            keys,
+            presses: self.presses.iter().skip(skip).cloned().collect(),
+            fights,
+        }
+    }
+
+    /// Damage per character of the newest fight, by name. For tests and logs.
+    pub fn dealt(&self) -> BTreeMap<String, i64> {
+        self.fights
+            .back()
+            .map(|fight| {
+                fight
+                    .dealt
+                    .iter()
+                    .map(|dealt| (dealt.name.clone(), dealt.damage))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::combat::FightStart;
+
+    const SECOND: i64 = 1_000_000;
+    const LMB: u32 = 1 << 0;
+    const E: u32 = 1 << 3;
+
+    fn fight(start: i64, end: Option<i64>) -> Fight {
+        Fight {
+            started_at_us: start,
+            started_by: FightStart::StateCall,
+            ended_at_us: end,
+            ended_by: None,
+            hit_reports: 0,
+            first_hit_us: None,
+            last_hit_us: None,
+        }
+    }
+
+    fn monster(member: i32) -> Unit {
+        Unit::Entity {
+            id: [1, 2, 3, 4],
+            group: 0,
+            member,
+            extra: 0,
+        }
+    }
+
+    fn hit(at: i64, attacker: Unit, target: Unit, damage: i64, after: Option<&str>) -> Hit {
+        Hit {
+            at_us: at + 50_000,
+            request: 1,
+            attacker,
+            target,
+            damage,
+            health_left: 100.0,
+            defeated: false,
+            claimed: None,
+            max_health: None,
+            other_changes: Vec::new(),
+            server_seconds: 0.0,
+            reported_at_us: Some(at),
+            skill: after.map(|section| SkillRef {
+                section: Some(section.to_owned()),
+                animation: 7,
+                at_us: at - 100_000,
+            }),
+        }
+    }
+
+    fn zankou() -> Unit {
+        Unit::Character {
+            id: "1036".to_owned(),
+        }
+    }
+
+    fn skill(at: i64, section: &str) -> SkillRef {
+        SkillRef {
+            section: Some(section.to_owned()),
+            animation: 7,
+            at_us: at,
+        }
+    }
+
+    fn kinds(fight: &FightLog) -> Vec<String> {
+        fight
+            .entries
+            .iter()
+            .map(|entry| match &entry.what {
+                What::Input { key, held_us, .. } => format!("{key} {held_us:?}"),
+                What::Skill {
+                    character, section, ..
+                } => format!("{character:?} {section:?}"),
+                What::Hit {
+                    attacker,
+                    target,
+                    damage,
+                    ..
+                } => format!("{attacker} -> {target} {damage}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_key_is_listed_when_it_goes_down_with_how_long_it_was_held() {
+        let mut log = CombatLog::new(Names::builtin(), None);
+        log.fight_started(&fight(10 * SECOND, None), None);
+        log.keys(10 * SECOND + 100_000, LMB);
+        // Still down: listed, with no hold time yet.
+        let view = log.view();
+        assert_eq!(view.keys[0].down_since_us, Some(10 * SECOND + 100_000));
+        assert_eq!(kinds(&view.fights[0]), ["LMB None"]);
+        // The same mask again changes nothing.
+        log.keys(10 * SECOND + 300_000, LMB);
+        // E goes down while the button is held, then both go up.
+        log.keys(10 * SECOND + 500_000, LMB | E);
+        log.keys(10 * SECOND + 920_000, E);
+        log.keys(10 * SECOND + 950_000, 0);
+        let view = log.view();
+        assert!(view.keys.iter().all(|key| key.down_since_us.is_none()));
+        assert_eq!(
+            kinds(&view.fights[0]),
+            ["LMB Some(820000)", "E Some(450000)"]
+        );
+        assert_eq!(view.presses.len(), 2);
+        assert_eq!(view.presses[0], view.fights[0].entries[0]);
+    }
+
+    #[test]
+    fn what_led_to_a_fight_belongs_to_it() {
+        let mut log = CombatLog::new(Names::builtin(), None);
+        // Long before the fight: not part of it.
+        log.keys(SECOND, E);
+        log.keys(SECOND + 100_000, 0);
+        // The attack that starts it: pressed, announced, then the first hit.
+        log.keys(9 * SECOND, LMB);
+        log.skill(360_492, &skill(9 * SECOND + 50_000, "Melee1"));
+        log.fight_started(&fight(9 * SECOND + 400_000, None), None);
+        log.keys(9 * SECOND + 600_000, 0);
+        log.hit(&hit(
+            9 * SECOND + 400_000,
+            zankou(),
+            monster(1),
+            2_179,
+            Some("Melee1"),
+        ));
+        let view = log.view();
+        assert_eq!(view.fights.len(), 1);
+        assert_eq!(
+            kinds(&view.fights[0]),
+            [
+                "LMB Some(600000)",
+                "None Some(\"Melee1\")",
+                "Zankou -> enemy 1 2179"
+            ]
+        );
+        // The part's owner is filled in once it is known.
+        let owners = HashMap::from([(
+            360_492,
+            Owner {
+                character: "1036".to_owned(),
+                hits: None,
+            },
+        )]);
+        log.set_owners(&owners);
+        assert_eq!(
+            kinds(&log.view().fights[0])[1],
+            "Some(\"Zankou\") Some(\"Melee1\")"
+        );
+    }
+
+    #[test]
+    fn each_fight_is_its_own_section_with_its_totals() {
+        let mut log = CombatLog::new(Names::builtin(), None);
+        log.fight_started(&fight(10 * SECOND, None), None);
+        log.hit(&hit(10 * SECOND, zankou(), monster(1), 1_000, None));
+        log.hit(&hit(11 * SECOND, zankou(), monster(2), 500, None));
+        // A monster hits back, and the game removes one: neither is the
+        // player's damage.
+        log.hit(&hit(11 * SECOND, monster(1), zankou(), 70, None));
+        log.hit(&hit(12 * SECOND, monster(2), monster(2), 9_999, None));
+        let ended = fight(10 * SECOND, Some(13 * SECOND));
+        log.fight_ended(&ended);
+        // An answer that comes just after the end still counts.
+        log.hit(&hit(13 * SECOND, zankou(), monster(1), 25, None));
+        // One that comes much later does not.
+        log.hit(&hit(30 * SECOND, zankou(), monster(1), 1, None));
+
+        log.fight_started(&fight(40 * SECOND, None), None);
+        log.hit(&hit(40 * SECOND, zankou(), monster(3), 300, None));
+
+        let view = log.view();
+        assert_eq!(view.fights.len(), 2);
+        let (first, second) = (&view.fights[0], &view.fights[1]);
+        assert_eq!((first.index, first.hits, first.damage), (1, 3, 1_525));
+        assert_eq!(first.ended_at_us, Some(13 * SECOND));
+        // Only the newest fight carries its lines.
+        assert!(first.entries.is_empty());
+        assert_eq!((second.index, second.hits, second.damage), (2, 1, 300));
+        assert_eq!(second.ended_at_us, None);
+        assert_eq!(kinds(second), ["Zankou -> enemy 3 300"]);
+        assert_eq!(log.dealt(), BTreeMap::from([("Zankou".to_owned(), 300)]));
+    }
+
+    #[test]
+    fn the_overlay_gets_the_end_of_a_long_fight() {
+        let mut log = CombatLog::new(Names::builtin(), None);
+        log.fight_started(&fight(0, None), None);
+        for step in 0..40 {
+            log.hit(&hit(
+                step * 100_000,
+                zankou(),
+                monster(1),
+                step,
+                Some("Melee1"),
+            ));
+        }
+        let view = log.view();
+        assert_eq!(view.fights[0].hits, 40);
+        assert_eq!(view.fights[0].entries.len(), VIEW_ENTRIES);
+        assert_eq!(
+            kinds(&view.fights[0]).last().map(String::as_str),
+            Some("Zankou -> enemy 1 39")
+        );
+    }
+
+    #[test]
+    fn a_fight_is_written_next_to_its_video_while_recording_is_on() {
+        let directory =
+            std::env::temp_dir().join(format!("nte-combat-log-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let enabled = Arc::new(AtomicBool::new(false));
+        let mut log = CombatLog::new(
+            Names::builtin(),
+            Some(LogFiles {
+                enabled: Arc::clone(&enabled),
+                directory: directory.clone(),
+            }),
+        );
+        // 2026-12-27 09:23:44 UTC.
+        let start = 1_798_363_424 * SECOND;
+        log.fight_started(&fight(start, None), None);
+        log.fight_ended(&fight(start, Some(start + SECOND)));
+        assert!(!directory.exists());
+
+        enabled.store(true, Ordering::Relaxed);
+        log.fight_started(&fight(start, None), None);
+        log.keys(start + 100_000, LMB);
+        log.keys(start + 500_000, 0);
+        log.hit(&hit(start + 200_000, zankou(), monster(1), 2_179, None));
+        log.fight_ended(&fight(start, Some(start + SECOND)));
+        let text =
+            std::fs::read_to_string(directory.join("fight-20261227-092344.log.json")).unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(saved["index"], 2);
+        assert_eq!(saved["damage"], 2_179);
+        assert_eq!(saved["entries"][0]["kind"], "input");
+        assert_eq!(saved["entries"][0]["key"], "LMB");
+        assert_eq!(saved["entries"][0]["heldUs"], 400_000);
+        assert_eq!(saved["entries"][1]["kind"], "hit");
+        assert_eq!(saved["entries"][1]["attacker"], "Zankou");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+}

@@ -4,7 +4,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { createMockBackend } from "./mock";
-import type { AppInfo, PacketDetail, PollResult, PullReport, SessionRow, Status } from "./types";
+import type {
+  AppInfo,
+  OverlayState,
+  PacketDetail,
+  PollResult,
+  PullReport,
+  SessionRow,
+  Status,
+} from "./types";
 
 export interface Backend {
   appInfo(): Promise<AppInfo>;
@@ -29,7 +37,16 @@ export interface Backend {
    * newest capture that holds any; `sessionId` is null when none does.
    */
   pullReport(session: number | null): Promise<PullReport>;
-  setOverlay(visible: boolean, clickThrough: boolean): Promise<AppInfo>;
+  /** Switch the overlay on or off; the setting is kept. */
+  setOverlay(visible: boolean): Promise<AppInfo>;
+  /** What the overlay page draws: status, keys and the latest fights. */
+  overlayState(): Promise<OverlayState>;
+  /**
+   * Tell the app where the overlay's widgets are, as `[x, y, width, height]`
+   * in page pixels of `scale` physical pixels: the overlay takes the mouse
+   * only there, and only while Alt is held.
+   */
+  setOverlayRegions(regions: [number, number, number, number][], scale: number): Promise<void>;
   relaunchElevated(): Promise<void>;
   /** Leave the app, also when closing the window would only hide it. */
   quit(): Promise<void>;
@@ -60,7 +77,9 @@ const tauriBackend: Backend = {
   },
   loadSample: () => invoke("load_sample"),
   pullReport: (session) => invoke("pull_report", { session }),
-  setOverlay: (visible, clickThrough) => invoke("set_overlay", { visible, clickThrough }),
+  setOverlay: (visible) => invoke("set_overlay", { visible }),
+  overlayState: () => invoke("overlay_state"),
+  setOverlayRegions: (regions, scale) => invoke("set_overlay_regions", { regions, scale }),
   relaunchElevated: () => invoke("relaunch_elevated"),
   quit: () => invoke("quit"),
 };

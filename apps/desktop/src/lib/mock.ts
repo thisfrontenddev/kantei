@@ -4,6 +4,7 @@
 
 import type { Backend } from "./backend";
 import { byteToHex } from "./format";
+import { mockOverlayState } from "./mockOverlay";
 import { createMockPullReport } from "./mockPulls";
 import type {
   AppInfo,
@@ -209,8 +210,27 @@ export function createMockBackend(): Backend {
       ffmpeg: "C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe",
       directory: "C:\\Users\\you\\AppData\\Roaming\\dev.ntecompanion.desktop\\recordings",
     },
-    overlay: { enabled: true, clickThrough: true, position: null },
+    overlay: { enabled: true },
   };
+
+  // The overlay preview: a made-up fight that repeats, and widgets that can
+  // be dragged while Alt is held, as over the game.
+  const overlaySince = nowUs();
+  let altDown = false;
+  if (typeof window !== "undefined") {
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Alt") {
+        altDown = true;
+        event.preventDefault();
+      }
+    });
+    window.addEventListener("keyup", (event) => {
+      if (event.key === "Alt") altDown = false;
+    });
+    window.addEventListener("blur", () => {
+      altDown = false;
+    });
+  }
 
   return {
     appInfo: async () => info,
@@ -271,10 +291,12 @@ export function createMockBackend(): Backend {
       generateUntil(start + 30_000_000);
       return status();
     },
-    setOverlay: async (enabled, clickThrough) => {
-      info = { ...info, overlay: { ...info.overlay, enabled, clickThrough } };
+    setOverlay: async (enabled) => {
+      info = { ...info, overlay: { enabled } };
       return info;
     },
+    overlayState: async () => mockOverlayState(status(), overlaySince, nowUs(), altDown),
+    setOverlayRegions: async () => {},
     relaunchElevated: async () => {},
     quit: async () => {},
   };

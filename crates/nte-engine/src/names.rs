@@ -139,6 +139,15 @@ impl Names {
         self.entries.get(&id.to_ascii_lowercase())
     }
 
+    /// The id of the character called `name`, whatever the letter case.
+    pub fn character_named(&self, name: &str) -> Option<&str> {
+        self.entries
+            .iter()
+            .filter(|(id, _)| RewardKind::of(id) == RewardKind::Character)
+            .find(|(_, info)| info.name.eq_ignore_ascii_case(name))
+            .map(|(id, _)| id.as_str())
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Permissions for the main and overlay windows. App commands are defined in src/commands.rs.",
   "windows": ["main", "overlay"],
-  "permissions": ["core:default", "core:window:allow-start-dragging", "dialog:allow-open"]
+  "permissions": ["core:default", "dialog:allow-open"]
 }

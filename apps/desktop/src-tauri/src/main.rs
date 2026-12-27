@@ -1,5 +1,5 @@
 //! Desktop shell: a main window for analysis and a transparent, click-through
-//! overlay window that floats above the game while the game runs.
+//! overlay window laid over the game's window while that window is in front.
 //!
 //! The overlay is an ordinary top-level window owned by this process. Nothing
 //! is injected into the game, so it only shows over borderless / windowed mode.
@@ -25,8 +25,7 @@ use commands::AppState;
 pub const MAIN_WINDOW: &str = "main";
 pub const OVERLAY_WINDOW: &str = "overlay";
 
-/// How often the app looks for the game: for the automatic-capture rules,
-/// and to show the overlay while the game has a window.
+/// How often the app looks for the game, for the automatic-capture rules.
 const AUTO_CAPTURE_EVERY: Duration = Duration::from_secs(2);
 
 /// How long a copy restarted as administrator waits for its starter to leave.
@@ -112,17 +111,27 @@ fn main() {
             }
 
             // Look for the game every couple of seconds for as long as the
-            // app runs: to capture automatically (the engine holds the
-            // rules) and to show the overlay over the game.
+            // app runs, to capture automatically (the engine holds the rules).
             let handle = app.handle().clone();
             std::thread::Builder::new()
                 .name("nte-auto-capture".to_owned())
                 .spawn(move || loop {
                     if let Some(state) = handle.try_state::<AppState>() {
                         state.engine.auto_tick();
-                        overlay::sync(&handle, &state.engine, &state.overlay);
                     }
                     std::thread::sleep(AUTO_CAPTURE_EVERY);
+                })?;
+
+            // Keep the overlay on the game's window and read the watched
+            // keys, many times a second: a key press is timed by this loop.
+            let handle = app.handle().clone();
+            std::thread::Builder::new()
+                .name("nte-overlay".to_owned())
+                .spawn(move || loop {
+                    if let Some(state) = handle.try_state::<AppState>() {
+                        overlay::tick(&handle, &state.engine, &state.overlay);
+                    }
+                    std::thread::sleep(overlay::TICK);
                 })?;
             Ok(())
         })
@@ -131,15 +140,6 @@ fn main() {
             // the app, unless automatic capture is on: then the app has to
             // keep running to see the game start, and goes to the
             // notification area instead.
-            if window.label() == OVERLAY_WINDOW {
-                // Remember where the user drags the overlay to.
-                if let WindowEvent::Moved(position) = event {
-                    if let Some(state) = window.app_handle().try_state::<AppState>() {
-                        overlay::moved(&state.overlay, position.x, position.y);
-                    }
-                }
-                return;
-            }
             if window.label() != MAIN_WINDOW {
                 return;
             }
@@ -173,6 +173,8 @@ fn main() {
             commands::load_sample,
             commands::pull_report,
             commands::set_overlay,
+            commands::overlay_state,
+            commands::set_overlay_regions,
             commands::relaunch_elevated,
             commands::quit,
         ])

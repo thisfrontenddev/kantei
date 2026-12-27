@@ -17,6 +17,7 @@ use nte_store::{SessionRow, Store, StoreError};
 
 use crate::auto::{Action, Auto, AutoCaptureStatus, Look};
 use crate::clock;
+use crate::combat_log::{CombatLog, CombatLogView, LogFiles};
 use crate::location;
 use crate::model::{Mode, PacketDetail, PollResult, Status};
 use crate::names::Names;
@@ -122,6 +123,9 @@ pub struct Engine {
     /// "Record fights": the setting, kept in the database too. The capture
     /// thread reads it each time a fight starts.
     record_fights: Arc<AtomicBool>,
+    /// The record of fights the overlay shows: fed by the capture thread,
+    /// and with key presses by whoever reads the keyboard.
+    combat_log: Arc<Mutex<CombatLog>>,
 }
 
 impl Engine {
@@ -130,7 +134,19 @@ impl Engine {
         let store = Store::open(&config.data_dir.join("companion.sqlite"))?;
         let ring = Ring::new(config.ring_packets, config.ring_bytes);
         let auto_capture = store.setting(AUTO_CAPTURE_SETTING)?.as_deref() == Some("1");
-        let record_fights = store.setting(RECORD_FIGHTS_SETTING)?.as_deref() == Some("1");
+        let record_fights = Arc::new(AtomicBool::new(
+            store.setting(RECORD_FIGHTS_SETTING)?.as_deref() == Some("1"),
+        ));
+        // A names file that cannot be read is reported where names matter
+        // most, on the Pulls page; the overlay makes do with the built-in ones.
+        let names = Names::load(&config.data_dir).unwrap_or_else(|_| Names::builtin());
+        let combat_log = CombatLog::new(
+            names,
+            Some(LogFiles {
+                enabled: Arc::clone(&record_fights),
+                directory: config.data_dir.join("recordings"),
+            }),
+        );
         Ok(Self {
             config,
             store: Arc::new(store),
@@ -138,7 +154,8 @@ impl Engine {
             worker: Mutex::new(None),
             auto: Mutex::new((auto_capture, Auto::default())),
             pulls_skipped: Mutex::new(HashSet::new()),
-            record_fights: Arc::new(AtomicBool::new(record_fights)),
+            record_fights,
+            combat_log: Arc::new(Mutex::new(combat_log)),
         })
     }
 
@@ -181,6 +198,35 @@ impl Engine {
     /// Keep the overlay's settings for the next time the app starts.
     pub fn set_overlay_settings(&self, settings: OverlaySettings) -> Result<(), EngineError> {
         settings.save(&self.store)
+    }
+
+    fn lock_combat_log(&self) -> MutexGuard<'_, CombatLog> {
+        self.combat_log.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Which of [`crate::WATCHED_KEYS`] are down now, as a bit per key.
+    /// Offer an empty mask whenever the game is not in front.
+    pub fn offer_keys(&self, now_us: i64, mask: u32) {
+        self.lock_combat_log().keys(now_us, mask);
+    }
+
+    /// What the overlay shows of the fights: keys, and the latest fights.
+    pub fn combat_log(&self) -> CombatLogView {
+        self.lock_combat_log().view()
+    }
+
+    /// The game's window, or `None` while the game has none. Found by
+    /// listing windows; the game's process is not opened.
+    pub fn game_window(&self) -> Option<nte_capture::window::WindowId> {
+        #[cfg(windows)]
+        {
+            let pids = nte_capture::process::pids_by_name(&self.config.process_names).ok()?;
+            nte_capture::window::find_window(&pids, recorder::GAME_WINDOW_CLASS)
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
     }
 
     /// The monitor the game's window is on, or `None` while the game has no
@@ -313,6 +359,7 @@ impl Engine {
                     store,
                     recorder,
                     carried,
+                    log: Arc::clone(&self.combat_log),
                 };
                 move || crate::worker::run(capture, writer, shared, stop, filter, readers)
             });

@@ -318,14 +318,100 @@ export interface AppInfo {
   overlay: OverlaySettings;
 }
 
-/** The overlay: on, and click-through, until changed. */
+/** The overlay: on until changed. */
 export interface OverlaySettings {
-  /** Show the overlay while the game's window is up. */
+  /** Show the overlay over the game's window while that window is in front. */
   enabled: boolean;
-  /** The mouse passes through it to the game. */
-  clickThrough: boolean;
-  /** Where it was dragged to, in physical pixels; null for the default place. */
-  position: [number, number] | null;
+}
+
+// The record of fights the overlay shows: mirrors
+// crates/nte-engine/src/combat_log.rs.
+
+/** A watched key went down. */
+export interface InputEntry {
+  kind: "input";
+  atUs: number;
+  key: string;
+  /** What the key does with the game's default bindings, when known. */
+  action: string | null;
+  /** How long it was held; null while it still is. */
+  heldUs: number | null;
+}
+
+/** The game client started an animation section for a character. */
+export interface SkillEntry {
+  kind: "skill";
+  atUs: number;
+  part: number;
+  /** The character, once it is known whose call this was. */
+  character: string | null;
+  section: string | null;
+  animation: number;
+}
+
+/** The server confirmed a hit. */
+export interface HitEntry {
+  kind: "hit";
+  atUs: number;
+  attacker: string;
+  target: string;
+  damage: number;
+  /** The section the attacker started last, when one is linked. */
+  after: string | null;
+  defeated: boolean;
+  /** Dealt by one of the player's characters to something else. */
+  byPlayer: boolean;
+}
+
+export type LogEntry = InputEntry | SkillEntry | HitEntry;
+
+export interface Dealt {
+  name: string;
+  damage: number;
+  hits: number;
+}
+
+/** One fight's record. */
+export interface FightLog {
+  /** Counts fights since the capture started, from 1. */
+  index: number;
+  startedAtUs: number;
+  endedAtUs: number | null;
+  place: Place | null;
+  /** Hits by the player's characters, and their damage. */
+  hits: number;
+  damage: number;
+  dealt: Dealt[];
+  /** Only the newest fight carries entries, and only its latest. */
+  entries: LogEntry[];
+  dropped: number;
+}
+
+export interface KeyView {
+  name: string;
+  action: string | null;
+  /** When it went down, while it is down. */
+  downSinceUs: number | null;
+}
+
+export interface CombatLogView {
+  keys: KeyView[];
+  /** The latest key presses, oldest first. */
+  presses: InputEntry[];
+  /** The latest fights, oldest first. */
+  fights: FightLog[];
+}
+
+/** Everything the overlay page draws. */
+export interface OverlayState {
+  status: Status;
+  log: CombatLogView;
+  /** The overlay is over the game right now. */
+  shown: boolean;
+  /** Alt is held over the game: widgets can be dragged. */
+  movable: boolean;
+  /** Now, on the clock the log's times are on. */
+  nowUs: number;
 }
 
 /** "Record fights": the setting and what it needs. */

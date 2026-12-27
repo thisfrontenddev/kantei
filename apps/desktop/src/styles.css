@@ -44,11 +44,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* The overlay window is transparent; only its panel is painted. */
+/* The overlay window is transparent and as large as the game's window; only its widgets are painted. */
 html.overlay,
 html.overlay body {
   background: transparent;
-  /* The window is exactly as tall as the strip: never a scrollbar. */
   overflow: hidden;
 }
 

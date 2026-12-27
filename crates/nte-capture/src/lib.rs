@@ -3,7 +3,12 @@
 //! Everything here only *observes* traffic the operating system already hands
 //! to this machine. Nothing in this crate opens, reads or modifies the game
 //! process, and nothing injects or alters packets.
+//!
+//! Two small modules look at the desktop, not the network: [`window`]
+//! finds where the game's window is, and [`input`] asks Windows which of a
+//! few named keys are down. Neither touches the game's process either.
 
+pub mod input;
 pub mod packet;
 pub mod pcap;
 

@@ -96,6 +96,17 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         csv: Option<PathBuf>,
     },
+    /// Print what the game says a character's abilities do: which input
+    /// casts what, what it inflicts and how its damage adds up. Read it
+    /// before reading that character's hits.
+    Kit {
+        /// A character's name or id, such as Zankou or 1036. Without one,
+        /// the characters that have a kit are listed.
+        character: Option<String>,
+        /// Leave out passives and traits.
+        #[arg(long)]
+        active: bool,
+    },
     /// Show or switch the debug setting that records the screen during
     /// fights. A running app picks a change up when it is next started.
     RecordFights {
@@ -131,6 +142,21 @@ enum Command {
         /// Write nothing; fail if the tables on disk are out of date.
         #[arg(long)]
         check: bool,
+        /// Look around instead of generating: list the data tables whose
+        /// path has these words.
+        #[arg(long, value_name = "WORDS", conflicts_with_all = ["check", "describe", "text"])]
+        find: Option<String>,
+        /// Look around instead of generating: the columns of one data
+        /// table, by its path as --find prints it.
+        #[arg(long, value_name = "TABLE", conflicts_with_all = ["check", "text"])]
+        describe: Option<String>,
+        /// With --describe: print this one row in full.
+        #[arg(long, value_name = "ID", requires = "describe")]
+        row: Option<String>,
+        /// Look around instead of generating: the game texts whose key or
+        /// wording has these words.
+        #[arg(long, value_name = "WORDS", conflicts_with = "check")]
+        text: Option<String>,
     },
 }
 
@@ -194,14 +220,32 @@ fn main() -> Result<()> {
             limit,
             csv,
         } => print_hits(&file, fight, limit, csv.as_deref()),
+        Command::Kit { character, active } => print_kit(character.as_deref(), active),
         Command::Record { out, seconds } => record(&out, seconds),
         Command::RecordFights { switch } => record_fights(open_engine(cli.data_dir)?, switch),
         Command::Sessions => sessions(open_engine(cli.data_dir)?),
         Command::Tables {
             assets,
+            language,
+            find,
+            describe,
+            row,
+            text,
+            ..
+        } if find.is_some() || describe.is_some() || text.is_some() => survey(
+            &assets,
+            &language,
+            find.as_deref(),
+            describe.as_deref(),
+            row.as_deref(),
+            text.as_deref(),
+        ),
+        Command::Tables {
+            assets,
             out,
             language,
             check,
+            ..
         } => tables(&assets, &out, &language, check),
         Command::Sample { out } => {
             let count = nte_engine::sample::write_pcap(&out)
@@ -769,6 +813,143 @@ fn id_list(ids: &[String]) -> String {
     list
 }
 
+/// Print one character's kit, or list the characters that have one.
+fn print_kit(character: Option<&str>, active_only: bool) -> Result<()> {
+    let kits = nte_engine::Kits::builtin();
+    let names = nte_engine::Names::builtin();
+    let name_of = |id: &str| {
+        names
+            .get(id)
+            .map_or_else(|| id.to_owned(), |info| info.name.clone())
+    };
+    let Some(wanted) = character else {
+        for id in kits.characters() {
+            let kit = kits.get(id).expect("listed characters have a kit");
+            let texts = kit
+                .abilities
+                .iter()
+                .filter(|ability| !ability.parts.is_empty())
+                .count();
+            println!(
+                "{id:<20} {:<12} {:<12} {} abilities, {texts} with text",
+                name_of(id),
+                kit.element.as_deref().unwrap_or("-"),
+                kit.abilities.len()
+            );
+        }
+        return Ok(());
+    };
+    let id = match kits.get(wanted) {
+        Some(_) => wanted,
+        None => names.character_named(wanted).with_context(|| {
+            format!("no character is called {wanted}; run `nte kit` for the list")
+        })?,
+    };
+    let kit = kits
+        .get(id)
+        .with_context(|| format!("the game data has no abilities for {wanted}"))?;
+    println!(
+        "{} ({id}) · {}",
+        name_of(id),
+        kit.element.as_deref().unwrap_or("no element")
+    );
+    for ability in &kit.abilities {
+        if active_only && ability.group != "active" {
+            continue;
+        }
+        println!("\n[{}] {}", ability.group, ability.id);
+        if ability.parts.is_empty() {
+            println!("  (no text for it in the game data yet)");
+        }
+        for part in &ability.parts {
+            if let Some(title) = &part.title {
+                println!("  {title}");
+            }
+            for line in part.text.lines().filter(|line| !line.trim().is_empty()) {
+                println!("    {}", line.trim());
+            }
+        }
+        for ratio in &ability.ratios {
+            println!(
+                "  = {}: {}  [{}]",
+                ratio.label,
+                ratio.formula,
+                ratio.effects.join(", ")
+            );
+        }
+    }
+    if !kit.terms.is_empty() {
+        println!("\nTerms");
+        for term in &kit.terms {
+            println!("  {}: {}", term.name, term.text.replace('\n', " "));
+        }
+    }
+    if let Some(element) = &kit.element {
+        println!("\nEsper Cycle reactions with {element}");
+        for reaction in kits.reactions_with(element) {
+            println!(
+                "  {} ({}): {}",
+                reaction.name,
+                reaction.elements.join(" + "),
+                reaction.text.replace('\n', " ")
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Most texts `nte tables --text` prints.
+const TEXT_LIMIT: usize = 60;
+
+/// Look around the game data: see `nte_gamedata::survey`.
+fn survey(
+    assets: &Path,
+    language: &str,
+    find: Option<&str>,
+    describe: Option<&str>,
+    row: Option<&str>,
+    text: Option<&str>,
+) -> Result<()> {
+    use nte_gamedata::survey;
+    let context = || format!("reading the game data in {}", assets.display());
+    if let Some(words) = find {
+        let found = survey::find(assets, words).with_context(context)?;
+        for table in &found {
+            println!("{:>9} KB  {}", table.bytes.div_ceil(1024), table.table);
+        }
+        println!("{} data tables", found.len());
+    }
+    if let Some(table) = describe {
+        if let Some(id) = row {
+            match survey::row(assets, table, id, language).with_context(context)? {
+                Some(json) => println!("{json}"),
+                None => bail!("{table} has no row {id}"),
+            }
+        } else {
+            let described = survey::describe(assets, table, language).with_context(context)?;
+            println!("{table}: {} rows", described.rows);
+            println!("First ids: {}", described.ids.join(", "));
+            for column in &described.columns {
+                println!(
+                    "  {:<34} {:>5}  {}",
+                    column.name, column.rows, column.sample
+                );
+            }
+        }
+    }
+    if let Some(words) = text {
+        let (hits, total) =
+            survey::find_text(assets, language, words, TEXT_LIMIT).with_context(context)?;
+        for (table, key, wording) in &hits {
+            let flat = wording.replace(['\n', '\r'], " ");
+            let shown: String = flat.chars().take(260).collect();
+            println!("{table} | {key} | {shown}");
+        }
+        println!("{} of {total} texts", hits.len());
+    }
+    Ok(())
+}
+
 fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> {
     let fallback_path = out.join(nte_gamedata::FALLBACK_FILE);
     let fallback = match std::fs::read_to_string(&fallback_path) {
@@ -826,9 +1007,40 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
         );
     }
 
+    let kits = nte_gamedata::kits::generate(assets, language)
+        .with_context(|| format!("reading the game data in {}", assets.display()))?;
+    println!(
+        "Kits           : {} characters, {} abilities, {} Esper Cycle reactions",
+        kits.characters.len(),
+        kits.characters
+            .values()
+            .map(|kit| kit.abilities.len())
+            .sum::<usize>(),
+        kits.reactions.len()
+    );
+    if !kits.untranslated.is_empty() {
+        println!(
+            "               : no {} text yet for the abilities of {}",
+            report.language,
+            id_list(&kits.untranslated)
+        );
+    }
+    if !kits.without_text.is_empty() {
+        println!(
+            "               : {} listed abilities have no text ({})",
+            kits.without_text.len(),
+            id_list(&kits.without_text)
+        );
+    }
+
     let files = tables.render();
+    let kits_text = kits.render();
     let mut stale = Vec::new();
-    for (name, text) in files.each() {
+    for (name, text) in files
+        .each()
+        .into_iter()
+        .chain([(nte_gamedata::kits::KITS_FILE, kits_text.as_str())])
+    {
         let path = out.join(name);
         let current = std::fs::read_to_string(&path).unwrap_or_default();
         if current.replace("\r\n", "\n") == text {

@@ -64,7 +64,7 @@ interface Store {
   openCaptureFile(): Promise<void>;
   openSession(id: number): Promise<void>;
   select(id: number | null): Promise<void>;
-  setOverlay(visible: boolean, clickThrough: boolean): Promise<void>;
+  setOverlay(visible: boolean): Promise<void>;
   relaunchElevated(): Promise<void>;
   applyPoll(result: PollResult, requestedAfter: number | null): void;
 }
@@ -202,9 +202,9 @@ export const useStore = create<Store>()((set, get) => {
       }
     },
 
-    setOverlay: async (visible, clickThrough) => {
+    setOverlay: async (visible) => {
       try {
-        set({ info: await backend.setOverlay(visible, clickThrough) });
+        set({ info: await backend.setOverlay(visible) });
       } catch (error) {
         set({ error: errorMessage(error) });
       }

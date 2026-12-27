@@ -10,6 +10,8 @@
 //!   the rank the game gives them.
 //! - `instances.json`: instances by id, with the game's name for their kind.
 //! - `source.json`: which game version and language the two came from.
+//! - `kits.json`: what the game says each character's abilities do; see
+//!   [`kits`].
 //!
 //! Where each value comes from:
 //!
@@ -33,6 +35,8 @@
 //! has a row there). A fallback the game data has caught up with is
 //! reported too, so it can be deleted.
 
+pub mod kits;
+pub mod survey;
 mod text;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

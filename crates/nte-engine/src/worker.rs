@@ -11,11 +11,14 @@ use nte_capture::live::RawSocketCapture;
 use nte_capture::pcap::PcapWriter;
 use nte_capture::process::ProcessFilter;
 use nte_capture::{parse_ipv4, Datagram, Direction, Transport};
+use nte_protocol::unreal::Sender;
 use nte_store::Store;
 
 use crate::clock;
 use crate::combat::{CombatEvent, CombatStatus, CombatTracker};
+use crate::combat_log::CombatLog;
 use crate::engine::Outcome;
+use crate::hits::HitTracker;
 use crate::location::{self, Location, LocationTracker};
 use crate::pending::Pending;
 use crate::pull_cache::{self, HistoryEvent, HistoryWatcher, Snapshots};
@@ -24,6 +27,12 @@ use crate::state::{self, Inner};
 
 const HOUSEKEEPING: Duration = Duration::from_secs(1);
 
+/// Lock the record of fights. Like the shared state, it is plain
+/// bookkeeping: a poisoned lock is carried on with.
+fn lock_log(log: &Mutex<CombatLog>) -> std::sync::MutexGuard<'_, CombatLog> {
+    log.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// What reads meaning out of the captured packets, and what it starts from.
 pub(crate) struct Readers {
     /// Where pull history and the last location are kept.
@@ -31,6 +40,8 @@ pub(crate) struct Readers {
     pub recorder: FightRecorder,
     /// Where the player was when an earlier capture of this game ended.
     pub carried: Option<Location>,
+    /// The record of fights the overlay shows.
+    pub log: Arc<Mutex<CombatLog>>,
 }
 
 /// Pull-history messages on their way from the capture to the database.
@@ -92,6 +103,8 @@ struct Sink {
     /// The recording's file name last copied to the shared state.
     recording_published: Option<String>,
     location: LocationTracker,
+    hits: HitTracker,
+    log: Arc<Mutex<CombatLog>>,
 }
 
 impl Sink {
@@ -114,6 +127,13 @@ impl Sink {
         }
         let direction = datagram.direction(self.local_ip);
         let (_, remote) = datagram.endpoints(direction);
+        if direction == Direction::Outbound {
+            // A fight opens on the client's packet, before what the packet
+            // holds is added to it.
+            let events = self.combat.offer(ts_us, remote, datagram.payload);
+            self.publish_combat(&events);
+        }
+        self.watch_hits(ts_us, direction, datagram.payload);
         if direction != Direction::Outbound {
             // The server says where the player is.
             if let Some(location) = self.location.offer(ts_us, remote, datagram.payload) {
@@ -130,10 +150,30 @@ impl Sink {
                     location::remember(&self.pulls.store, pid, &location);
                 }
             }
+        }
+    }
+
+    /// Read hits and skill calls, and add them to the record of fights.
+    fn watch_hits(&mut self, ts_us: i64, direction: Direction, payload: &[u8]) {
+        let sender = if direction == Direction::Outbound {
+            Sender::Client
+        } else {
+            Sender::Server
+        };
+        let hits = self.hits.offer(ts_us, sender, payload);
+        let skills = self.hits.take_skill_uses();
+        if hits.is_empty() && skills.is_empty() {
             return;
         }
-        let events = self.combat.offer(ts_us, remote, datagram.payload);
-        self.publish_combat(&events);
+        let owners = self.hits.owners();
+        let mut log = lock_log(&self.log);
+        log.set_owners(&owners);
+        for (part, skill) in &skills {
+            log.skill(*part, skill);
+        }
+        for hit in &hits {
+            log.hit(hit);
+        }
     }
 
     /// Log fights starting and ending, and share the combat state when it changed.
@@ -144,13 +184,21 @@ impl Sink {
             match event {
                 CombatEvent::Entered(fight) => {
                     tracing::info!(started_by = ?fight.started_by, "fight started");
+                    let place = self
+                        .location
+                        .current()
+                        .map(|location| location.place.clone());
+                    lock_log(&self.log).fight_started(fight, place);
                 }
-                CombatEvent::Exited(fight) => tracing::info!(
+                CombatEvent::Exited(fight) => {
+                    lock_log(&self.log).fight_ended(fight);
+                    tracing::info!(
                     seconds = (fight.ended_at_us.unwrap_or(fight.started_at_us) - fight.started_at_us) / 1_000_000,
                     hit_reports = fight.hit_reports,
                     ended_by = ?fight.ended_by,
                     "fight ended"
-                ),
+                    );
+                }
             }
         }
         if self.combat.status() != &self.combat_published {
@@ -184,7 +232,9 @@ pub(crate) fn run(
         store,
         mut recorder,
         carried,
+        log,
     } = readers;
+    lock_log(&log).reset();
     recorder.set_place(carried.as_ref().map(|location| location.place.clone()));
     let local_ip = capture.local_ip();
     let mut sink = Sink {
@@ -198,6 +248,8 @@ pub(crate) fn run(
         recorder,
         recording_published: None,
         location: LocationTracker::starting_at(carried),
+        hits: HitTracker::new(),
+        log,
     };
     let mut pending = Pending::default();
     let mut ignored: u64 = 0;

@@ -2,7 +2,8 @@
 //!
 //! The overlay is on until the user switches it off, so a fresh install
 //! shows it the first time the game runs. The settings are one JSON value
-//! in the database.
+//! in the database. Where its widgets sit is kept by the overlay's own
+//! page, not here.
 
 use nte_store::Store;
 use serde::{Deserialize, Serialize};
@@ -16,25 +17,14 @@ fn yes() -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OverlaySettings {
-    /// Show the overlay while the game's window is up.
+    /// Show the overlay over the game's window.
     #[serde(default = "yes")]
     pub enabled: bool,
-    /// Let the mouse pass through the overlay to the game. Off to drag it.
-    #[serde(default = "yes")]
-    pub click_through: bool,
-    /// Where the user dragged it to: its top-left corner on the desktop, in
-    /// physical pixels. `None` for the default place.
-    #[serde(default)]
-    pub position: Option<(i32, i32)>,
 }
 
 impl Default for OverlaySettings {
     fn default() -> Self {
-        Self {
-            enabled: true,
-            click_through: true,
-            position: None,
-        }
+        Self { enabled: true }
     }
 }
 
@@ -68,16 +58,12 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         let store = Store::open(&directory.join("test.sqlite")).unwrap();
 
-        // Nothing stored: on, and click-through.
+        // Nothing stored: on.
         let fresh = OverlaySettings::load(&store);
         assert_eq!(fresh, OverlaySettings::default());
-        assert!(fresh.enabled && fresh.click_through);
+        assert!(fresh.enabled);
 
-        let chosen = OverlaySettings {
-            enabled: false,
-            click_through: false,
-            position: Some((-1200, 40)),
-        };
+        let chosen = OverlaySettings { enabled: false };
         chosen.save(&store).unwrap();
         assert_eq!(OverlaySettings::load(&store), chosen);
 
@@ -86,10 +72,16 @@ mod tests {
             .set_setting(SETTING, "{\"enabled\":\"maybe\"}")
             .unwrap();
         assert_eq!(OverlaySettings::load(&store), OverlaySettings::default());
-        // A partial value keeps the defaults for the rest.
-        store.set_setting(SETTING, "{\"enabled\":false}").unwrap();
-        let partial = OverlaySettings::load(&store);
-        assert!(!partial.enabled && partial.click_through && partial.position.is_none());
+        // What an earlier version stored, with settings that are gone now.
+        store
+            .set_setting(
+                SETTING,
+                "{\"enabled\":false,\"clickThrough\":true,\"position\":[40,900]}",
+            )
+            .unwrap();
+        assert!(!OverlaySettings::load(&store).enabled);
+        store.set_setting(SETTING, "{}").unwrap();
+        assert!(OverlaySettings::load(&store).enabled);
 
         drop(store);
         let _ = std::fs::remove_dir_all(&directory);

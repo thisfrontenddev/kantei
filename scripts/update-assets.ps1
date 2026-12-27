@@ -10,7 +10,7 @@
     1. it fetches the newest snapshot of upstream's main branch and, when
        there is one, merges it into the subtree as one commit;
     2. it runs `nte tables`, which rewrites the tables the app embeds
-       (crates\nte-engine\data\names.json, instances.json, source.json);
+       (crates\nte-engine\data\names.json, instances.json, source.json, kits.json);
     3. it lists what changed in those tables.
 
   The tables are left uncommitted for you to look at. Rebuild and install
