@@ -36,13 +36,13 @@ What that attack is meant to do is in the character's kit, so:
 
 How the game is played, as its player describes it (default bindings):
 
-| Input | Action |
-| --- | --- |
-| Left mouse button | Basic attack. Held, it is a different attack, often called the branch attack |
-| Right mouse button, Left Shift | Dodge |
-| E | Skill (the game's "Redirect Skill") |
-| R | Ultimate |
-| 1 to 4 | Switch character |
+| Input                          | Action                                                                       |
+| ------------------------------ | ---------------------------------------------------------------------------- |
+| Left mouse button              | Basic attack. Held, it is a different attack, often called the branch attack |
+| Right mouse button, Left Shift | Dodge                                                                        |
+| E                              | Skill (the game's "Redirect Skill")                                          |
+| R                              | Ultimate                                                                     |
+| 1 to 4                         | Switch character                                                             |
 
 - A skill can have alternate forms or several uses in a row, and this
   differs per character: the same key can start different sections.
