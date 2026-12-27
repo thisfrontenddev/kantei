@@ -150,6 +150,53 @@ pub struct RereadReport {
     pub failed: Vec<NotReread>,
 }
 
+/// Where the clock of damage per second starts, for a record from before that
+/// was kept: the first hit by one of the player's characters, and how long
+/// the game had hidden its interface by then. `None` without such a hit.
+fn rate_start(fight: &FightLog) -> Option<(i64, i64)> {
+    let start = fight.started_at_us;
+    if fight.dropped > 0 && fight.hits > 0 {
+        // The first hits are lost: count the whole fight.
+        return Some((start, 0));
+    }
+    let first = fight.entries.iter().find_map(|entry| match entry.what {
+        What::Hit {
+            by_player: true, ..
+        } => Some(entry.at_us.max(start)),
+        _ => None,
+    })?;
+    let changes = || {
+        fight.entries.iter().filter_map(|entry| match entry.what {
+            What::Interface { shown } => Some((entry.at_us, shown)),
+            _ => None,
+        })
+    };
+    let mut hidden_since = hidden_at_start(fight).then_some(start);
+    let mut hidden = 0;
+    for (at_us, shown) in changes().take_while(|&(at_us, _)| at_us < first) {
+        if !shown {
+            hidden_since.get_or_insert(at_us);
+        } else if let Some(since) = hidden_since.take() {
+            hidden += at_us - since;
+        }
+    }
+    hidden += hidden_since.map_or(0, |since| first - since);
+    Some((first, hidden))
+}
+
+/// The game hid its interface when the fight started. That has no entry of
+/// its own: the first one is the interface's return, or there is none.
+fn hidden_at_start(fight: &FightLog) -> bool {
+    fight
+        .entries
+        .iter()
+        .find_map(|entry| match entry.what {
+            What::Interface { shown } => Some(shown),
+            _ => None,
+        })
+        .unwrap_or(fight.paused_us > 0)
+}
+
 /// A record as its two stored texts: the summary and the timeline.
 fn texts(fight: &FightLog) -> Result<(String, String), serde_json::Error> {
     let mut summary = serde_json::to_value(fight)?;
@@ -159,6 +206,12 @@ fn texts(fight: &FightLog) -> Result<(String, String), serde_json::Error> {
             "enemies".to_owned(),
             serde_json::to_value(enemies(&fight.entries))?,
         );
+        if fields.get("firstHitUs").is_none_or(Value::is_null) {
+            if let Some((first_hit_us, hidden_us)) = rate_start(fight) {
+                fields.insert("firstHitUs".to_owned(), first_hit_us.into());
+                fields.insert("pausedBeforeHitUs".to_owned(), hidden_us.into());
+            }
+        }
     }
     Ok((summary.to_string(), serde_json::to_string(&fight.entries)?))
 }
@@ -432,12 +485,6 @@ fn replay(names: &Names, reading: &Reading, fights: &[&FightLog]) -> Vec<FightLo
                 events.push((entry.at_us, Event::Interface(shown)));
             }
         }
-        // Hidden from the start on: the first thing noted is its return, or
-        // nothing is.
-        let hidden = match events.first() {
-            Some((_, Event::Interface(shown))) => *shown,
-            _ => old.paused_us > 0,
-        };
         let from = ended_before.max(start - LEAD_US);
         events.extend(
             reading
@@ -466,7 +513,7 @@ fn replay(names: &Names, reading: &Reading, fights: &[&FightLog]) -> Vec<FightLo
             first_hit_us: None,
             last_hit_us: None,
         };
-        log.interface(start, !hidden);
+        log.interface(start, !hidden_at_start(old));
         log.fight_started(&fight, place);
         for (at_us, event) in events {
             match event {
@@ -845,6 +892,9 @@ mod tests {
         assert_eq!((one.session_id, one.reread_at_us), (None, None));
         assert_eq!(one.fight["damage"], 5_000);
         assert_eq!(one.fight["enemies"][0]["name"], "enemy 1");
+        // Its rate counts from the first hit, which old logs do not say.
+        assert_eq!(one.fight["firstHitUs"], NOON + 10 * SECOND);
+        assert_eq!(one.fight["pausedBeforeHitUs"], 0);
         // The list carries no timeline.
         assert!(one.fight.get("entries").is_none());
         // Nothing changed: nothing to send again.
@@ -868,6 +918,30 @@ mod tests {
         drop(engine);
         let again = directory.engine().fights(10, None).unwrap().unwrap();
         assert_eq!(again, list);
+    }
+
+    #[test]
+    fn the_rate_of_an_old_log_starts_at_its_first_hit() {
+        let start = |change: fn(&mut Value)| {
+            let mut log = old_log();
+            change(&mut log);
+            rate_start(&serde_json::from_value(log).unwrap())
+                .map(|(first, hidden)| (first - NOON, hidden))
+        };
+        // The first hit comes after two hides: one from the start on, one
+        // still going.
+        let late = start(|log| {
+            log["entries"][2]["byPlayer"] = false.into();
+            log["entries"][5]["atUs"] = (NOON + 14 * SECOND).into();
+        });
+        assert_eq!(late, Some((13 * SECOND, 1_500_000)));
+        assert_eq!(
+            start(|log| log["entries"] = Vec::<Value>::new().into()),
+            None
+        );
+        // The front of a very long fight is lost.
+        let cut = start(|log| log["dropped"] = 3.into());
+        assert_eq!(cut, Some((10 * SECOND, 0)));
     }
 
     #[test]
