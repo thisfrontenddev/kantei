@@ -14,13 +14,19 @@ The app is **passive by design**:
 
 - it never injects into the game, reads its memory, or opens a handle to it;
 - it never sends, changes or blocks a packet;
-- the overlay is a separate always-on-top window, not something drawn inside
-  the game, so it needs the game in borderless or windowed mode;
+- the overlay is a separate window kept right above the game's, not
+  something drawn inside the game, so it needs the game in borderless or
+  windowed mode. It never takes a click or the keyboard;
+- to hide the overlay while the game hides its own interface, it reads a
+  small rectangle of the screen (80 by 56 pixels at 1440p, where the game's
+  chat bubble is) about twelve times a second, the way a screenshot does;
 - the optional fight recording grabs the desktop from outside, the way
   streaming software does;
 - to show your inputs next to the traffic, it asks Windows which of a dozen
   keys are down (`GetAsyncKeyState`, no keyboard or mouse hook), and only
-  while the game's window is in front. It never sends a key or a click.
+  while the game's window is in front. Alt, the left button and the cursor's
+  place are also read while the overlay shows, to move its widgets. It never
+  sends a key or a click.
 
 The game ships with a kernel anti-cheat (ACE). Passive capture from outside the
 process is the least intrusive approach available, but whether the publisher
@@ -55,7 +61,7 @@ Captures contain your account's traffic. They stay on this machine, and
 | Record fights (debug setting: a screen recording per fight, plus a fight log)                                                        | Works: the installed app recorded a real fight from its first hit to 3 s after its end                                                                                                                                   |
 | Hits: who hit whom, damage, health left, max health (`nte hits`)                                                                     | Decoded from capture files: all 1,251 server answers in six captures read to the last bit, and six numbers read off a fight video match. Not in the running app yet                                                      |
 | Skill behind a hit: the animation section the attacker started last (`nte hits`, "after" column)                                     | Decoded from capture files and linked to hits by time. Every player hit in five captures gets one, 90% in the eight-character one. It is the game's section name (`Skill2`, `PowerSkill1`), not the skill's display name |
-| Overlay combat log: one section per fight with key presses and hold times, skill calls and hits (also `recordings/fight-*.log.json`) | Works live: see "Overlay"                                                                                                                                                                                                |
+| Overlay damage meter per fight and keys held; the full record of presses, skill calls and hits goes to `recordings/fight-*.log.json` | Works live: see "Overlay"                                                                                                                                                                                                |
 | Character kits: the game's ability texts and damage ratios (`nte kit`)                                                               | Generated from the game data for 35 characters; Nitsa and one other have no English text in it yet                                                                                                                       |
 | Combat: critical hits, element, attribute changes                                                                                    | Found in the traffic or not looked for, **not decoded**                                                                                                                                                                  |
 | Damage meter, HUD, build simulation                                                                                                  | Not started                                                                                                                                                                                                              |
@@ -620,112 +626,198 @@ line of the fight log (`place`), and in the last column of `nte fights`.
 
 ### Overlay
 
-Three small panels drawn over the game, so that a fight recording shows what
-the app read from the network next to what happened on screen:
+Three small widgets drawn over the game, so that a fight recording shows
+what the app read from the network next to what happened on screen:
 
-- **Status**: whether a fight is on (and for how long), and where you are.
-  "REC" appears while a fight is being recorded.
-- **Combat**: one section per fight. Leaving combat closes the section; the
-  next fight opens a new one. The newest section lists its events as they
-  arrive, each with its time since the fight started; the two before it stay
-  as one-line totals (duration, hits, damage).
-- **Inputs**: the watched keys, lit while they are down, and the latest
-  presses with how long each was held.
+- **Status**: one line. A dot, "In combat 0:12" or "Out of combat", where
+  you are, and "REC" while the fight is being recorded.
+- **Combat**: a damage meter for the newest fight: its number, duration,
+  total damage and damage per second; one thin bar per character with its
+  damage and share; then the latest four actions, one line each (character,
+  animation section, hits, damage). An action is a skill call of the game
+  client with the server's hits filed under it. The fight before stays as
+  one dim line. A finished fight stays until the next one starts, and each
+  fight is its own section: leaving combat closes it. Nothing is drawn
+  before the first fight of a capture.
+- **Keys**: one row of pills, lit while the key is down. Nothing else.
 
-A line of the combat log is one of three things, told apart by the bar on
-its left:
+Everything else the app knows about a fight (every key press with its hold
+time, every skill call, every hit) is not drawn: it goes to the fight's
+`.log.json` next to its video (see "Recording fights"). A fight's record
+also takes the key presses and skill calls of the 2 seconds before the
+fight started, since the first hit follows the input that caused it, and
+hits up to 2 seconds after its end. Totals count hits dealt by your
+characters only.
 
-| Bar    | Line                                                               | Where it comes from                     |
-| ------ | ------------------------------------------------------------------ | --------------------------------------- |
-| grey   | a key press, with its hold time                                    | this machine's keyboard and mouse       |
-| orange | a skill call: character and animation section                      | the game client's message to the server |
-| blue   | a hit: attacker, target, damage, and the section it is filed under | the server's answer                     |
+#### Keys
 
-A fight's section also takes the key presses and skill calls of the 2
-seconds before the fight started, since the first hit follows the input
-that caused it, and hits up to 2 seconds after its end. Its totals count
-hits dealt by your characters only.
+| Key                            | Meaning (default bindings)                                       | Shown |
+| ------------------------------ | ---------------------------------------------------------------- | ----- |
+| Left mouse button              | Basic attack; held from 0.3 s it is the branch attack in the log | yes   |
+| Right mouse button, Left Shift | Dodge                                                            | yes   |
+| E                              | Skill (the game's Redirect Skill)                                | yes   |
+| Q                              | Ultimate                                                         | yes   |
+| 1 to 4                         | Switch character                                                 | yes   |
+| Space, T, G                    | on the game's own interface, action not recorded here            | no    |
 
-#### Inputs
-
-| Key                            | Shown as                                                    |
-| ------------------------------ | ----------------------------------------------------------- |
-| Left mouse button              | Basic attack; "held" from 0.3 s, which is the branch attack |
-| Right mouse button, Left Shift | Dodge                                                       |
-| E                              | Skill (the game's Redirect Skill)                           |
-| R                              | Ultimate                                                    |
-| 1 to 4                         | Switch                                                      |
-| Q, Space                       | no label                                                    |
-
-- These are the game's default bindings as its player described them. A
-  press is logged whatever the game does with it: the log shows the key, and
-  the skill call that follows shows what the game made of it. The same key
-  starts different sections depending on the character and its form.
+- A press is logged whatever the game does with it: the log shows the key,
+  and the skill call that follows shows what the game made of it. The same
+  key starts different sections depending on the character and its form.
 - Hold times are measured by asking for the key state every 4 ms, so they
   are good to a few milliseconds, on the capture's clock.
 - The 0.3 s that separates a press from a hold is this app's choice, not a
   value read from the game.
-- Keys are read only while the game's window is in front. Reading them next
-  to the elevated game needs the app elevated too, as capture does.
+- Keys are read only while the game's window is in front. With Alt held the
+  game shows its cursor, so mouse buttons are not logged as attacks then.
+  Reading keys next to the elevated game needs the app elevated too, as
+  capture does.
 
-#### Where it shows and moving the panels
+#### Look
 
-- **Only over the game.** The overlay is one transparent window laid exactly
-  over the game window's picture. It shows while the game's window is in
-  front and hides when another window is, when the game is minimised or
-  gone. "Hide overlay" in the main window switches it off; the choice is
-  kept.
-- **Hold Alt to move a panel.** While Alt is down the panels get a dashed
-  outline and can be dragged. Without Alt every click goes through to the
-  game.
-- **Panels stay inside the game window**, whole, with a 10-pixel margin to
-  each edge, also when the window is resized. Positions are remembered
-  relative to the nearest edges or the centre.
-- **What it is.** An always-on-top window of this app that cannot take the
-  keyboard focus. Nothing is drawn inside the game, so it shows over
-  borderless or windowed mode, not exclusive full screen.
-- It needs a running capture: without one it says "Not capturing".
+Five looks, chosen in Settings → Overlay → Look. The overlay follows the
+choice within a second, so they can be compared on the game itself.
+
+| Look     | What it is                                                                         |
+| -------- | ---------------------------------------------------------------------------------- |
+| Floating | white outlined text and thin bars straight on the picture, like the game's own HUD |
+| Glass    | the same on rounded dark translucent plates                                        |
+| Tracker  | like the game's objectives list: a gold line on the left, a shade fading out       |
+| Banner   | like the boss banner: slanted dark plates with a red-orange edge                   |
+| Minimal  | rate and total, a hairline per character, small key chips; no action lines         |
+
+- The font is Bahnschrift, a condensed face that ships with Windows, with
+  italic figures. It resembles the game's HUD type; the game's own fonts
+  are the publisher's files and are not used.
+- Sizes follow the height of the game's picture, as the game's interface
+  does: 1440 pixels is the reference, and nothing shrinks below 0.6 of it.
+
+#### Where it shows
+
+- **Right above the game, not above everything.** The overlay is one
+  transparent window laid exactly over the game window's picture and kept
+  directly above the game's window in the stacking order. A window in
+  front of the game covers the overlay as it covers the game; working in a
+  window beside the game, on another monitor or not, leaves the overlay
+  where it is. It hides when the game is minimised or gone, and when
+  "Hide overlay" in the main window switches it off.
+- **It hides with the game's interface.** During an ultimate's cinematic, a
+  cutscene or a full-screen menu the game hides its HUD, and the overlay
+  goes with it. The app tells by looking at the screen where the game's
+  white chat bubble is, in the bottom-left corner: once the bubble has been
+  seen at the current window size, three looks in a row without it (about
+  a quarter of a second) hide the overlay, and one look with it brings the
+  overlay back.
+- **Default places.** A column in the bottom-left corner, stacked upward
+  from just above the game's chat pill: keys, then the status line, then
+  the meter, which grows upward. At 16:9 this is the one area the game's
+  own interface leaves free in the open world, the console instances and
+  Beyond the Rails alike (the loot list ends above it at 0.65 of the
+  height, the objectives list at 0.52).
+- **What it is.** A window of this app that never takes a click or the
+  keyboard. Nothing is drawn inside the game, so it shows over borderless
+  or windowed mode, not exclusive full screen.
+
+#### Moving the widgets
+
+Hold Alt and drag a widget with the left button. While Alt is down the
+widgets get a dashed outline (and the meter a stand-in if there is no fight
+yet). They stay whole inside the game window with a 10-pixel margin to each
+edge, also when the window is resized, and a moved widget is remembered
+relative to its nearest edges.
+
+The overlay window does not take the mouse for this: the click always goes
+through. The app follows the drag from the outside, by asking Windows where
+the cursor is and whether the left button is down, and tells the page how
+far the widget moved. So the game also receives the click; with Alt held it
+shows its cursor, and a click on the picture there does nothing in play.
+Alt also shows the overlay while the game hides its interface.
+
+#### How the interface check behaves on recordings
+
+The chat-bubble test was run over five recorded fights, ten frames a
+second (a port of the test in `crates/nte-engine/src/hud.rs`):
+
+| Recording                              | Bubble not found                                                                        |
+| -------------------------------------- | --------------------------------------------------------------------------------------- |
+| Beyond the Rails, first team (85 s)    | nine stretches of 2.4 to 3.4 s, each an ultimate or skill cinematic; four single frames |
+| Beyond the Rails, second team (69 s)   | five stretches of 2.4 to 3.2 s, and the 11 s after the stage ended                      |
+| Open world, Zankou (24 s)              | one single frame                                                                        |
+| Open world (22 s)                      | never                                                                                   |
+| Console instance with a dialog (306 s) | while "Exit Anomalous Realm?" filled the screen and while Paint covered the game        |
+
+The single frames are why one or two misses do not hide the overlay.
+
+Limits of this check:
+
+- It reads a rectangle of the screen about twelve times a second (80 by 56
+  pixels at 1440p). Each read waits for the next screen refresh, about
+  17 ms here; what that costs the game in frame rate was not measured.
+- The bubble's place was measured at 2560×1440 and is scaled by the
+  picture's height. Where the interface is laid out differently (another
+  aspect ratio, a HUD scale setting) the bubble is never found, and the
+  overlay then never hides: it only hides after the bubble was seen.
+- If a widget is moved over the chat bubble, or another window covers that
+  corner, the check is skipped and the overlay stays.
+- A game mode that draws its interface without the chat bubble would hide
+  the overlay wrongly. None was seen; holding Alt shows it regardless.
+
+#### Checks
 
 Checked on 27 December 2026 with the installed app and the game running:
 
-- the app logged "the game is in front: overlay shown" a second after it
-  started, and a screen grab shows the three panels inside the game window:
-  status at the top centre ("Out of combat", "Open world"), combat on the
-  left ("No fight yet in this capture"), inputs at the bottom centre;
-- the inputs panel listed real presses with their hold times (Space 0.15 s,
-  L Shift 2.14 s shown as held, LMB 0.11 s);
-- twice the app logged "overlay hidden" and, a few seconds later, "the game
-  is in front: overlay shown": the game lost and regained the front. Which
-  window took it was not observed;
-- the first fight after the install (20 s, open world, Zankou alone) filled
-  a combat section live: 53 key presses, 27 skill calls and 105 hits, 99 of
-  them dealt by the player for 737,697 damage. Its `.log.json` was written
-  beside the video;
-- a frame of that fight's video shows all three panels: "In combat · 12 s"
-  with "REC", the LMB key lit, and the combat section with key, client and
-  server lines in order.
+- **Stacking.** Windows lists the overlay's window directly above the
+  game's: visible, click-through, not always-on-top, the size of the game's
+  picture. A full-screen browser was above both at the time; the app had
+  logged "overlay shown over the game", and a screen grab shows the browser
+  with no widget drawn over it.
+- **Another window in front.** With the browser as the window in front and
+  the game visible, a screen grab shows the status line ("Out of combat",
+  "Open world") and the key row in the bottom-left corner of the game, in
+  the Floating look.
+- **Before the bubble was seen.** In that grab the game was in its phone
+  menu, which has no chat bubble, and the overlay stayed: the app had been
+  started while the game was covered, so the bubble had not been seen yet.
+  That is the rule above at work, and it means the overlay does not hide
+  for a menu opened before the first look at the HUD.
+- **Screen read.** A read of the bubble's place from outside the app
+  returned its white (253, 250, 251).
+
+Checked in a browser on simulated data: the five looks, drawn over three
+recorded frames of the game (a dark street with the loot list, a bright
+console instance, a Beyond the Rails boss stage); dragging with a simulated
+Alt (a widget dragged into a corner stops 10 px from both edges), positions
+surviving a reload, and the sizes at 1280×720.
+
+Checked on recordings only: the first fight under the earlier overlay (27
+December, 20 s, open world, Zankou alone) wrote 53 key presses, 27 skill
+calls and 105 hits to its `.log.json`, 99 of them dealt by the player
+for 737,697 damage.
+
+Not checked on the real game: the overlay hiding during an ultimate (the
+check was only run over recordings), dragging a widget with Alt, a fight on
+the new meter, switching looks from Settings, what the overlay and the
+screen reads cost in frame rate, and whether the game's anti-cheat minds
+the key-state and screen reads.
 
 What that log shows when read with Zankou's kit (`nte kit Zankou`):
 
 | Time    | Input           | Call                                | Hits                                               | Kit                                                                                                                                                                                           |
 | ------- | --------------- | ----------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | −0.14 s | LMB held 0.96 s | `Melee1`, then `Branch1` at +0.34 s | 2 under `Melee1`, then 2,207, 2,279, 2,279         | "Hold Basic Attack during the 1st or 2nd stage of Wildfire … to trigger Flickering Shadow", ratio `{0}% *3 + {1}%`: three near-equal hits. The fourth part did not land before the next input |
-| +0.83 s | E, 0.13 s       | `PowerSkill1`                       | 3,864, 3,985, 3,985, 3,985, then 2,385 and 175,784 | Sanguine Dash, ratio `{0}% *4 + {1}%`: four near-equal hits. The 175,784 is not explained by the ratio text                                                                                   |
+| +0.83 s | E, 0.13 s       | `PowerSkill1`                       | 3,864, 3,985, 3,985, 3,985, then 2,385 and 175,784 | Sanguine Dash, ratio `{0}% *4 + {1}%`: four near-equal hits. The 175,784 is not in the ratio text; see below                                                                                  |
 | +2.51 s | LMB held 1.43 s | `MagicMeleePre`, then `branch2`     | 7 under `branch2`                                  | Illusion Form after the skill; held basic attack is Moonfall there. Two of the seven (505 and 831) look like Heartwrench ticks filed under the running section                                |
 
-So a held left click reads as one long key line followed by a `Branch`
+Break damage is the likely source of the 175,784: the player's explanation
+is that when an enemy's Break bar is brought to 0, the hit that empties it
+applies Break damage on top. That is not confirmed from the traffic: the
+decoder does not read the Break bar yet (the capture names
+`UnbalCurrent` and `UnbalSpeed`), and the same question is open for the
+hits the server applies at 5 or 10 times the client's number (see "Hits").
+
+So a held left click reads as one long key press followed by a `Branch`
 call, and the skill key as a `PowerSkill` call 0.03 s after the press. The
 wire's `branch2` is spelled `MagicBranch` in the kit's effect names: the
 match between the two is by reading, not exact.
-
-Checked in a browser on simulated data only: dragging with Alt (a panel
-dragged into a corner stops 10 px from both edges; without Alt a drag moves
-nothing), and the positions surviving a reload.
-
-Not checked: dragging over the real game, what the overlay costs in frame
-rate, and whether the game's anti-cheat minds the key-state reading. At
-2560×1440 the inputs panel's default place overlaps the row of icons above
-the game's health bar; it can be moved.
 
 ### Recording fights
 

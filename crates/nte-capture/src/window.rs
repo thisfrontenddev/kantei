@@ -15,6 +15,14 @@ pub struct ScreenRect {
 }
 
 impl ScreenRect {
+    /// Whether the two share any point.
+    pub fn overlaps(&self, other: &ScreenRect) -> bool {
+        self.x < other.x + other.width as i32
+            && other.x < self.x + self.width as i32
+            && self.y < other.y + other.height as i32
+            && other.y < self.y + self.height as i32
+    }
+
     /// Whether the point is inside.
     pub fn contains(&self, x: i32, y: i32) -> bool {
         x >= self.x
@@ -171,6 +179,63 @@ pub fn monitor_of_window(pids: &[u32], class: &str) -> Option<ScreenRect> {
         width: width as u32,
         height: height as u32,
     })
+}
+
+/// The window right above `window` in the stacking order, hidden ones
+/// included, or `None` when it is the topmost of all.
+#[cfg(windows)]
+pub fn window_above(window: WindowId) -> Option<WindowId> {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindow, GW_HWNDPREV};
+    // SAFETY: takes a window handle and reports about it; a stale handle
+    // gives null.
+    let above = unsafe { GetWindow(window as HWND, GW_HWNDPREV) };
+    (!above.is_null()).then_some(above as WindowId)
+}
+
+/// Whether `window` is kept above ordinary windows ("always on top").
+#[cfg(windows)]
+pub fn is_topmost(window: WindowId) -> bool {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowLongW, GWL_EXSTYLE, WS_EX_TOPMOST};
+    // SAFETY: as above.
+    let style = unsafe { GetWindowLongW(window as HWND, GWL_EXSTYLE) } as u32;
+    style & WS_EX_TOPMOST != 0
+}
+
+/// The top-level window shown at a point of the screen. Windows that let
+/// the mouse through are not counted.
+#[cfg(windows)]
+pub fn window_at(x: i32, y: i32) -> Option<WindowId> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+    // SAFETY: both take plain values and report a handle or null.
+    let root = unsafe {
+        let hit = WindowFromPoint(POINT { x, y });
+        if hit.is_null() {
+            return None;
+        }
+        GetAncestor(hit, GA_ROOT)
+    };
+    (!root.is_null()).then_some(root as WindowId)
+}
+
+/// Not available on this platform.
+#[cfg(not(windows))]
+pub fn window_above(_window: WindowId) -> Option<WindowId> {
+    None
+}
+
+/// Not available on this platform.
+#[cfg(not(windows))]
+pub fn is_topmost(_window: WindowId) -> bool {
+    false
+}
+
+/// Not available on this platform.
+#[cfg(not(windows))]
+pub fn window_at(_x: i32, _y: i32) -> Option<WindowId> {
+    None
 }
 
 /// Not available on this platform.

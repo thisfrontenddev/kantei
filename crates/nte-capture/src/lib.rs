@@ -11,6 +11,7 @@
 pub mod input;
 pub mod packet;
 pub mod pcap;
+pub mod screen;
 
 #[cfg(windows)]
 pub mod live;

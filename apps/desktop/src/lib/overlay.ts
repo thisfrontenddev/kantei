@@ -1,4 +1,4 @@
-import { combatLabel } from "./combat";
+import { clock } from "./combatLog";
 import type { Location, Status } from "./types";
 
 /** Where the player is, in a few words. */
@@ -22,13 +22,22 @@ export function placeDetail(location: Location | null): string {
   return `The game server says you are in the instance ${location.place.id}.`;
 }
 
+/** The same in as few words as the overlay has room for: without what the instance is for. */
+export function placeShort(location: Location | null): string {
+  if (!location) return "Location unknown";
+  const place = location.place;
+  if (place.kind === "openWorld") return "Open world";
+  const number = `${place.category === "Beyond the Rails" ? "level" : "difficulty"} ${place.level}`;
+  return `${place.name ?? place.id} · ${number}`;
+}
+
 export type OverlayTone = "combat" | "calm" | "waiting" | "off";
 
-/** What the overlay shows. */
+/** What the overlay's status line shows. */
 export interface OverlayView {
   tone: OverlayTone;
   headline: string;
-  /** Second line: the location, or why there is nothing to show. */
+  /** Where the player is; empty when there is no capture to know it from. */
   place: string;
   /** A fight is being recorded to video. */
   recording: boolean;
@@ -36,26 +45,21 @@ export interface OverlayView {
 
 export function overlayView(status: Status | null, nowUs: number): OverlayView {
   if (status?.mode !== "live") {
-    return {
-      tone: "off",
-      headline: "Not capturing",
-      place: "Combat and location need a running capture",
-      recording: false,
-    };
+    return { tone: "off", headline: "Not capturing", place: "", recording: false };
   }
   if (status.filtering && status.gamePids.length === 0) {
     return {
       tone: "waiting",
       headline: "Waiting for the game",
-      place: placeLabel(status.location),
+      place: placeShort(status.location),
       recording: false,
     };
   }
-  const combat = combatLabel(status.combat, nowUs);
+  const fight = status.combat.current;
   return {
-    tone: combat.inCombat ? "combat" : "calm",
-    headline: combat.text,
-    place: placeLabel(status.location),
+    tone: fight ? "combat" : "calm",
+    headline: fight ? `In combat ${clock(nowUs - fight.startedAtUs)}` : "Out of combat",
+    place: placeShort(status.location),
     recording: status.recording !== null,
   };
 }

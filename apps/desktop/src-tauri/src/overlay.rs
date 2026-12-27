@@ -1,34 +1,51 @@
-//! The overlay window: when it shows, where, and when it takes the mouse.
+//! The overlay window: when it shows, where, and how its widgets are moved.
 //!
 //! The overlay is one transparent window of this app laid exactly over the
-//! part of the game's window the game draws in. It follows that window when
-//! it moves or changes size, and shows only while the game's window is the
-//! one in front: never over another program, never on an empty desktop. Its
-//! page draws a few widgets and leaves the rest see-through.
+//! part of the game's window the game draws in. Its page draws a few
+//! widgets and leaves the rest see-through.
 //!
-//! The mouse passes through it to the game, except while Alt is held and the
-//! cursor is on a widget: then the overlay takes the mouse so the widget can
-//! be dragged. It never takes the keyboard focus, and showing or moving it
-//! never activates it.
+//! **Where it sits.** It is kept right above the game's window in the
+//! stacking order, not above everything: a window in front of the game
+//! covers the overlay as it covers the game, and working in another window
+//! beside the game leaves the overlay where it is. It hides when the game
+//! is minimised or gone, and while the game hides its own interface (an
+//! ultimate's cinematic, a cutscene, a full-screen menu): see
+//! [`watch_hud`].
 //!
-//! The same loop reads the watched keys while the game is in front (see
-//! `nte_engine::WATCHED_KEYS`) and hands them to the engine for the record
-//! of fights. A mouse button that drags a widget is not handed on: the game
-//! never got that click.
+//! **The mouse.** The overlay never takes it: every click goes through to
+//! what is below, always, and the overlay cannot become the window in
+//! front. Widgets are moved by holding Alt and dragging them, which this
+//! loop follows from the outside, by asking Windows where the cursor is
+//! and whether the left button is down. The page is told how far the
+//! widget moved. The click itself still reaches the game, as any click on
+//! the overlay does.
+//!
+//! **Keys.** The same loop reads the watched keys while the game is in
+//! front (see `nte_engine::WATCHED_KEYS`) and hands them to the engine for
+//! the record of fights. With Alt held the game shows its cursor, so a
+//! mouse button then is not an attack and is not handed on.
 //!
 //! Nothing is drawn inside the game, and the game's window is only looked
-//! at: its place is asked of Windows, nothing about it is changed.
+//! at: its place and its position in the stacking order are asked of
+//! Windows, nothing about it is changed.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use nte_engine::{input, window_place, Engine, ScreenRect, WindowId, WindowPlace, WATCHED_KEYS};
+use nte_engine::{
+    chat_icon_area, chat_icon_shows, input, is_topmost, screen, window_above, window_at,
+    window_place, Engine, HudWatch, ScreenRect, WindowId, WindowPlace, WATCHED_KEYS,
+};
+use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::OVERLAY_WINDOW;
 
 /// How often the keys and the game's window are read.
 pub const TICK: Duration = Duration::from_millis(4);
+
+/// How often the game's interface is looked for on screen.
+pub const HUD_EVERY: Duration = Duration::from_millis(66);
 
 /// How often the game's window is looked for among all windows, which is
 /// the costly part; where a known window is, is asked every tick.
@@ -37,6 +54,24 @@ const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// Bits of the key mask that are mouse buttons: the first two watched keys.
 const MOUSE_BUTTONS: u32 = 0b11;
 const LEFT_BUTTON: u32 = 0b01;
+const VK_LEFT_BUTTON: u16 = 0x01;
+
+/// A widget being dragged: which one, by its place in the page's list, and
+/// how far the cursor has moved since it was grabbed, in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Drag {
+    pub widget: usize,
+    pub dx: i32,
+    pub dy: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Grab {
+    widget: usize,
+    from: (i32, i32),
+    now: (i32, i32),
+}
 
 /// What the overlay loop knows.
 pub struct OverlayState {
@@ -45,14 +80,20 @@ pub struct OverlayState {
     /// The game's window as last found, and when it was last looked for.
     window: Option<WindowId>,
     looked: Option<Instant>,
+    /// The game's window and its picture while the overlay could show over
+    /// it: what the interface is looked for in.
+    game: Option<(WindowId, ScreenRect)>,
     /// Where the overlay window was last put; `None` while it is hidden.
     placed: Option<ScreenRect>,
-    /// Whether the overlay takes the mouse, as last applied to the window.
-    takes_mouse: Option<bool>,
+    /// The window was told to let the mouse through. Told once.
+    click_through: bool,
     /// Where the page's widgets are, relative to the overlay's top-left
-    /// corner, in physical pixels.
+    /// corner, in physical pixels. One per widget, in the page's order; a
+    /// widget that is not drawn has no size.
     regions: Vec<ScreenRect>,
     pointer: Pointer,
+    hud: HudWatch,
+    hud_shown: bool,
 }
 
 impl OverlayState {
@@ -61,10 +102,13 @@ impl OverlayState {
             enabled,
             window: None,
             looked: None,
+            game: None,
             placed: None,
-            takes_mouse: None,
+            click_through: false,
             regions: Vec::new(),
             pointer: Pointer::default(),
+            hud: HudWatch::default(),
+            hud_shown: true,
         }
     }
 
@@ -78,8 +122,18 @@ impl OverlayState {
         self.placed.is_some() && self.pointer.alt
     }
 
+    /// The widget being dragged, and how far.
+    pub fn drag(&self) -> Option<Drag> {
+        self.pointer.grab.map(|grab| Drag {
+            widget: grab.widget,
+            dx: grab.now.0 - grab.from.0,
+            dy: grab.now.1 - grab.from.1,
+        })
+    }
+
     /// The page says where its widgets are: rectangles `[x, y, width,
-    /// height]` in its own pixels, `scale` physical pixels each.
+    /// height]` in its own pixels, `scale` physical pixels each, one per
+    /// widget in the page's order.
     pub fn set_regions(&mut self, regions: &[[f64; 4]], scale: f64) {
         let scale = if scale.is_finite() && scale > 0.0 {
             scale
@@ -88,12 +142,18 @@ impl OverlayState {
         };
         self.regions = regions
             .iter()
-            .filter(|region| region.iter().all(|value| value.is_finite()))
-            .map(|&[x, y, width, height]| ScreenRect {
-                x: (x * scale).floor() as i32,
-                y: (y * scale).floor() as i32,
-                width: (width * scale).ceil().max(0.0) as u32,
-                height: (height * scale).ceil().max(0.0) as u32,
+            .map(|region| {
+                let [x, y, width, height] = if region.iter().all(|value| value.is_finite()) {
+                    *region
+                } else {
+                    [0.0; 4]
+                };
+                ScreenRect {
+                    x: (x * scale).floor() as i32,
+                    y: (y * scale).floor() as i32,
+                    width: (width * scale).ceil().max(0.0) as u32,
+                    height: (height * scale).ceil().max(0.0) as u32,
+                }
             })
             .collect();
     }
@@ -104,8 +164,7 @@ impl OverlayState {
 struct Pointer {
     alt: bool,
     button: bool,
-    /// The button went down on a widget with Alt held, and is still down.
-    grabbed: bool,
+    grab: Option<Grab>,
 }
 
 /// One look at the desktop.
@@ -113,46 +172,45 @@ struct Pointer {
 struct Seen {
     enabled: bool,
     place: Option<WindowPlace>,
+    /// The game is drawing its own interface.
+    hud: bool,
     alt: bool,
     button: bool,
     cursor: Option<(i32, i32)>,
+    /// What is under the cursor is the game, not a window in front of it.
+    on_game: bool,
 }
 
-/// What the overlay window should be like.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Want {
-    /// Where it goes; `None` to hide it.
-    rect: Option<ScreenRect>,
-    takes_mouse: bool,
-}
-
-/// Decide where the overlay goes and whether it takes the mouse.
-fn decide(pointer: &mut Pointer, regions: &[ScreenRect], seen: Seen) -> Want {
-    let rect = seen
+/// Decide where the overlay goes (`None` hides it) and follow a drag.
+fn decide(pointer: &mut Pointer, regions: &[ScreenRect], seen: Seen) -> Option<ScreenRect> {
+    let picture = seen
         .place
         .filter(|place| {
-            seen.enabled
-                && place.foreground
-                && !place.minimized
-                && place.client.width > 0
-                && place.client.height > 0
+            seen.enabled && !place.minimized && place.client.width > 0 && place.client.height > 0
         })
         .map(|place| place.client);
-    let over = match (rect, seen.cursor) {
-        (Some(rect), Some((x, y))) => regions
-            .iter()
-            .any(|region| region.contains(x - rect.x, y - rect.y)),
-        _ => false,
-    };
-    let alt = rect.is_some() && seen.alt;
+    let alt = picture.is_some() && seen.alt;
     let pressed = seen.button && !pointer.button;
-    pointer.grabbed = alt && seen.button && (pointer.grabbed || (pressed && over));
+    pointer.grab = match (pointer.grab, picture, seen.cursor) {
+        (Some(grab), Some(_), cursor) if alt && seen.button => Some(Grab {
+            now: cursor.unwrap_or(grab.now),
+            ..grab
+        }),
+        (None, Some(picture), Some((x, y))) if alt && pressed && seen.on_game => regions
+            .iter()
+            .rposition(|region| region.contains(x - picture.x, y - picture.y))
+            .map(|widget| Grab {
+                widget,
+                from: (x, y),
+                now: (x, y),
+            }),
+        _ => None,
+    };
     pointer.alt = alt;
     pointer.button = seen.button;
-    Want {
-        rect,
-        takes_mouse: alt && (over || pointer.grabbed),
-    }
+    // With Alt held it shows whatever the game does with its interface: a
+    // way to get at the widgets if the interface is ever misjudged.
+    picture.filter(|_| seen.hud || alt)
 }
 
 /// The overlay window as Windows names it.
@@ -166,45 +224,96 @@ fn window_id(_overlay: &WebviewWindow) -> Option<WindowId> {
     None
 }
 
-/// Put the overlay window at `rect`, above other windows, or hide it.
-/// `hidden` says it is hidden now. Nothing here activates it: the game
-/// keeps the keyboard.
+/// Put the overlay window at `rect`, right above the game's window, or
+/// hide it. `hidden` says it is hidden now, `moved` that `rect` is new.
+/// Nothing here activates it: the game keeps the keyboard.
 #[cfg(windows)]
-fn place(window: WindowId, rect: Option<ScreenRect>, hidden: bool) {
+fn place(
+    own: WindowId,
+    game: Option<WindowId>,
+    rect: Option<ScreenRect>,
+    hidden: bool,
+    moved: bool,
+) {
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE,
+        SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
     };
-    // SAFETY: `window` is this app's own overlay window, alive as long as the
-    // app; the calls take a window handle and plain numbers.
+    let (Some(game), Some(rect)) = (game, rect) else {
+        if !hidden {
+            // SAFETY: `own` is this app's own overlay window, alive as long
+            // as the app.
+            unsafe { ShowWindow(own as HWND, SW_HIDE) };
+        }
+        return;
+    };
+    let above = window_above(game);
+    let in_order = above == Some(own);
+    if in_order && !moved && !hidden {
+        return;
+    }
+    let game_on_top = is_topmost(game);
+    // SAFETY: as above; the calls take window handles and plain numbers,
+    // and only this app's own window is moved.
     unsafe {
-        match rect {
-            Some(rect) => {
-                // In place before it shows, so it never flashes elsewhere.
-                SetWindowPos(
-                    window as HWND,
-                    HWND_TOPMOST,
-                    rect.x,
-                    rect.y,
-                    rect.width as i32,
-                    rect.height as i32,
-                    SWP_NOACTIVATE,
-                );
-                if hidden {
-                    ShowWindow(window as HWND, SW_SHOWNOACTIVATE);
-                }
-            }
-            None => {
-                ShowWindow(window as HWND, SW_HIDE);
-            }
+        if !game_on_top && is_topmost(own) {
+            SetWindowPos(
+                own as HWND,
+                HWND_NOTOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+        // Below what is right above the game is right above the game.
+        let (after, order) = match above {
+            _ if in_order => (std::ptr::null_mut(), SWP_NOZORDER),
+            Some(above) => (above as HWND, 0),
+            None if game_on_top => (HWND_TOPMOST, 0),
+            None => (HWND_TOP, 0),
+        };
+        // In place before it shows, so it never flashes elsewhere.
+        SetWindowPos(
+            own as HWND,
+            after,
+            rect.x,
+            rect.y,
+            rect.width as i32,
+            rect.height as i32,
+            SWP_NOACTIVATE | order,
+        );
+        if hidden {
+            ShowWindow(own as HWND, SW_SHOWNOACTIVATE);
         }
     }
 }
 
 #[cfg(not(windows))]
-fn place(_window: WindowId, _rect: Option<ScreenRect>, _hidden: bool) {}
+fn place(
+    _own: WindowId,
+    _game: Option<WindowId>,
+    _rect: Option<ScreenRect>,
+    _hidden: bool,
+    _moved: bool,
+) {
+}
 
-/// One turn of the overlay loop: read the keys, follow the game's window.
+/// Why the overlay is not shown, for the log.
+fn why_hidden(state: &OverlayState, found: Option<WindowPlace>) -> &'static str {
+    match found {
+        _ if !state.enabled => "it is switched off",
+        None => "the game has no window",
+        Some(place) if place.minimized => "the game is minimised",
+        Some(_) if !state.hud_shown => "the game hides its interface",
+        Some(_) => "the game's window has no size",
+    }
+}
+
+/// One turn of the overlay loop: read the keys, follow the game's window
+/// and a drag.
 pub fn tick(app: &AppHandle, engine: &Engine, state: &Mutex<OverlayState>) {
     let Some(overlay) = app.get_webview_window(OVERLAY_WINDOW) else {
         return;
@@ -213,6 +322,12 @@ pub fn tick(app: &AppHandle, engine: &Engine, state: &Mutex<OverlayState>) {
         return;
     };
     let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+    if !state.click_through {
+        match overlay.set_ignore_cursor_events(true) {
+            Ok(()) => state.click_through = true,
+            Err(e) => tracing::warn!("could not make the overlay click-through: {e}"),
+        }
+    }
 
     let due = state
         .looked
@@ -226,6 +341,8 @@ pub fn tick(app: &AppHandle, engine: &Engine, state: &Mutex<OverlayState>) {
         // Closed since it was found: look again at the next turn that is due.
         state.window = None;
     }
+    let showable = found.filter(|place| state.enabled && !place.minimized);
+    state.game = state.window.zip(showable.map(|place| place.client));
 
     // Keys are read only while the game is in front; Windows is not asked
     // what is typed into anything else.
@@ -236,39 +353,92 @@ pub fn tick(app: &AppHandle, engine: &Engine, state: &Mutex<OverlayState>) {
     } else {
         0
     };
+    // Alt, and with it the cursor and the left button, are read while the
+    // overlay could show, in front or not: that is how a widget is moved.
+    let alt = showable.is_some() && input::key_down(input::VK_ALT);
+    let button = if in_front {
+        mask & LEFT_BUTTON != 0
+    } else {
+        alt && input::key_down(VK_LEFT_BUTTON)
+    };
+    let cursor = if alt { input::cursor() } else { None };
+    let pressed = alt && button && !state.pointer.button;
+    let on_game = pressed
+        && cursor
+            .and_then(|(x, y)| window_at(x, y))
+            .is_some_and(|under| Some(under) == state.window || under == own);
     let seen = Seen {
         enabled: state.enabled,
         place: found,
-        alt: in_front && input::key_down(input::VK_ALT),
-        button: mask & LEFT_BUTTON != 0,
-        cursor: input::cursor(),
+        hud: state.hud_shown,
+        alt,
+        button,
+        cursor,
+        on_game,
     };
     let regions = std::mem::take(&mut state.regions);
     let want = decide(&mut state.pointer, &regions, seen);
     state.regions = regions;
 
-    // A click the overlay takes never reaches the game.
-    let for_game = if want.takes_mouse {
-        mask & !MOUSE_BUTTONS
-    } else {
-        mask
-    };
+    let for_game = if alt { mask & !MOUSE_BUTTONS } else { mask };
     engine.offer_keys(nte_engine::now_us(), for_game);
 
-    if want.rect != state.placed {
-        place(own, want.rect, state.placed.is_none());
-        match (state.placed, want.rect) {
-            (None, Some(_)) => tracing::info!("the game is in front: overlay shown"),
-            (Some(_), None) => tracing::info!("overlay hidden"),
-            _ => {}
-        }
-        state.placed = want.rect;
+    place(
+        own,
+        state.window,
+        want,
+        state.placed.is_none(),
+        want != state.placed,
+    );
+    match (state.placed, want) {
+        (None, Some(_)) => tracing::info!("overlay shown over the game"),
+        (Some(_), None) => tracing::info!("overlay hidden: {}", why_hidden(&state, found)),
+        _ => {}
     }
-    if state.takes_mouse != Some(want.takes_mouse) {
-        match overlay.set_ignore_cursor_events(!want.takes_mouse) {
-            Ok(()) => state.takes_mouse = Some(want.takes_mouse),
-            Err(e) => tracing::warn!("could not update the overlay window: {e}"),
+    state.placed = want;
+}
+
+/// One look at whether the game is drawing its own interface, so the
+/// overlay can hide with it. Reads a small rectangle of the screen where
+/// the game's chat bubble is; see `nte_engine::chat_icon_shows`.
+pub fn watch_hud(app: &AppHandle, state: &Mutex<OverlayState>) {
+    let own = app
+        .get_webview_window(OVERLAY_WINDOW)
+        .and_then(|overlay| window_id(&overlay));
+    let (game, picture, regions) = {
+        let state = state.lock().unwrap_or_else(|e| e.into_inner());
+        let Some((game, picture)) = state.game else {
+            return;
+        };
+        (game, picture, state.regions.clone())
+    };
+    let found = chat_icon_area(&picture).and_then(|area| {
+        // A widget of the overlay, or another window, is drawn there: what
+        // the game shows cannot be told.
+        let covered = regions.iter().any(|region| {
+            region.width > 0
+                && region.height > 0
+                && ScreenRect {
+                    x: region.x + picture.x,
+                    y: region.y + picture.y,
+                    ..*region
+                }
+                .overlaps(&area)
+        });
+        let under = window_at(
+            area.x + area.width as i32 / 2,
+            area.y + area.height as i32 / 2,
+        );
+        if covered || !(under == Some(game) || (under.is_some() && under == own)) {
+            return None;
         }
+        screen::pixels(area).map(|pixels| chat_icon_shows(&picture, &pixels))
+    });
+    let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+    let shown = state.hud.look(&picture, found);
+    if shown != state.hud_shown {
+        state.hud_shown = shown;
+        tracing::debug!(shown, "the game's interface");
     }
 }
 
@@ -282,15 +452,31 @@ mod tests {
         width: 1920,
         height: 1080,
     };
-    /// A widget 300 by 100 at (40, 200) of the overlay.
-    const WIDGET: ScreenRect = ScreenRect {
-        x: 40,
-        y: 200,
-        width: 300,
-        height: 100,
-    };
-    const ON_WIDGET: Option<(i32, i32)> = Some((2560 + 50, 60 + 210));
-    const OFF_WIDGET: Option<(i32, i32)> = Some((2560 + 900, 60 + 500));
+    /// Two widgets of the overlay; the second has no size (not drawn), the
+    /// third lies partly over the first.
+    const WIDGETS: [ScreenRect; 3] = [
+        ScreenRect {
+            x: 40,
+            y: 200,
+            width: 300,
+            height: 100,
+        },
+        ScreenRect {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+        },
+        ScreenRect {
+            x: 300,
+            y: 250,
+            width: 200,
+            height: 100,
+        },
+    ];
+    const ON_FIRST: Option<(i32, i32)> = Some((2560 + 50, 60 + 210));
+    const ON_BOTH: Option<(i32, i32)> = Some((2560 + 320, 60 + 260));
+    const OFF_WIDGETS: Option<(i32, i32)> = Some((2560 + 900, 60 + 500));
 
     fn seen(alt: bool, button: bool, cursor: Option<(i32, i32)>) -> Seen {
         Seen {
@@ -300,109 +486,132 @@ mod tests {
                 foreground: true,
                 minimized: false,
             }),
+            hud: true,
             alt,
             button,
             cursor,
+            on_game: true,
         }
     }
 
     #[test]
-    fn it_covers_the_game_only_while_the_game_is_in_front() {
+    fn it_covers_the_game_in_front_or_not() {
         let mut pointer = Pointer::default();
-        let shown = decide(&mut pointer, &[WIDGET], seen(false, false, OFF_WIDGET));
-        assert_eq!(shown.rect, Some(GAME));
-        assert!(!shown.takes_mouse);
+        let quiet = seen(false, false, None);
+        assert_eq!(decide(&mut pointer, &WIDGETS, quiet), Some(GAME));
 
-        let mut behind = seen(false, false, OFF_WIDGET);
+        // Another window is the one worked in: the overlay stays. Whether
+        // that window covers it is the stacking order's business.
+        let mut behind = quiet;
         behind.place = behind.place.map(|place| WindowPlace {
             foreground: false,
             ..place
         });
-        assert_eq!(decide(&mut pointer, &[WIDGET], behind).rect, None);
+        assert_eq!(decide(&mut pointer, &WIDGETS, behind), Some(GAME));
 
-        let mut minimized = seen(false, false, OFF_WIDGET);
+        let mut minimized = quiet;
         minimized.place = minimized.place.map(|place| WindowPlace {
             minimized: true,
             ..place
         });
-        assert_eq!(decide(&mut pointer, &[WIDGET], minimized).rect, None);
+        assert_eq!(decide(&mut pointer, &WIDGETS, minimized), None);
 
-        let mut gone = seen(false, false, OFF_WIDGET);
+        let mut gone = quiet;
         gone.place = None;
-        assert_eq!(decide(&mut pointer, &[WIDGET], gone).rect, None);
+        assert_eq!(decide(&mut pointer, &WIDGETS, gone), None);
 
-        let mut off = seen(true, false, ON_WIDGET);
+        let mut off = seen(true, false, ON_FIRST);
         off.enabled = false;
-        let hidden = decide(&mut pointer, &[WIDGET], off);
-        assert_eq!(hidden.rect, None);
-        // Hidden: it takes no mouse, Alt or not.
-        assert!(!hidden.takes_mouse);
+        assert_eq!(decide(&mut pointer, &WIDGETS, off), None);
         assert!(!pointer.alt);
     }
 
     #[test]
-    fn it_takes_the_mouse_only_with_alt_on_a_widget() {
+    fn it_hides_with_the_games_interface_unless_alt_is_held() {
         let mut pointer = Pointer::default();
-        let look = |pointer: &mut Pointer, alt, button, cursor| {
-            decide(pointer, &[WIDGET], seen(alt, button, cursor)).takes_mouse
-        };
-        assert!(!look(&mut pointer, false, false, ON_WIDGET));
-        assert!(!look(&mut pointer, true, false, OFF_WIDGET));
-        assert!(look(&mut pointer, true, false, ON_WIDGET));
-        // The edge of a widget: its left and top are in, right and bottom out.
-        assert!(look(&mut pointer, true, false, Some((2560 + 40, 60 + 200))));
-        assert!(!look(
-            &mut pointer,
-            true,
-            false,
-            Some((2560 + 340, 60 + 200))
-        ));
-        // A click on the game with Alt held goes to the game.
-        assert!(!look(&mut pointer, true, true, OFF_WIDGET));
+        let mut cinematic = seen(false, false, None);
+        cinematic.hud = false;
+        assert_eq!(decide(&mut pointer, &WIDGETS, cinematic), None);
+        cinematic.alt = true;
+        assert_eq!(decide(&mut pointer, &WIDGETS, cinematic), Some(GAME));
+        assert!(pointer.alt);
     }
 
     #[test]
-    fn a_drag_keeps_the_mouse_until_the_button_or_alt_is_let_go() {
+    fn alt_and_a_press_on_a_widget_drag_it() {
         let mut pointer = Pointer::default();
-        let look = |pointer: &mut Pointer, alt, button, cursor| {
-            decide(pointer, &[WIDGET], seen(alt, button, cursor)).takes_mouse
+        let mut look = |alt, button, cursor| {
+            decide(&mut pointer, &WIDGETS, seen(alt, button, cursor));
+            pointer.grab.map(|grab| {
+                (
+                    grab.widget,
+                    grab.now.0 - grab.from.0,
+                    grab.now.1 - grab.from.1,
+                )
+            })
         };
-        assert!(look(&mut pointer, true, false, ON_WIDGET));
-        assert!(look(&mut pointer, true, true, ON_WIDGET));
-        assert!(pointer.grabbed);
-        // The cursor runs ahead of the widget while it is dragged.
-        assert!(look(&mut pointer, true, true, OFF_WIDGET));
-        assert!(!look(&mut pointer, true, false, OFF_WIDGET));
-        assert!(!pointer.grabbed);
+        // Hovering with Alt grabs nothing; neither does a press without it.
+        assert_eq!(look(true, false, ON_FIRST), None);
+        assert_eq!(look(false, true, ON_FIRST), None);
+        assert_eq!(look(false, false, ON_FIRST), None);
+        // The press: the widget under the cursor, not moved yet.
+        assert_eq!(look(true, true, ON_FIRST), Some((0, 0, 0)));
+        // The cursor moves, off the widget too: the drag follows it.
+        assert_eq!(
+            look(true, true, Some((2560 + 150, 60 + 190))),
+            Some((0, 100, -20))
+        );
+        assert_eq!(look(true, true, OFF_WIDGETS), Some((0, 850, 290)));
+        // A turn without a cursor reading keeps the last one.
+        assert_eq!(look(true, true, None), Some((0, 850, 290)));
+        // Letting the button go ends it.
+        assert_eq!(look(true, false, OFF_WIDGETS), None);
 
-        // A button that went down beside a widget does not grab one it is
-        // then moved onto, though the overlay takes the mouse there.
-        assert!(!look(&mut pointer, true, true, OFF_WIDGET));
-        assert!(look(&mut pointer, true, true, ON_WIDGET));
-        assert!(!pointer.grabbed);
-        assert!(!look(&mut pointer, true, false, OFF_WIDGET));
+        // A press beside the widgets grabs nothing, also when the cursor
+        // then moves onto one with the button still down.
+        assert_eq!(look(true, true, OFF_WIDGETS), None);
+        assert_eq!(look(true, true, ON_FIRST), None);
+        assert_eq!(look(true, false, ON_FIRST), None);
 
+        // Where two widgets overlap, the later one is on top.
+        assert_eq!(look(true, true, ON_BOTH), Some((2, 0, 0)));
         // Letting go of Alt ends a drag at once.
-        assert!(look(&mut pointer, true, true, ON_WIDGET));
-        assert!(pointer.grabbed);
-        assert!(!look(&mut pointer, false, true, OFF_WIDGET));
-        assert!(!pointer.grabbed);
+        assert_eq!(look(false, true, ON_BOTH), None);
+        assert_eq!(look(false, false, ON_BOTH), None);
     }
 
     #[test]
-    fn the_pages_rectangles_become_physical_pixels() {
+    fn a_press_on_a_window_in_front_of_the_game_drags_nothing() {
+        let mut pointer = Pointer::default();
+        let mut covered = seen(true, true, ON_FIRST);
+        covered.on_game = false;
+        decide(&mut pointer, &WIDGETS, covered);
+        assert_eq!(pointer.grab, None);
+    }
+
+    #[test]
+    fn the_pages_rectangles_become_physical_pixels_and_keep_their_order() {
         let mut state = OverlayState::new(true);
-        state.set_regions(&[[10.0, 20.5, 100.0, 40.2], [f64::NAN, 0.0, 1.0, 1.0]], 1.5);
+        state.set_regions(&[[f64::NAN, 0.0, 1.0, 1.0], [10.0, 20.5, 100.0, 40.2]], 1.5);
         assert_eq!(
             state.regions,
-            [ScreenRect {
-                x: 15,
-                y: 30,
-                width: 150,
-                height: 61,
-            }]
+            [
+                ScreenRect {
+                    x: 0,
+                    y: 0,
+                    width: 0,
+                    height: 0,
+                },
+                ScreenRect {
+                    x: 15,
+                    y: 30,
+                    width: 150,
+                    height: 61,
+                }
+            ]
         );
         // Not shown yet: nothing can be dragged.
         assert!(!state.movable());
+        assert_eq!(state.drag(), None);
     }
 }

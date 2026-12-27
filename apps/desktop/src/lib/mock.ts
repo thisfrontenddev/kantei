@@ -4,7 +4,7 @@
 
 import type { Backend } from "./backend";
 import { byteToHex } from "./format";
-import { mockOverlayState } from "./mockOverlay";
+import { MOCK_AFTER_FIGHT_US, MOCK_IN_FIGHT_US, mockOverlayState } from "./mockOverlay";
 import { createMockPullReport } from "./mockPulls";
 import type {
   AppInfo,
@@ -214,9 +214,25 @@ export function createMockBackend(): Backend {
   };
 
   // The overlay preview: a made-up fight that repeats, and widgets that can
-  // be dragged while Alt is held, as over the game.
+  // be dragged with the mouse while Alt is held. Over the game the app
+  // follows the mouse itself, because the overlay's window never gets it;
+  // here the page's own mouse events stand in for that.
+  // The page's address can ask for one state, held still, to look at it
+  // without waiting or pressing anything: `?fight=1` in a fight, `?fight=0`
+  // after one, `?movable=1` as while Alt is held.
   const overlaySince = nowUs();
+  const asked = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+  const heldAtUs =
+    asked.get("fight") === "1"
+      ? MOCK_IN_FIGHT_US
+      : asked.get("fight") === "0"
+        ? MOCK_AFTER_FIGHT_US
+        : null;
+  const alwaysMovable = asked.get("movable") === "1";
   let altDown = false;
+  let overlayRegions: [number, number, number, number][] = [];
+  let overlayDrag: { widget: number; fromX: number; fromY: number; dx: number; dy: number } | null =
+    null;
   if (typeof window !== "undefined") {
     window.addEventListener("keydown", (event) => {
       if (event.key === "Alt") {
@@ -225,10 +241,41 @@ export function createMockBackend(): Backend {
       }
     });
     window.addEventListener("keyup", (event) => {
-      if (event.key === "Alt") altDown = false;
+      if (event.key !== "Alt") return;
+      altDown = false;
+      overlayDrag = null;
     });
     window.addEventListener("blur", () => {
       altDown = false;
+      overlayDrag = null;
+    });
+    window.addEventListener("mousedown", (event) => {
+      if (!(altDown || alwaysMovable) || event.button !== 0) return;
+      const widget = overlayRegions.findIndex(
+        ([x, y, width, height]) =>
+          width > 0 &&
+          height > 0 &&
+          event.clientX >= x &&
+          event.clientX < x + width &&
+          event.clientY >= y &&
+          event.clientY < y + height,
+      );
+      if (widget < 0) return;
+      overlayDrag = { widget, fromX: event.clientX, fromY: event.clientY, dx: 0, dy: 0 };
+      event.preventDefault();
+    });
+    window.addEventListener("mousemove", (event) => {
+      if (!overlayDrag) return;
+      // The app reports physical pixels.
+      const ratio = window.devicePixelRatio || 1;
+      overlayDrag = {
+        ...overlayDrag,
+        dx: (event.clientX - overlayDrag.fromX) * ratio,
+        dy: (event.clientY - overlayDrag.fromY) * ratio,
+      };
+    });
+    window.addEventListener("mouseup", () => {
+      overlayDrag = null;
     });
   }
 
@@ -295,8 +342,17 @@ export function createMockBackend(): Backend {
       info = { ...info, overlay: { enabled } };
       return info;
     },
-    overlayState: async () => mockOverlayState(status(), overlaySince, nowUs(), altDown),
-    setOverlayRegions: async () => {},
+    overlayState: async () =>
+      mockOverlayState(
+        status(),
+        overlaySince,
+        heldAtUs === null ? nowUs() : overlaySince + heldAtUs,
+        altDown || alwaysMovable,
+        overlayDrag && { widget: overlayDrag.widget, dx: overlayDrag.dx, dy: overlayDrag.dy },
+      ),
+    setOverlayRegions: async (regions) => {
+      overlayRegions = regions;
+    },
     relaunchElevated: async () => {},
     quit: async () => {},
   };

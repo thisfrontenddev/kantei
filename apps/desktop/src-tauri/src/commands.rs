@@ -17,7 +17,7 @@ use tauri::{AppHandle, State};
 
 use crate::autostart::{self, AutostartStatus};
 use crate::elevation;
-use crate::overlay::OverlayState;
+use crate::overlay::{Drag, OverlayState};
 
 /// Most packets returned by one `poll` call.
 const MAX_POLL_PACKETS: usize = 5_000;
@@ -205,6 +205,8 @@ pub struct OverlayView {
     shown: bool,
     /// Alt is held over the game: widgets can be dragged.
     movable: bool,
+    /// The widget being dragged, and how far.
+    drag: Option<Drag>,
     /// Now, on the clock the log's times are on.
     now_us: i64,
 }
@@ -212,22 +214,23 @@ pub struct OverlayView {
 /// What the overlay page draws, asked many times a second.
 #[tauri::command(async)]
 pub fn overlay_state(state: State<'_, AppState>) -> CommandResult<OverlayView> {
-    let (shown, movable) = {
+    let (shown, movable, drag) = {
         let overlay = state.overlay.lock().unwrap_or_else(|e| e.into_inner());
-        (overlay.shown(), overlay.movable())
+        (overlay.shown(), overlay.movable(), overlay.drag())
     };
     Ok(OverlayView {
         status: state.engine.status(),
         log: state.engine.combat_log(),
         shown,
         movable,
+        drag,
         now_us: nte_engine::now_us(),
     })
 }
 
-/// The overlay page says where its widgets are, so the overlay takes the
-/// mouse only on them: rectangles `[x, y, width, height]` in the page's own
-/// pixels, each `scale` physical pixels.
+/// The overlay page says where its widgets are, so a press on one with Alt
+/// held drags it: one rectangle `[x, y, width, height]` per widget, in the
+/// page's own order and pixels, each `scale` physical pixels.
 #[tauri::command(async)]
 pub fn set_overlay_regions(
     state: State<'_, AppState>,

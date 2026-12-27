@@ -39,12 +39,13 @@ export interface Backend {
   pullReport(session: number | null): Promise<PullReport>;
   /** Switch the overlay on or off; the setting is kept. */
   setOverlay(visible: boolean): Promise<AppInfo>;
-  /** What the overlay page draws: status, keys and the latest fights. */
+  /** What the overlay page draws: status, keys, the latest fights and a drag in progress. */
   overlayState(): Promise<OverlayState>;
   /**
-   * Tell the app where the overlay's widgets are, as `[x, y, width, height]`
-   * in page pixels of `scale` physical pixels: the overlay takes the mouse
-   * only there, and only while Alt is held.
+   * Tell the app where the overlay's widgets are: one `[x, y, width, height]`
+   * per widget, in the order of `WIDGETS`, in page pixels of `scale` physical
+   * pixels, and zeros for a widget that is not drawn. The app uses them to
+   * tell which widget the mouse grabs while Alt is held.
    */
   setOverlayRegions(regions: [number, number, number, number][], scale: number): Promise<void>;
   relaunchElevated(): Promise<void>;

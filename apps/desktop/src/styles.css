@@ -21,6 +21,8 @@
   --color-critical: #dc3c3d;
   --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  /* The overlay: the red-orange the game uses for boss bars and alerts. */
+  --color-hud-hot: #ff5a36;
 }
 
 html,
@@ -49,6 +51,649 @@ html.overlay,
 html.overlay body {
   background: transparent;
   overflow: hidden;
+}
+
+/*
+ * The overlay. Sizes are in rem: the page sets the root size from the height
+ * of the game's window, so the overlay scales like the game's own interface.
+ * Bahnschrift ships with Windows and is the nearest system face to the
+ * game's condensed one; it is a look-alike, not the game's font.
+ *
+ * The markup is the same for every look; `data-style` on the root picks one
+ * (lib/hudStyle.ts). The rules up to "Looks" are the layout they share and
+ * the first look, "Floating".
+ */
+html.overlay {
+  /* Not "dark": inside a frame that would paint an opaque canvas behind the page. */
+  color-scheme: normal;
+}
+
+html.overlay body {
+  font-size: 1rem;
+}
+
+.hud {
+  --hud-hot: var(--color-hud-hot);
+  --hud-dim: rgb(255 255 255 / 0.8);
+  /* The dark edge that keeps white text and marks readable on any picture. */
+  --hud-edge:
+    0 0 0.125rem rgb(0 0 0 / 0.95), 0 0.0625rem 0.1875rem rgb(0 0 0 / 0.85),
+    0 0 0.5rem rgb(0 0 0 / 0.5);
+  --hud-mark: 0 0 0.125rem rgb(0 0 0 / 0.8), 0 0.0625rem 0.25rem rgb(0 0 0 / 0.45);
+  --hud-track: rgb(0 0 0 / 0.5);
+  --hud-fill: #fff;
+  --hud-key: rgb(0 0 0 / 0.5);
+  --hud-key-ink: #fff;
+  --hud-key-down: #fff;
+  --hud-key-down-ink: #000;
+
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 150ms;
+  color: #fff;
+  font-family: "Bahnschrift", "Segoe UI", system-ui, sans-serif;
+  font-stretch: 87.5%;
+  text-shadow: var(--hud-edge);
+}
+
+/* Hidden with the game's own interface, as during an ultimate's cinematic. */
+.hud[data-shown] {
+  opacity: 1;
+}
+
+.hud-widget {
+  position: absolute;
+  border-radius: 0.375rem;
+}
+
+.hud-widget:empty {
+  display: none;
+}
+
+/* While Alt is held: what can be grabbed, and what is being dragged. */
+.hud-widget[data-movable] {
+  outline: 1px dashed rgb(255 255 255 / 0.85);
+  background-color: rgb(0 0 0 / 0.35);
+}
+
+.hud-widget[data-dragging] {
+  outline-style: solid;
+  background-color: rgb(0 0 0 / 0.55);
+}
+
+/* Figures, as the game writes its health and damage numbers: bold, italic, condensed. */
+.hud-figure {
+  font-style: italic;
+  font-weight: 700;
+  font-stretch: 75%;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-dot {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--hud-mark);
+}
+
+.hud-dot[data-tone="combat"] {
+  background: var(--hud-hot);
+}
+
+.hud-dot[data-tone="waiting"],
+.hud-dot[data-tone="off"] {
+  background: rgb(255 255 255 / 0.5);
+}
+
+/* The status line. */
+.hud-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.125rem 0.375rem;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hud-headline {
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-place {
+  font-weight: 400;
+  color: var(--hud-dim);
+}
+
+.hud-rec {
+  border-radius: 0.25rem;
+  padding: 0 0.375rem;
+  background: var(--hud-hot);
+  box-shadow: var(--hud-mark);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+  text-shadow: none;
+}
+
+/* The damage meter. */
+.hud-meter,
+.hud-placeholder {
+  width: 20rem;
+}
+
+.hud-meter {
+  padding: 0.25rem 0.375rem;
+}
+
+.hud-placeholder {
+  display: flex;
+  height: 5rem;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  color: var(--hud-dim);
+}
+
+.hud-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  line-height: 1.75rem;
+  white-space: nowrap;
+}
+
+.hud-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.hud-title .hud-dot {
+  align-self: center;
+  width: 0.5rem;
+  height: 0.5rem;
+}
+
+.hud-time {
+  font-size: 1rem;
+}
+
+.hud-sum {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.hud-total {
+  font-size: 1.5rem;
+}
+
+.hud-rate {
+  font-size: 0.9375rem;
+  color: var(--hud-dim);
+}
+
+.hud-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.125rem;
+}
+
+.hud-row-text,
+.hud-action {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  white-space: nowrap;
+}
+
+.hud-name,
+.hud-who,
+.hud-section {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-name,
+.hud-who {
+  font-weight: 600;
+}
+
+.hud-damage {
+  margin-left: auto;
+  font-size: 0.9375rem;
+}
+
+.hud-share {
+  width: 2.375rem;
+  text-align: right;
+  color: var(--hud-dim);
+}
+
+.hud-bar {
+  height: 0.1875rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--hud-track);
+  box-shadow: var(--hud-mark);
+}
+
+.hud-bar-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--hud-fill);
+}
+
+.hud-actions {
+  margin-top: 0.375rem;
+}
+
+.hud-who {
+  flex: none;
+  width: 4rem;
+}
+
+.hud-section {
+  color: rgb(255 255 255 / 0.88);
+}
+
+.hud-hits {
+  flex: none;
+  margin-left: auto;
+  color: var(--hud-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-action-damage {
+  flex: none;
+  width: 4.5rem;
+  text-align: right;
+}
+
+.hud-earlier {
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  color: var(--hud-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The keys. */
+.hud-keys {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+}
+
+.hud-key {
+  min-width: 1.75rem;
+  border-radius: 0.375rem;
+  padding: 0 0.5rem;
+  background: var(--hud-key);
+  box-shadow: var(--hud-mark);
+  color: var(--hud-key-ink);
+  font-size: 0.875rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  text-align: center;
+  text-shadow: none;
+  white-space: nowrap;
+}
+
+.hud-key[data-down] {
+  background: var(--hud-key-down);
+  color: var(--hud-key-down-ink);
+}
+
+/*
+ * Looks.
+ *
+ * b, "Glass": the same on soft dark plates, upright figures. A plate blurs
+ * what the page itself draws behind it; over the game it is see-through
+ * only, because a window cannot blur another program's picture.
+ */
+.hud[data-style="b"] {
+  --hud-mark: none;
+  --hud-track: rgb(255 255 255 / 0.16);
+  --hud-key: rgb(255 255 255 / 0.1);
+  font-stretch: 100%;
+  text-shadow: none;
+}
+
+.hud[data-style="b"] .hud-widget {
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 0.75rem;
+  background-color: rgb(14 16 22 / 0.62);
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.3);
+  backdrop-filter: blur(0.75rem) saturate(1.2);
+}
+
+.hud[data-style="b"] .hud-figure {
+  font-style: normal;
+  font-stretch: 87.5%;
+}
+
+.hud[data-style="b"] .hud-status {
+  padding: 0.25rem 0.75rem;
+}
+
+.hud[data-style="b"] .hud-meter {
+  padding: 0.375rem 0.75rem 0.5rem;
+}
+
+.hud[data-style="b"] .hud-keys {
+  padding: 0.375rem;
+}
+
+.hud[data-style="b"] .hud-key {
+  border: 1px solid rgb(255 255 255 / 0.16);
+  line-height: 1.375rem;
+}
+
+.hud[data-style="b"] .hud-bar {
+  height: 0.25rem;
+}
+
+.hud[data-style="b"] .hud-rec {
+  border-radius: 1rem;
+}
+
+/*
+ * c, "Tracker": like the game's list of objectives. An accent line down the
+ * left, a diamond marker by each title, and a shade that fades out to the
+ * right in place of a plate.
+ */
+.hud[data-style="c"] {
+  --hud-accent: #f2d27a;
+  --hud-mark: none;
+  --hud-track: rgb(255 255 255 / 0.2);
+  --hud-fill: var(--hud-accent);
+  --hud-key: transparent;
+  --hud-key-down: rgb(242 210 122 / 0.22);
+  --hud-key-down-ink: var(--hud-accent);
+  text-shadow: 0 0.0625rem 0.125rem rgb(0 0 0 / 0.9);
+}
+
+.hud[data-style="c"] .hud-widget {
+  border-left: 0.1875rem solid var(--hud-accent);
+  border-radius: 0;
+  background-image: linear-gradient(
+    90deg,
+    rgb(0 0 0 / 0.64) 0%,
+    rgb(0 0 0 / 0.42) 55%,
+    rgb(0 0 0 / 0) 100%
+  );
+}
+
+.hud[data-style="c"] .hud-status {
+  padding: 0.1875rem 2.5rem 0.1875rem 0.625rem;
+}
+
+.hud[data-style="c"] .hud-meter {
+  width: 23rem;
+  padding: 0.25rem 2.5rem 0.375rem 0.625rem;
+}
+
+.hud[data-style="c"] .hud-keys {
+  padding: 0.25rem 2.5rem 0.3125rem 0.625rem;
+}
+
+.hud[data-style="c"] .hud-dot {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 0;
+  background: var(--hud-accent);
+  transform: rotate(45deg);
+}
+
+.hud[data-style="c"] .hud-dot[data-tone="combat"] {
+  background: var(--hud-hot);
+}
+
+.hud[data-style="c"] .hud-dot[data-tone="off"],
+.hud[data-style="c"] .hud-dot[data-tone="waiting"] {
+  background: rgb(255 255 255 / 0.5);
+}
+
+.hud[data-style="c"] .hud-headline,
+.hud[data-style="c"] .hud-title-text {
+  color: var(--hud-accent);
+}
+
+.hud[data-style="c"] .hud-title-text {
+  font-size: 0.8125rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.hud[data-style="c"] .hud-figure {
+  font-style: normal;
+}
+
+.hud[data-style="c"] .hud-bar {
+  height: 0.125rem;
+  border-radius: 0;
+}
+
+.hud[data-style="c"] .hud-key {
+  min-width: 1.5rem;
+  border-bottom: 0.125rem solid rgb(255 255 255 / 0.35);
+  border-radius: 0;
+  padding: 0 0.375rem;
+  line-height: 1.375rem;
+  text-shadow: inherit;
+}
+
+.hud[data-style="c"] .hud-key[data-down] {
+  border-bottom-color: var(--hud-accent);
+}
+
+.hud[data-style="c"] .hud-rec {
+  padding: 0;
+  background: none;
+  color: var(--hud-hot);
+  text-shadow: inherit;
+}
+
+/*
+ * d, "Banner": like the game's boss banner. Dark plates with slanted ends
+ * and a red-orange edge, upper-case italic headings, bars and keys cut at
+ * the same slant.
+ */
+.hud[data-style="d"] {
+  --hud-slant: 0.875rem;
+  --hud-mark: none;
+  --hud-track: rgb(255 255 255 / 0.14);
+  --hud-fill: linear-gradient(90deg, var(--hud-hot), #ff9d80);
+  --hud-key: rgb(255 255 255 / 0.12);
+  --hud-key-down: var(--hud-hot);
+  --hud-key-down-ink: #fff;
+  text-shadow: none;
+}
+
+.hud[data-style="d"] .hud-widget {
+  isolation: isolate;
+  border-radius: 0;
+}
+
+/* The plate, then its edge: both cut by the same slant whatever the widget's height. */
+.hud[data-style="d"] .hud-widget::before,
+.hud[data-style="d"] .hud-widget::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: "";
+}
+
+.hud[data-style="d"] .hud-widget::before {
+  background: linear-gradient(90deg, rgb(12 12 16 / 0.9), rgb(12 12 16 / 0.72));
+  clip-path: polygon(var(--hud-slant) 0, 100% 0, calc(100% - var(--hud-slant)) 100%, 0 100%);
+}
+
+.hud[data-style="d"] .hud-widget::after {
+  background: var(--hud-hot);
+  clip-path: polygon(var(--hud-slant) 0, calc(var(--hud-slant) + 0.25rem) 0, 0.25rem 100%, 0 100%);
+}
+
+.hud[data-style="d"] .hud-status {
+  padding: 0.1875rem 1.5rem 0.1875rem 1.5rem;
+}
+
+.hud[data-style="d"] .hud-meter {
+  width: 22rem;
+  padding: 0.25rem 1.5rem 0.375rem 1.5rem;
+}
+
+.hud[data-style="d"] .hud-keys {
+  padding: 0.3125rem 1.5rem;
+}
+
+.hud[data-style="d"] .hud-headline,
+.hud[data-style="d"] .hud-title-text {
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.hud[data-style="d"] .hud-dot {
+  width: 0.3125rem;
+  height: 0.875rem;
+  border-radius: 0;
+  transform: skewX(-20deg);
+}
+
+.hud[data-style="d"] .hud-bar {
+  height: 0.3125rem;
+  border-radius: 0;
+  transform: skewX(-35deg);
+}
+
+.hud[data-style="d"] .hud-key,
+.hud[data-style="d"] .hud-rec {
+  border-radius: 0;
+  transform: skewX(-14deg);
+}
+
+.hud[data-style="d"] .hud-key {
+  line-height: 1.375rem;
+}
+
+/*
+ * e, "Minimal": the least possible. A tiny status line, the fight as its
+ * rate and total with a hairline per character, the keys as small chips.
+ * No title, no actions, no earlier fight.
+ */
+.hud[data-style="e"] {
+  --hud-mark: none;
+  --hud-track: rgb(255 255 255 / 0.28);
+  --hud-key: rgb(0 0 0 / 0.4);
+}
+
+.hud[data-style="e"] .hud-title,
+.hud[data-style="e"] .hud-actions,
+.hud[data-style="e"] .hud-earlier,
+.hud[data-style="e"] .hud-damage {
+  display: none;
+}
+
+.hud[data-style="e"] .hud-status {
+  gap: 0.375rem;
+  padding: 0 0.25rem;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  font-weight: 500;
+}
+
+.hud[data-style="e"] .hud-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+}
+
+.hud[data-style="e"] .hud-rec {
+  padding: 0;
+  background: none;
+  color: var(--hud-hot);
+  font-size: 0.6875rem;
+  line-height: 1.125rem;
+  text-shadow: inherit;
+}
+
+.hud[data-style="e"] .hud-meter {
+  width: 11rem;
+  padding: 0 0.25rem 0.125rem;
+}
+
+.hud[data-style="e"] .hud-head {
+  justify-content: flex-start;
+  line-height: 1.25rem;
+}
+
+.hud[data-style="e"] .hud-sum {
+  gap: 0.3125rem;
+}
+
+.hud[data-style="e"] .hud-rate {
+  order: -1;
+  font-size: 0.875rem;
+  color: #fff;
+}
+
+.hud[data-style="e"] .hud-total {
+  font-size: 0.875rem;
+  color: var(--hud-dim);
+}
+
+.hud[data-style="e"] .hud-total::before {
+  content: "· ";
+}
+
+.hud[data-style="e"] .hud-rows {
+  gap: 0.125rem;
+  margin-top: 0;
+}
+
+.hud[data-style="e"] .hud-row-text {
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.hud[data-style="e"] .hud-share {
+  margin-left: auto;
+}
+
+.hud[data-style="e"] .hud-bar {
+  height: 1px;
+}
+
+.hud[data-style="e"] .hud-keys {
+  gap: 0.125rem;
+  padding: 0.125rem 0.25rem;
+}
+
+.hud[data-style="e"] .hud-key {
+  min-width: 1.125rem;
+  border-radius: 0.1875rem;
+  padding: 0 0.25rem;
+  font-size: 0.6875rem;
+  line-height: 1rem;
 }
 
 button {
