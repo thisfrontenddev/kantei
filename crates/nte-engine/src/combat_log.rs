@@ -397,6 +397,31 @@ pub struct ActionView {
     pub targets: Vec<TargetView>,
 }
 
+/// Damage one character dealt in a fight, with how often it was critical.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DealtView {
+    pub name: String,
+    pub damage: i64,
+    pub hits: u32,
+    /// Hits that rolled for a critical one, and how many were: Break
+    /// damage and the few hits without a calculation do not roll.
+    pub rolled: u32,
+    pub critical: u32,
+}
+
+/// The Break bar of the enemy the player's characters hit last.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BreakView {
+    pub target: String,
+    pub left: f32,
+    pub max: Option<f32>,
+    /// The bar was emptied and no hit has taken from it since: the enemy is
+    /// Broken, or its bar has filled up again unseen.
+    pub broken: bool,
+}
+
 /// What the overlay shows of one fight.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -406,7 +431,11 @@ pub struct FightView {
     pub ended_at_us: Option<i64>,
     pub hits: u32,
     pub damage: i64,
-    pub dealt: Vec<Dealt>,
+    pub dealt: Vec<DealtView>,
+    /// See [`BreakView`]; `None` until a hit takes from a Break bar.
+    pub break_bar: Option<BreakView>,
+    /// How many times an enemy's Break bar was emptied.
+    pub breaks: u32,
     /// See [`FightLog::paused_us`] and [`FightLog::paused_since_us`].
     pub paused_us: i64,
     pub paused_since_us: Option<i64>,
@@ -415,6 +444,56 @@ pub struct FightView {
     pub paused_before_hit_us: i64,
     /// The latest actions, oldest first; only for the newest fight.
     pub actions: Vec<ActionView>,
+}
+
+/// A fight's damage per character with the critical hits counted, the Break
+/// bar hit last and how often a bar was emptied, from the fight's entries.
+/// In a fight so long that its first entries were dropped, the critical
+/// counts are of the entries kept.
+fn rolls_and_breaks(fight: &FightLog) -> (Vec<DealtView>, Option<BreakView>, u32) {
+    let mut dealt: Vec<DealtView> = fight
+        .dealt
+        .iter()
+        .map(|dealt| DealtView {
+            name: dealt.name.clone(),
+            damage: dealt.damage,
+            hits: dealt.hits,
+            rolled: 0,
+            critical: 0,
+        })
+        .collect();
+    let mut bar = None;
+    let mut breaks = 0;
+    for entry in &fight.entries {
+        let What::Hit {
+            attacker,
+            target,
+            by_player: true,
+            critical,
+            break_bar,
+            ..
+        } = &entry.what
+        else {
+            continue;
+        };
+        if let (Some(critical), Some(dealt)) = (
+            critical,
+            dealt.iter_mut().find(|dealt| dealt.name == *attacker),
+        ) {
+            dealt.rolled += 1;
+            dealt.critical += u32::from(*critical);
+        }
+        if let Some(taken) = break_bar {
+            breaks += u32::from(taken.emptied);
+            bar = Some(BreakView {
+                target: target.clone(),
+                left: taken.left,
+                max: taken.max,
+                broken: taken.emptied,
+            });
+        }
+    }
+    (dealt, bar, breaks)
 }
 
 /// What the overlay shows of the record.
@@ -867,13 +946,16 @@ impl CombatLog {
                 };
                 let skip = actions.len().saturating_sub(VIEW_ACTIONS);
                 actions.drain(..skip);
+                let (dealt, break_bar, breaks) = rolls_and_breaks(fight);
                 FightView {
                     index: fight.index,
                     started_at_us: fight.started_at_us,
                     ended_at_us: fight.ended_at_us,
                     hits: fight.hits,
                     damage: fight.damage,
-                    dealt: fight.dealt.clone(),
+                    dealt,
+                    break_bar,
+                    breaks,
                     paused_us: fight.paused_us,
                     paused_since_us: fight.paused_since_us,
                     first_hit_us: fight.first_hit_us,
@@ -1461,5 +1543,44 @@ mod tests {
         assert_eq!(json["entries"][0]["kind"], "input");
         assert_eq!(json["entries"][0]["key"], "LMB");
         assert_eq!(json["entries"][2]["attacker"], "Zankou");
+    }
+
+    #[test]
+    fn the_view_counts_critical_hits_and_follows_the_break_bar() {
+        let mut log = CombatLog::new(Names::builtin());
+        log.fight_started(&fight(10 * SECOND, None), None);
+        let bar = |left: f32, emptied: bool| BreakBar {
+            taken: Some(0.9),
+            hits: 1,
+            left,
+            max: Some(70.0),
+            emptied,
+        };
+        let mut first = hit(11 * SECOND, zankou(), monster(1), 100, None);
+        first.critical = Some(true);
+        first.break_bar = Some(bar(69.1, false));
+        log.hit(&first);
+        let mut second = hit(12 * SECOND, zankou(), monster(1), 100, None);
+        second.critical = Some(false);
+        log.hit(&second);
+        // One that did not roll, such as Break damage.
+        log.hit(&hit(13 * SECOND, zankou(), monster(1), 100, None));
+        let view = log.view();
+        let shown = &view.fights[0];
+        assert_eq!((shown.dealt[0].hits, shown.dealt[0].rolled), (3, 2));
+        assert_eq!(shown.dealt[0].critical, 1);
+        let seen = shown.break_bar.as_ref().unwrap();
+        assert_eq!(
+            (seen.left, seen.max, seen.broken),
+            (69.1, Some(70.0), false)
+        );
+        assert_eq!(shown.breaks, 0);
+
+        let mut last = hit(14 * SECOND, zankou(), monster(1), 1, None);
+        last.break_bar = Some(bar(0.0, true));
+        log.hit(&last);
+        let view = log.view();
+        assert!(view.fights[0].break_bar.as_ref().unwrap().broken);
+        assert_eq!(view.fights[0].breaks, 1);
     }
 }

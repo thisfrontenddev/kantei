@@ -136,7 +136,14 @@ function fightAt(index: number, startUs: number, nowUs: number, newest: boolean)
     const sum = dealt.get(action.character) ?? { damage: 0, hits: 0 };
     dealt.set(action.character, { damage: sum.damage + step.damage, hits: sum.hits + 1 });
   }
-  const totals = [...dealt].map(([name, sum]) => ({ name, ...sum }));
+  const totals = [...dealt].map(([name, sum]) => ({
+    name,
+    ...sum,
+    rolled: sum.hits,
+    critical: Math.round(sum.hits * 0.64),
+  }));
+  const hitsSoFar = totals.reduce((sum, one) => sum + one.hits, 0);
+  const left = 40 - ((hitsSoFar * 1.7) % 40);
   return {
     index,
     startedAtUs: startUs,
@@ -146,6 +153,9 @@ function fightAt(index: number, startUs: number, nowUs: number, newest: boolean)
     dealt: totals,
     firstHitUs,
     pausedBeforeHitUs: 0,
+    breakBar:
+      hitsSoFar > 0 ? { target: "Octowpus", left, max: 40, broken: hitsSoFar % 24 === 23 } : null,
+    breaks: Math.floor((hitsSoFar * 1.7) / 40),
     // The app sends an action once it has hit something.
     actions: newest ? actions.filter((action) => action.hits > 0).slice(-VIEW_ACTIONS) : [],
   };
@@ -198,6 +208,8 @@ export function mockOverlayState(
       mode: "live",
       filtering: true,
       gamePids: [4242],
+      // The made-up game is heard all the time.
+      lastPacketUs: nowUs,
       combat: {
         current: current ? asFight(current) : null,
         last: last ? asFight(last) : null,

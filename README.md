@@ -689,7 +689,11 @@ what the app read from the network next to what happened on screen:
 - **Combat**: a damage meter for the newest fight: its number, duration,
   total damage and damage per second (see "Damage per second" below); one
   thin bar per character with its
-  damage and share; then the latest actions, one line each (character, what
+  damage and share, and next to the name how many of its hits were critical
+  ("64% crit", of the hits that rolled: Break damage does not); the Break
+  bar of the enemy hit last, with what is left of it ("62.5 / 70") or
+  "Broken" once it was emptied, until a hit takes from a bar again; then the
+  latest actions, one line each (character, what
   dealt the damage, total damage). An action is the hits of one character
   that the game files under one name ("Flickering Shadow") and that landed
   within 3 seconds of each other. When an action damaged two or more
@@ -1050,14 +1054,27 @@ shows:
   second to minutes, by its length), stacked by character. Shaded: the game
   hid its interface, which the rate does not count. A click scrolls the
   timeline to that moment.
-- **Characters**: damage, share, damage per second, hits.
+- **Characters**: damage, share, damage per second, hits, and the share of
+  critical hits.
 - **Attacks**: the same per character and attack, with average and biggest
   hit. Attacks go by the name the hit's damage effect has (see "What dealt a
   hit").
-- **Enemies**: what each one took and from which attacks, and whether a hit
-  defeated it.
+- **Enemies**: what each one took and from which attacks, whether a hit
+  defeated it, and how many times its Break bar was emptied.
 - **Timeline**: key presses with hold times, skill calls, hits (those your
   characters took too, dimmed), and when the interface was hidden.
+- **Critical hits and Break** (see "Critical hits" and "Break bar"):
+  - "Crit" is the critical hits among those that rolled. Break damage and
+    the few hits without a calculation do not roll, so an attack of those
+    alone has a dash.
+  - "Break" is what the attack's hits took from Break bars, in the bar's own
+    units (the Nestbound Bird's is 70). What several hits took together is
+    counted once, for the last of them.
+  - A dashed line on the chart marks each time a bar was emptied; the
+    timeline tags a critical hit "crit" and the emptying hit "Broken", and a
+    hit's tooltip says what it took and what was left.
+  - A fight stored before these were read has dashes until it is read again
+    from its capture.
 
 Damage per second is the overlay's, from the same functions
 (`lib/combatLog.ts`). A character's is their damage over that same time.
@@ -1293,7 +1310,8 @@ hit only.
 `nte hits` lists it ("Break -0.900 to 68.18 of 70", ", Broken" when the bar was
 emptied) and writes `break_taken`, `break_hits`, `break_left`, `break_max` and
 `break_emptied`; the fight log has `breakBar` with the same on each hit that
-took something.
+took something. The overlay's meter and the Fights page show both (see
+"Overlay" and "Fights page"); neither was seen on a live fight yet.
 
 ### What dealt a hit
 

@@ -112,6 +112,36 @@ export interface MeterRow {
   share: number;
   /** The same in words: `75%`. */
   percent: string;
+  /** How many of its hits were critical, `64% crit`; absent when none rolled. */
+  crit?: string;
+}
+
+/** A Break bar's value: `62.5`, `70`. */
+export function breakAmount(value: number): string {
+  return String(Number(value.toFixed(value < 10 ? 2 : 1)));
+}
+
+export interface BreakLine {
+  target: string;
+  /** `62.5 / 70`, or `Broken`. */
+  text: string;
+  /** What is left of the bar, 0 to 1. */
+  share: number;
+  broken: boolean;
+}
+
+/** The Break bar of the enemy hit last, for the meter. */
+export function breakLine(fight: FightView): BreakLine | null {
+  const bar = fight.breakBar;
+  if (!bar) return null;
+  if (bar.broken) return { target: bar.target, text: "Broken", share: 0, broken: true };
+  const max = bar.max ?? 0;
+  return {
+    target: bar.target,
+    text: max > 0 ? `${breakAmount(bar.left)} / ${breakAmount(max)}` : breakAmount(bar.left),
+    share: max > 0 ? Math.min(1, Math.max(0, bar.left / max)) : 1,
+    broken: false,
+  };
 }
 
 /** How many characters the meter lists: a team. */
@@ -125,11 +155,15 @@ export function meterRows(fight: FightView): MeterRow[] {
     .slice(0, METER_ROWS)
     .map((dealt) => {
       const share = fight.damage > 0 ? Math.min(1, dealt.damage / fight.damage) : 0;
+      const rolled = dealt.rolled ?? 0;
       return {
         name: dealt.name,
         damage: amount(dealt.damage),
         share,
         percent: `${Math.round(share * 100)}%`,
+        ...(rolled > 0
+          ? { crit: `${Math.round(((dealt.critical ?? 0) / rolled) * 100)}% crit` }
+          : {}),
       };
     });
 }

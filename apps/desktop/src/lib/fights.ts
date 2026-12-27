@@ -1,8 +1,15 @@
 // The Fights page's figures: a stored fight's timeline broken down by
 // character, attack, enemy and time.
 
-import { amount, clock, perSecond } from "./combatLog";
-import type { FightEntry, FightHit, FightSummary, FightView, RereadReport } from "./types";
+import { amount, breakAmount, clock, perSecond } from "./combatLog";
+import type {
+  BreakTaken,
+  FightEntry,
+  FightHit,
+  FightSummary,
+  FightView,
+  RereadReport,
+} from "./types";
 
 const SECOND = 1_000_000;
 
@@ -43,13 +50,72 @@ export function attackName(hit: FightHit): string {
   return hit.dealtBy ?? hit.after ?? "Unknown attack";
 }
 
-export interface AttackRow {
+/** Critical hits among the hits that rolled for one. */
+export interface Rolls {
+  rolled: number;
+  critical: number;
+}
+
+/** `64%` of the hits that rolled were critical; a dash when none rolled. */
+export function critText({ rolled, critical }: Rolls): string {
+  return rolled > 0 ? `${Math.round((critical / rolled) * 100)}%` : "–";
+}
+
+function roll(into: Rolls, hit: FightHit) {
+  if (hit.critical === undefined) return;
+  into.rolled += 1;
+  if (hit.critical) into.critical += 1;
+}
+
+/** Each character's critical hits. */
+export function characterRolls(hits: readonly FightHit[]): Map<string, Rolls> {
+  const rolls = new Map<string, Rolls>();
+  for (const hit of hits) {
+    let its = rolls.get(hit.attacker);
+    if (!its) {
+      its = { rolled: 0, critical: 0 };
+      rolls.set(hit.attacker, its);
+    }
+    roll(its, hit);
+  }
+  return rolls;
+}
+
+/** What a hit did to a Break bar: `Break -0.9 to 68.18 of 70`. */
+export function breakText(bar: BreakTaken): string {
+  const of = bar.max === null ? "" : ` of ${breakAmount(bar.max)}`;
+  const shared = bar.hits > 1 ? ` (with ${bar.hits - 1} more)` : "";
+  const taken = bar.taken === null ? "Break" : `Break -${breakAmount(bar.taken)}${shared}`;
+  return bar.emptied
+    ? `${taken}, bar emptied: Broken`
+    : `${taken} to ${breakAmount(bar.left)}${of}`;
+}
+
+/** What was taken from Break bars, as a table cell; a dash for nothing. */
+export function breakTakenText(taken: number): string {
+  return taken > 0 ? breakAmount(taken) : "–";
+}
+
+/** When an enemy's Break bar was emptied, since the fight's start. */
+export function breakMoments(
+  fight: FightSummary,
+  hits: readonly (FightHit & { atUs: number })[],
+): { atUs: number; target: string }[] {
+  return hits
+    .filter((hit) => hit.breakBar?.emptied)
+    .map((hit) => ({ atUs: Math.max(0, hit.atUs - fight.startedAtUs), target: hit.target }));
+}
+
+export interface AttackRow extends Rolls {
   attacker: string;
   attack: string;
   damage: number;
   hits: number;
   average: number;
   biggest: number;
+  /** What its hits took from Break bars, and how many emptied one. */
+  breakTaken: number;
+  emptied: number;
 }
 
 /** Each character's attacks, most damage first. */
@@ -60,9 +126,23 @@ export function attackRows(hits: readonly FightHit[]): AttackRow[] {
     const key = `${hit.attacker}\n${attack}`;
     let row = rows.get(key);
     if (!row) {
-      row = { attacker: hit.attacker, attack, damage: 0, hits: 0, average: 0, biggest: 0 };
+      row = {
+        attacker: hit.attacker,
+        attack,
+        damage: 0,
+        hits: 0,
+        average: 0,
+        biggest: 0,
+        rolled: 0,
+        critical: 0,
+        breakTaken: 0,
+        emptied: 0,
+      };
       rows.set(key, row);
     }
+    roll(row, hit);
+    row.breakTaken += hit.breakBar?.taken ?? 0;
+    if (hit.breakBar?.emptied) row.emptied += 1;
     row.damage += hit.damage;
     row.hits += 1;
     row.average = row.damage / row.hits;
@@ -71,11 +151,14 @@ export function attackRows(hits: readonly FightHit[]): AttackRow[] {
   return [...rows.values()].sort((a, b) => b.damage - a.damage);
 }
 
-export interface EnemyRow {
+export interface EnemyRow extends Rolls {
   name: string;
   damage: number;
   hits: number;
   defeated: boolean;
+  /** What was taken from its Break bar, and how many times it was emptied. */
+  breakTaken: number;
+  emptied: number;
   /** What it was hit by, most damage first. */
   attacks: AttackRow[];
 }
@@ -89,13 +172,22 @@ export function enemyRows(hits: readonly FightHit[]): EnemyRow[] {
     else byEnemy.set(hit.target, [hit]);
   }
   return [...byEnemy]
-    .map(([name, its]) => ({
-      name,
-      damage: its.reduce((sum, hit) => sum + hit.damage, 0),
-      hits: its.length,
-      defeated: its.some((hit) => hit.defeated),
-      attacks: attackRows(its),
-    }))
+    .map(([name, its]) => {
+      const attacks = attackRows(its);
+      const sum = (pick: (row: AttackRow) => number) =>
+        attacks.reduce((total, row) => total + pick(row), 0);
+      return {
+        name,
+        damage: its.reduce((total, hit) => total + hit.damage, 0),
+        hits: its.length,
+        defeated: its.some((hit) => hit.defeated),
+        rolled: sum((row) => row.rolled),
+        critical: sum((row) => row.critical),
+        breakTaken: sum((row) => row.breakTaken),
+        emptied: sum((row) => row.emptied),
+        attacks,
+      };
+    })
     .sort((a, b) => b.damage - a.damage);
 }
 

@@ -10,6 +10,7 @@ import { backend } from "../lib/backend";
 import {
   actionLines,
   amount,
+  breakLine,
   clock,
   earlierLine,
   lastedUs,
@@ -313,6 +314,7 @@ function DamageMeter({ state, movable }: { state: OverlayState | null; movable: 
 
 function Meter({ fight, nowUs }: { fight: FightView; nowUs: number }) {
   const rows = meterRows(fight);
+  const bar = breakLine(fight);
   return (
     <>
       <div className="hud-head">
@@ -335,6 +337,7 @@ function Meter({ fight, nowUs }: { fight: FightView; nowUs: number }) {
           <li key={row.name}>
             <p className="hud-row-text">
               <span className="hud-name">{row.name}</span>
+              {row.crit && <span className="hud-crit">{row.crit}</span>}
               <span className="hud-figure hud-damage">{row.damage}</span>
               <span className="hud-figure hud-share">{row.percent}</span>
             </p>
@@ -344,6 +347,18 @@ function Meter({ fight, nowUs }: { fight: FightView; nowUs: number }) {
           </li>
         ))}
       </ul>
+      {bar && (
+        <div className="hud-break" data-broken={bar.broken ? "" : undefined}>
+          <p className="hud-row-text">
+            <span className="hud-break-label">Break</span>
+            <span className="hud-target-name">{bar.target}</span>
+            <span className="hud-figure hud-break-left">{bar.text}</span>
+          </p>
+          <div className="hud-bar">
+            <div className="hud-bar-fill" style={{ width: `${bar.share * 100}%` }} />
+          </div>
+        </div>
+      )}
       {fight.actions.length > 0 && (
         <ol className="hud-actions">
           {actionLines(fight.actions).map((line) => (
