@@ -142,21 +142,43 @@ export const DEFAULT_COLUMN = {
   stack: ["keys", "status", "combat"],
 } as const satisfies { x: number; bottom: number; gap: number; stack: readonly WidgetId[] };
 
+/**
+ * How the default places are arranged. "column" is the stack above: right
+ * for keys drawn as one row. Keys drawn as a keyboard are several rows
+ * tall, and under the others they would push the meter up into the list of
+ * items picked up. "keysBeside" keeps them in the corner and stands the
+ * other widgets to their right instead, on the same bottom line: a keyboard
+ * is always as wide, so nothing moves when a fight starts or ends.
+ */
+export type Arrangement = "column" | "keysBeside";
+
 /** Where a widget that was never moved goes; null for one that is not drawn. */
-export function defaultPlace(id: WidgetId, sizes: Sizes, viewport: Size): Point | null {
+export function defaultPlace(
+  id: WidgetId,
+  sizes: Sizes,
+  viewport: Size,
+  arrangement: Arrangement = "column",
+): Point | null {
   const size = sizes[id];
   if (!size) return null;
   const gap = DEFAULT_COLUMN.gap * hudScale(viewport);
+  const beside = arrangement === "keysBeside";
+  let left = DEFAULT_COLUMN.x * viewport.width;
   let bottom = DEFAULT_COLUMN.bottom * viewport.height;
+  if (beside && id !== "keys") {
+    const keys = sizes.keys?.width ?? 0;
+    if (keys > 0) left += keys + gap;
+  }
   for (const below of DEFAULT_COLUMN.stack) {
-    if (below === id) break;
+    if (below === id || (beside && id === "keys")) break;
+    if (beside && below === "keys") continue;
     // A widget keeps its room in the column after it has been moved away,
     // so that moving one does not make the others jump.
     const taken = sizes[below]?.height ?? 0;
     if (taken > 0) bottom -= taken + gap;
   }
   return clampToWindow(
-    { x: Math.round(DEFAULT_COLUMN.x * viewport.width), y: Math.round(bottom - size.height) },
+    { x: Math.round(left), y: Math.round(bottom - size.height) },
     size,
     viewport,
   );
@@ -168,11 +190,12 @@ export function placeWidget(
   layout: Layout,
   sizes: Sizes,
   viewport: Size,
+  arrangement: Arrangement = "column",
 ): Point | null {
   const size = sizes[id];
   if (!size) return null;
   const anchor = layout[id];
-  return anchor ? place(anchor, size, viewport) : defaultPlace(id, sizes, viewport);
+  return anchor ? place(anchor, size, viewport) : defaultPlace(id, sizes, viewport, arrangement);
 }
 
 /** A widget being dragged: where it was grabbed, plus how far the cursor has moved. */

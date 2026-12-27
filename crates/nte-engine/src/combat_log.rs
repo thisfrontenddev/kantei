@@ -8,11 +8,16 @@
 //!   game's window is in front and offers that here. A press is listed at
 //!   the moment the key went down, with how long it was held once it is
 //!   released. Only those keys are read, never text. The overlay shows which
-//!   keys are down; presses and hold times go to the record only.
+//!   keys are down; presses and hold times go to the record only. The four
+//!   movement keys are shown and not recorded.
 //! - **Skill calls** of the game client ([`nte_protocol::skills`]), at the
 //!   time the packet left.
 //! - **Hits**, at the time the client reported them when that is known,
 //!   else when the server's answer came.
+//!
+//! A fourth source says when the game hides its own interface during a
+//! fight ([`CombatLog::interface`]): an ultimate's cinematic, mostly. That
+//! time is kept apart, so damage per second can leave it out.
 //!
 //! A fight is opened and closed by the fight tracker
 //! ([`crate::combat::CombatTracker`]), so the sections here are exactly the
@@ -47,9 +52,9 @@ pub struct WatchedKey {
     pub vk: u16,
     /// What the key does with the game's default bindings, when known.
     pub action: Option<&'static str>,
-    /// The overlay shows it. The others are only in the record.
+    /// Its presses go to the record of a fight.
     #[serde(skip)]
-    pub shown: bool,
+    pub recorded: bool,
 }
 
 const fn key(name: &'static str, vk: u16, action: &'static str) -> WatchedKey {
@@ -57,7 +62,7 @@ const fn key(name: &'static str, vk: u16, action: &'static str) -> WatchedKey {
         name,
         vk,
         action: Some(action),
-        shown: true,
+        recorded: true,
     }
 }
 
@@ -66,7 +71,16 @@ const fn logged(name: &'static str, vk: u16) -> WatchedKey {
         name,
         vk,
         action: None,
-        shown: false,
+        recorded: true,
+    }
+}
+
+const fn moves(name: &'static str, vk: u16) -> WatchedKey {
+    WatchedKey {
+        name,
+        vk,
+        action: Some("Move"),
+        recorded: false,
     }
 }
 
@@ -75,8 +89,11 @@ const fn logged(name: &'static str, vk: u16) -> WatchedKey {
 ///
 /// The actions are the game's default bindings as its player described
 /// them; the game's own interface shows the same letters on its buttons.
-/// Space, T and G are on that interface too, without a known action here:
-/// they are recorded and not shown.
+/// Space, T and G are on that interface too, without a known action here.
+/// W, A, S and D move the character: the overlay can draw them, the record
+/// of a fight leaves them out.
+///
+/// The overlay is given all of them, in this order, and picks by name.
 pub const WATCHED_KEYS: &[WatchedKey] = &[
     key("LMB", 0x01, "Basic attack"),
     key("RMB", 0x02, "Dodge"),
@@ -90,6 +107,10 @@ pub const WATCHED_KEYS: &[WatchedKey] = &[
     logged("Space", 0x20),
     logged("T", 0x54),
     logged("G", 0x47),
+    moves("W", 0x57),
+    moves("A", 0x41),
+    moves("S", 0x53),
+    moves("D", 0x44),
 ];
 
 /// A basic attack held this long is the held ("branch") attack, not a tap.
@@ -151,6 +172,8 @@ pub enum What {
         /// Dealt by one of the player's characters to something else.
         by_player: bool,
     },
+    /// The game hid its own interface, or showed it again.
+    Interface { shown: bool },
 }
 
 /// Damage one character dealt in a fight.
@@ -176,6 +199,11 @@ pub struct FightLog {
     pub hits: u32,
     pub damage: i64,
     pub dealt: Vec<Dealt>,
+    /// How long the game hid its interface during the fight, hides that
+    /// have ended only.
+    pub paused_us: i64,
+    /// Since when it is hidden, while it is.
+    pub paused_since_us: Option<i64>,
     pub entries: Vec<Entry>,
     /// Entries dropped from the front of a very long fight.
     pub dropped: u32,
@@ -191,8 +219,23 @@ impl FightLog {
             hits: 0,
             damage: 0,
             dealt: Vec::new(),
+            paused_us: 0,
+            paused_since_us: None,
             entries: Vec::new(),
             dropped: 0,
+        }
+    }
+
+    /// The game's interface went away.
+    fn pause(&mut self, at_us: i64) {
+        self.paused_since_us
+            .get_or_insert(at_us.max(self.started_at_us));
+    }
+
+    /// It is back, or the fight is over.
+    fn resume(&mut self, at_us: i64) {
+        if let Some(since) = self.paused_since_us.take() {
+            self.paused_us += (at_us - since).max(0);
         }
     }
 
@@ -244,6 +287,9 @@ pub struct FightView {
     pub hits: u32,
     pub damage: i64,
     pub dealt: Vec<Dealt>,
+    /// See [`FightLog::paused_us`] and [`FightLog::paused_since_us`].
+    pub paused_us: i64,
+    pub paused_since_us: Option<i64>,
     /// The latest actions, oldest first; only for the newest fight.
     pub actions: Vec<ActionView>,
 }
@@ -252,7 +298,8 @@ pub struct FightView {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CombatLogView {
-    /// The keys the overlay shows, and whether each is down.
+    /// Every watched key, in the order of [`WATCHED_KEYS`], and whether
+    /// each is down.
     pub keys: Vec<KeyView>,
     /// The latest fights, oldest first.
     pub fights: Vec<FightView>,
@@ -276,6 +323,8 @@ pub struct CombatLog {
     /// A fight is on: the last of `fights`.
     fighting: bool,
     fights_seen: u32,
+    /// The game draws its own interface, as far as the app has seen.
+    interface_shown: bool,
     /// Whose part of a character is whose, as last told.
     owners: HashMap<u32, String>,
     /// Everything that is not a character, in the order it first showed.
@@ -292,6 +341,7 @@ impl CombatLog {
             fights: VecDeque::new(),
             fighting: false,
             fights_seen: 0,
+            interface_shown: true,
             owners: HashMap::new(),
             others: Vec::new(),
         }
@@ -360,6 +410,9 @@ impl CombatLog {
             match (self.down[index], is_down) {
                 (None, true) => {
                     self.down[index] = Some(now_us);
+                    if !key.recorded {
+                        continue;
+                    }
                     let entry = Entry {
                         at_us: now_us,
                         what: What::Input {
@@ -390,6 +443,28 @@ impl CombatLog {
                 _ => {}
             }
         }
+    }
+
+    /// Whether the game draws its own interface, as the app sees it on
+    /// screen. During a fight it goes away for an ultimate's cinematic (and
+    /// behind a full-screen menu); the fight's record keeps that time apart.
+    pub fn interface(&mut self, at_us: i64, shown: bool) {
+        if shown == self.interface_shown {
+            return;
+        }
+        self.interface_shown = shown;
+        let Some(fight) = self.current() else {
+            return;
+        };
+        if shown {
+            fight.resume(at_us);
+        } else {
+            fight.pause(at_us);
+        }
+        fight.insert(Entry {
+            at_us: at_us.max(fight.started_at_us),
+            what: What::Interface { shown },
+        });
     }
 
     /// Whose each part of a character is, as far as the hit tracker knows.
@@ -463,6 +538,9 @@ impl CombatLog {
     pub fn fight_started(&mut self, fight: &Fight, place: Option<Place>) {
         self.fights_seen += 1;
         let mut log = FightLog::new(self.fights_seen, fight, place);
+        if !self.interface_shown {
+            log.pause(fight.started_at_us);
+        }
         let from = fight.started_at_us - LEAD_US;
         for entry in self.recent.drain(..) {
             if entry.at_us >= from {
@@ -484,6 +562,9 @@ impl CombatLog {
         self.fighting = false;
         if let Some(log) = self.fights.back_mut() {
             log.ended_at_us = fight.ended_at_us;
+            if let Some(ended) = fight.ended_at_us {
+                log.resume(ended);
+            }
         }
         self.save_last();
     }
@@ -503,6 +584,8 @@ impl CombatLog {
             ended_at_us: fight.ended_at_us,
             hits: fight.hits,
             damage: fight.damage,
+            paused_us: fight.paused_us,
+            paused_since_us: fight.paused_since_us,
             dropped: fight.dropped,
         }
     }
@@ -604,7 +687,6 @@ impl CombatLog {
         let keys = WATCHED_KEYS
             .iter()
             .zip(&self.down)
-            .filter(|(key, _)| key.shown)
             .map(|(key, down)| KeyView {
                 name: key.name,
                 down: down.is_some(),
@@ -631,6 +713,8 @@ impl CombatLog {
                     hits: fight.hits,
                     damage: fight.damage,
                     dealt: fight.dealt.clone(),
+                    paused_us: fight.paused_us,
+                    paused_since_us: fight.paused_since_us,
                     actions,
                 }
             })
@@ -734,6 +818,7 @@ mod tests {
                     damage,
                     ..
                 } => format!("{attacker} -> {target} {damage}"),
+                What::Interface { shown } => format!("interface {shown}"),
             })
             .collect()
     }
@@ -762,14 +847,13 @@ mod tests {
     }
 
     #[test]
-    fn the_overlay_shows_the_bound_keys_and_the_record_keeps_the_rest() {
-        let shown: Vec<_> = WATCHED_KEYS
+    fn the_overlay_gets_every_key_and_the_record_leaves_movement_out() {
+        let bound: Vec<_> = WATCHED_KEYS
             .iter()
-            .filter(|key| key.shown)
             .map(|key| (key.name, key.action))
             .collect();
         assert_eq!(
-            shown[..5],
+            bound[..5],
             [
                 ("LMB", Some("Basic attack")),
                 ("RMB", Some("Dodge")),
@@ -784,11 +868,67 @@ mod tests {
             .unwrap();
         let mut log = CombatLog::new(Names::builtin(), None);
         log.fight_started(&fight(0, None), None);
-        log.keys(100_000, 1 << space);
+        let w = WATCHED_KEYS.iter().position(|key| key.name == "W").unwrap();
+        log.keys(100_000, 1 << space | 1 << w);
         let view = log.view();
-        assert_eq!(view.keys.len(), shown.len());
-        assert!(view.keys.iter().all(|key| !key.down));
+        let names: Vec<_> = view.keys.iter().map(|key| key.name).collect();
+        assert_eq!(
+            names,
+            [
+                "LMB", "RMB", "Shift", "E", "Q", "1", "2", "3", "4", "Space", "T", "G", "W", "A",
+                "S", "D"
+            ]
+        );
+        let down: Vec<_> = view
+            .keys
+            .iter()
+            .filter(|key| key.down)
+            .map(|key| key.name)
+            .collect();
+        assert_eq!(down, ["Space", "W"]);
+        // Moving is drawn, not recorded.
         assert_eq!(kinds(&log.newest().unwrap()), ["Space None"]);
+        log.keys(200_000, 0);
+        assert!(log.view().keys.iter().all(|key| !key.down));
+        assert_eq!(kinds(&log.newest().unwrap()), ["Space Some(100000)"]);
+    }
+
+    #[test]
+    fn time_with_the_interface_hidden_is_kept_apart() {
+        let mut log = CombatLog::new(Names::builtin(), None);
+        // Hidden before any fight: nothing to note.
+        log.interface(SECOND, false);
+        log.interface(2 * SECOND, true);
+        log.fight_started(&fight(10 * SECOND, None), None);
+        log.interface(14 * SECOND, false);
+        // Told twice changes nothing.
+        log.interface(15 * SECOND, false);
+        let view = log.view();
+        assert_eq!(view.fights[0].paused_us, 0);
+        assert_eq!(view.fights[0].paused_since_us, Some(14 * SECOND));
+        log.interface(16 * SECOND, true);
+        log.interface(20 * SECOND, false);
+        // The fight ends during a second hide: counted up to the end.
+        log.fight_ended(&fight(10 * SECOND, Some(21 * SECOND)));
+        let view = log.view();
+        assert_eq!(view.fights[0].paused_us, 3 * SECOND);
+        assert_eq!(view.fights[0].paused_since_us, None);
+        let record = log.newest().unwrap();
+        let hides: Vec<_> = record
+            .entries
+            .iter()
+            .filter_map(|entry| match entry.what {
+                What::Interface { shown } => Some((entry.at_us / SECOND, shown)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(hides, [(14, false), (16, true), (20, false)]);
+        // A fight that starts with the interface hidden is paused from its
+        // start.
+        log.fight_started(&fight(30 * SECOND, None), None);
+        assert_eq!(log.view().fights[1].paused_since_us, Some(30 * SECOND));
+        log.interface(31 * SECOND, true);
+        assert_eq!(log.view().fights[1].paused_us, SECOND);
     }
 
     #[test]

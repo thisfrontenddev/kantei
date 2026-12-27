@@ -9,6 +9,9 @@
 //!   that began mid-fight, and a game update that moved the fight state call.
 //!   Such a fight ends when the call says so, or after [`HIT_IDLE_US`]
 //!   without a hit report.
+//! - A hit report in the [`AFTERMATH_US`] after the call ended a fight
+//!   starts nothing: an effect left on the field still ticks then, also
+//!   while the player is already leaving an instance.
 //!
 //! [`Fight::started_by`] says which of the two started each fight. Fights
 //! started by hits while the call never appears mean the call has moved.
@@ -27,6 +30,11 @@ use crate::location::{LocationTracker, Place};
 
 /// A fight started by hits ends after this long without a hit report.
 pub const HIT_IDLE_US: i64 = 8_000_000;
+/// After the fight state call ended a fight, hit reports do not start a new
+/// one for this long. In the captures such stray reports came 1.8 to 5.0 s
+/// after the end; the soonest real fight noticed by its hits came 9.4 s
+/// after one.
+pub const AFTERMATH_US: i64 = 6_000_000;
 /// Most remote endpoints tracked at once; the game channel is a single one.
 const MAX_ENDPOINTS: usize = 4;
 
@@ -127,7 +135,7 @@ impl CombatTracker {
                     events.extend(self.exit(ts_us, FightEnd::StateCall));
                 }
                 Some(CombatSignal::HitReport) => {
-                    if self.status.current.is_none() {
+                    if self.status.current.is_none() && !self.in_aftermath(ts_us) {
                         events.push(self.enter(ts_us, FightStart::Hits));
                     }
                     if let Some(fight) = &mut self.status.current {
@@ -157,6 +165,16 @@ impl CombatTracker {
     pub fn finish(&mut self, now_us: i64) -> Option<CombatEvent> {
         self.assemblers.clear();
         self.exit(now_us, FightEnd::CaptureEnded)
+    }
+
+    /// The fight state call ended a fight less than [`AFTERMATH_US`] ago.
+    fn in_aftermath(&self, ts_us: i64) -> bool {
+        self.status.last.is_some_and(|last| {
+            last.ended_by == Some(FightEnd::StateCall)
+                && last
+                    .ended_at_us
+                    .is_some_and(|ended| ts_us - ended < AFTERMATH_US)
+        })
     }
 
     fn enter(&mut self, ts_us: i64, started_by: FightStart) -> CombatEvent {
@@ -366,6 +384,36 @@ mod tests {
             (fight.ended_by, fight.hit_reports),
             (Some(FightEnd::Idle), 2)
         );
+    }
+
+    #[test]
+    fn a_stray_hit_right_after_a_declared_end_starts_nothing() {
+        let mut client = Client::new();
+        let mut tracker = CombatTracker::new();
+        tracker.offer(SECOND, SERVER, &client.state(true));
+        tracker.offer(2 * SECOND, SERVER, &client.hit());
+        tracker.offer(10 * SECOND, SERVER, &client.state(false));
+        // An effect left on the field ticks once more.
+        assert!(tracker
+            .offer(10 * SECOND + AFTERMATH_US - 1, SERVER, &client.hit())
+            .is_empty());
+        assert_eq!(tracker.status().current, None);
+        assert_eq!(tracker.status().fights, 1);
+        // The game's own call still starts a fight at once.
+        assert!(matches!(
+            tracker.offer(11 * SECOND, SERVER, &client.state(true))[..],
+            [CombatEvent::Entered(_)]
+        ));
+        tracker.offer(12 * SECOND, SERVER, &client.state(false));
+        // Later hits do start one.
+        let entered = tracker.offer(12 * SECOND + AFTERMATH_US, SERVER, &client.hit());
+        assert!(
+            matches!(entered[..], [CombatEvent::Entered(f)] if f.started_by == FightStart::Hits)
+        );
+        // A fight that ended because its hits stopped has no such pause.
+        tracker.tick(60 * SECOND);
+        assert_eq!(tracker.status().current, None);
+        assert!(!tracker.offer(61 * SECOND, SERVER, &client.hit()).is_empty());
     }
 
     #[test]

@@ -521,6 +521,15 @@ and `crates/nte-engine/src/combat.rs` turns it into fights:
   It ends when the call says so, or after 8 seconds without a hit report.
   This covers a capture that began mid-fight and a game update that moved the
   call: hit reports are found by a type name, not a number.
+- In the 6 seconds after the call ended a fight, a hit report starts
+  nothing. An effect left on the field still ticks then. Leaving a boss
+  stage right after a fight (18:19 UTC) showed it: one report of Zankou's
+  lingering damage went out 1.8 s after the leave, got no answer, and
+  opened an empty 8-second "fight" while the open world loaded. Over all
+  captures such stray reports came 1.8 to 5.0 s after a leave, and the
+  soonest real fight noticed by its hits came 9.4 s after one (the second
+  half of a Beyond the Rails stage). A fight that starts with hits inside
+  those 6 seconds would be noticed late; none was seen.
 
 Checked on two sessions of 27 December: 11 fights, each bracketed by an
 enter and a leave, with all 390 of their hit reports inside. In the second
@@ -632,14 +641,16 @@ what the app read from the network next to what happened on screen:
 - **Status**: one line. A dot, "In combat 0:12" or "Out of combat", where
   you are, and "REC" while the fight is being recorded.
 - **Combat**: a damage meter for the newest fight: its number, duration,
-  total damage and damage per second; one thin bar per character with its
+  total damage and damage per second (see "Damage per second" below); one
+  thin bar per character with its
   damage and share; then the latest four actions, one line each (character,
   animation section, hits, damage). An action is a skill call of the game
   client with the server's hits filed under it. The fight before stays as
   one dim line. A finished fight stays until the next one starts, and each
   fight is its own section: leaving combat closes it. Nothing is drawn
   before the first fight of a capture.
-- **Keys**: one row of pills, lit while the key is down. Nothing else.
+- **Keys**: the watched keys, lit while down. Nothing else. One row of
+  pills, or drawn as a keyboard (see "Key layout" below).
 
 Everything else the app knows about a fight (every key press with its hold
 time, every skill call, every hit) is not drawn: it goes to the fight's
@@ -648,6 +659,28 @@ also takes the key presses and skill calls of the 2 seconds before the
 fight started, since the first hit follows the input that caused it, and
 hits up to 2 seconds after its end. Totals count hits dealt by your
 characters only.
+
+#### Damage per second
+
+The rate is the fight's damage over its active time: the time the game
+showed its interface. While the game hides it during a fight (an
+ultimate's cinematic, mostly; a full-screen menu too) the clock of the
+rate stands still. The fight's timer still counts everything, so it
+matches the video.
+
+- **Why.** Nothing is dealt during an ultimate's cinematic. In the fight
+  recorded at 15:13 UTC, Zankou's two ultimates were called at 21.19 s and
+  26.94 s; the next hits came 2.97 s and 3.15 s later, and not even his
+  lingering damage ticked in between. That is two ultimates of one
+  character.
+- **How.** The interface check below says when the HUD goes and comes
+  back. A hide is noticed about 0.17 s late and is dated back by that
+  much. The HUD was hidden for about 2 s of each of those 3-second gaps,
+  so the rate still counts the rest of the wind-up.
+- **In the log.** Each fight's `.log.json` has `pausedUs` and an
+  `interface` entry at every hide and return.
+- **Not checked live**: this was built after the recorded fights; the
+  figures above come from their logs and videos.
 
 #### Keys
 
@@ -658,7 +691,10 @@ characters only.
 | E                              | Skill (the game's Redirect Skill)                                | yes   |
 | Q                              | Ultimate                                                         | yes   |
 | 1 to 4                         | Switch character                                                 | yes   |
-| Space, T, G                    | on the game's own interface, action not recorded here            | no    |
+| Space, T, G                    | on the game's own interface, action not recorded here            | board |
+| W, A, S, D                     | Move; read for the keyboard layouts, never logged                | board |
+
+"Board" means only the left-hand keyboard layout draws them.
 
 - A press is logged whatever the game does with it: the log shows the key,
   and the skill call that follows shows what the game made of it. The same
@@ -671,6 +707,23 @@ characters only.
   game shows its cursor, so mouse buttons are not logged as attacks then.
   Reading keys next to the elevated game needs the app elevated too, as
   capture does.
+
+#### Key layout
+
+Chosen in Settings → Overlay → Keys, independently of the look; the row is
+the default.
+
+| Layout                 | What it draws                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Row                    | the nine keys with an action, one after the other                                                                   |
+| Keyboard: used keys    | those keys where a QWERTY keyboard has them (1 2 3 4 / Q · E / Shift), and a two-button mouse beside them           |
+| Keyboard: left hand    | the left-hand block: 1 to 4, Q W E R T, A S D F G, Shift and Space, movement keys included; keys not read are faint |
+| Keyboard: with actions | the used keys in place with what each does under it (Switch, Ult, Skill, Dodge, Attack)                             |
+
+With a keyboard layout the default places change: the keyboard stays in
+the corner and the status line and meter stand to its right, since a
+taller column would push the meter into the loot list. Compared on
+simulated data over recorded frames only; none was seen on the game yet.
 
 #### Look
 
@@ -704,10 +757,12 @@ game itself.
 - **It hides with the game's interface.** During an ultimate's cinematic, a
   cutscene or a full-screen menu the game hides its HUD, and the overlay
   goes with it. The app tells by looking at the screen where the game's
-  white chat bubble is, in the bottom-left corner: once the bubble has been
-  seen at the current window size, three looks in a row without it (about
-  a quarter of a second) hide the overlay, and one look with it brings the
-  overlay back.
+  white chat bubble is, in the bottom-left corner: three looks in a row
+  without it (about a quarter of a second) hide the overlay, and one look
+  with it brings the overlay back.
+- **Not on the login menu or loading screens.** Those have no chat bubble,
+  so the overlay first shows when the bubble is first found at the current
+  window size, and not before. Holding Alt shows it anyway.
 - **Default places.** A column in the bottom-left corner, stacked upward
   from just above the game's chat pill: keys, then the status line, then
   the meter, which grows upward. At 16:9 this is the one area the game's
@@ -756,9 +811,10 @@ Limits of this check:
 - The bubble's place was measured at 2560×1440 and is scaled by the
   picture's height. Where the interface is laid out differently (another
   aspect ratio, a HUD scale setting) the bubble is never found, and the
-  overlay then never hides: it only hides after the bubble was seen.
+  overlay then only shows while Alt is held.
 - If a widget is moved over the chat bubble, or another window covers that
-  corner, the check is skipped and the overlay stays.
+  corner, the check is skipped and the overlay stays as it was: shown if
+  the bubble had been seen, hidden if the app started that way.
 - A game mode that draws its interface without the chat bubble would hide
   the overlay wrongly. None was seen; holding Alt shows it regardless.
 

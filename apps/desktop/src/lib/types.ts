@@ -353,6 +353,13 @@ export interface FightView {
   hits: number;
   damage: number;
   dealt: Dealt[];
+  /**
+   * How long the game hid its own interface during the fight (an ultimate's
+   * cinematic, mostly): hides that have ended.
+   */
+  pausedUs?: number;
+  /** Since when it is hidden, while it is. */
+  pausedSinceUs?: number | null;
   /** Only the newest fight carries actions, and only its latest, oldest first. */
   actions: ActionView[];
 }

@@ -210,6 +210,12 @@ impl Engine {
         self.lock_combat_log().keys(now_us, mask);
     }
 
+    /// Whether the game draws its own interface, as seen on screen; see
+    /// [`CombatLog::interface`].
+    pub fn offer_interface(&self, at_us: i64, shown: bool) {
+        self.lock_combat_log().interface(at_us, shown);
+    }
+
     /// What the overlay shows of the fights: keys, and the latest fights.
     pub fn combat_log(&self) -> CombatLogView {
         self.lock_combat_log().view()

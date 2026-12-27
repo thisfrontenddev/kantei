@@ -722,6 +722,141 @@ html.overlay body {
   line-height: 1rem;
 }
 
+/*
+ * Keys drawn as a keyboard (lib/keyLayout.ts): `data-board` on the keys
+ * widget, `data-keys` saying which one. A key is placed by `--x` and
+ * `--w`, in key widths, and takes its colours and shape from the look, like
+ * a key of the row. `--hud-unit` lets a look draw the whole keyboard smaller.
+ */
+.hud .hud-keys[data-board] {
+  --hud-unit: 1;
+  --hud-pitch: calc(2.125rem * var(--hud-unit));
+  --hud-cap: calc(1.75rem * var(--hud-unit));
+  --hud-cap-gap: calc(0.25rem * var(--hud-unit));
+  --hud-caption: 0rem;
+  --hud-mouse: calc(1.5rem * var(--hud-unit));
+  align-items: stretch;
+  gap: calc(0.75rem * var(--hud-unit));
+}
+
+/* More keys: each a little smaller, the size of a key of the row. */
+.hud .hud-keys[data-keys="board"] {
+  --hud-pitch: calc(1.875rem * var(--hud-unit));
+  --hud-cap: calc(1.5rem * var(--hud-unit));
+  --hud-mouse: calc(1.375rem * var(--hud-unit));
+}
+
+.hud .hud-keys[data-keys="labels"] {
+  --hud-caption: calc(1rem * var(--hud-unit));
+  --hud-mouse: calc(2.25rem * var(--hud-unit));
+}
+
+.hud-board {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--hud-cap-gap);
+  width: calc(var(--cols) * var(--hud-pitch) - var(--hud-cap-gap));
+}
+
+.hud-board-row {
+  position: relative;
+  height: calc(var(--hud-cap) + var(--hud-caption));
+}
+
+.hud .hud-board .hud-key {
+  position: absolute;
+  top: 0;
+  left: calc(var(--x) * var(--hud-pitch));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: calc(var(--w) * var(--hud-pitch) - var(--hud-cap-gap));
+  min-width: 0;
+  height: var(--hud-cap);
+  padding: 0;
+  line-height: 1;
+}
+
+/* A key that is not read: an outline that never lights up. */
+.hud .hud-board .hud-key[data-faint] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.5);
+  opacity: 0.4;
+}
+
+.hud-key-caption,
+.hud-mouse-caption {
+  height: var(--hud-caption);
+  color: var(--hud-dim);
+  font-size: calc(0.6875rem * var(--hud-unit));
+  font-weight: 600;
+  line-height: var(--hud-caption);
+  letter-spacing: 0.02em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.hud-key-caption {
+  position: absolute;
+  top: var(--hud-cap);
+  left: calc(var(--x) * var(--hud-pitch));
+  width: calc(var(--w) * var(--hud-pitch) - var(--hud-cap-gap));
+}
+
+/* The mouse: its two buttons, and under them the rest of it. */
+.hud-mouse {
+  display: grid;
+  flex: none;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-columns: repeat(2, var(--hud-mouse));
+  column-gap: calc(0.125rem * var(--hud-unit));
+}
+
+.hud .hud-mouse .hud-key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 0;
+  height: calc(var(--hud-cap) * 1.25);
+  border-radius: 0.875rem 0.1875rem 0.1875rem;
+  padding: 0;
+  line-height: 1;
+  transform: none;
+}
+
+.hud .hud-mouse .hud-key + .hud-key {
+  border-radius: 0.1875rem 0.875rem 0.1875rem 0.1875rem;
+}
+
+.hud-mouse-body {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  max-height: calc(var(--hud-cap) * 2);
+  margin-top: calc(0.125rem * var(--hud-unit));
+  border-radius: 0.1875rem 0.1875rem 1.25rem 1.25rem;
+  background: var(--hud-key);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35);
+  opacity: 0.7;
+}
+
+/* Tracker's keys are a line under each letter: on a keyboard they also get a faint box. */
+.hud[data-style="c"] .hud-board .hud-key,
+.hud[data-style="c"] .hud-mouse .hud-key {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18);
+}
+
+.hud[data-style="d"] .hud-keys[data-board] {
+  padding: 0.5rem 1.625rem;
+}
+
+.hud[data-style="e"] .hud-keys[data-board] {
+  --hud-unit: 0.72;
+  padding: 0.25rem;
+}
+
 button {
   font: inherit;
 }
