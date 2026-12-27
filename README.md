@@ -845,12 +845,36 @@ What this is and is not:
 - **Animations started without a section** show as `animation <id>`, an id
   that means nothing outside the session. The server's animation paths
   (`Zankou_Melee_003`) could name them; that is not done.
-- **None of it is checked against a video yet**: that a hit listed under
-  `Skill2` is one the second part of the skill dealt is inferred from order
-  and timing.
+- **A hit right after a section starts may belong to the one before.** 124
+  of the 1,373 linked hits (9%) were reported less than 0.1 seconds after
+  their attacker started a new section. An attack that had not finished could
+  have dealt those; the traffic read so far does not say.
 - Another call on the same part carries tags such as
   `Event.Montage.Player.Skill.3`, which look like the moments inside an
   animation that deal damage. It is not decoded.
+
+#### Checked against a video
+
+The first recorded fight (12 seconds, Zankou then Nitsa against one monster,
+41 hits) was compared frame by frame with its video, whose frames carry the
+recorder's clock.
+
+| What was compared                                   | Result                                                                                                                                        |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| When damage numbers appear (20 of them)             | Each 0.2 to 0.3 s after its decoded hit report, in the decoded order                                                                          |
+| Who dealt a hit                                     | The game draws Zankou's numbers pink and Nitsa's blue; every number seen has its decoded attacker's colour, Zankou's off-field ticks included |
+| Zankou `PowerSkill1`                                | The 5-second cooldown of his skill button starts in the frame after the call                                                                  |
+| Nitsa `AppearMelee`                                 | The interface switches to her 0.15 s before the call                                                                                          |
+| Nitsa `Skill1`, `Skill2`, `Skill3`                  | Her skill button flashes within 0.1 s of each call: three presses of one button                                                               |
+| The 128,678 hit under `Skill3`                      | It ends the cinematic the third press starts; nothing else happens in between                                                                 |
+| Nitsa's section-less animation (`animation 299507`) | Her skill button pulses and a cinematic starts as it is called: a cast of her skill that has no section name                                  |
+| Zankou `Melee1`, `Branch1`, `MagicMelee1` and `2`   | Agree with what is on screen (red slashes, then purple ones after the skill); nothing on screen names them                                    |
+
+So the calls are what the names suggest, and they arrive when the player
+acts. What a video cannot show is which section dealt a hit that lands as the
+next section starts: five hits of this fight (9% of its damage) come under
+0.1 s after a section change, the 43,933 under `Skill2` only 0.03 s after.
+One fight with two characters was checked; a full team was not.
 
 ### What the recorded fight shows
 
@@ -881,9 +905,9 @@ use). Attribute changes are not.
    instance the player is in is read. Next: more instance kinds (EXP runs,
    "Beyond the Rails") to learn their ids. Hits are decoded from capture
    files: damage, health left and maximum health per target, and the
-   animation section the attacker started last. Next: a fight on video to
-   check that link, display names for sections from the game data, the
-   damage events inside an animation, then attribute changes.
+   animation section the attacker started last, checked against one fight's
+   video. Next: display names for sections from the game data, the damage
+   events inside an animation, then attribute changes.
 3. **Combat log.** Hits in the running app: stored per fight, damage history
    and per-skill breakdowns, then the HUD.
 4. **Pull tracker.** History, pity counters and the stored, merged history are
