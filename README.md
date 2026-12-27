@@ -64,7 +64,9 @@ Captures contain your account's traffic. They stay on this machine, and
 | Overlay damage meter per fight (with what each enemy took from an action) and keys held; the full record of presses, skill calls and hits goes to `recordings/fight-*.log.json` | Works live: see "Overlay". The per-enemy lines are new and not seen on the game yet                                                                                                                                                                                 |
 | Enemy names: which monster a hit's target is (`nte hits`, overlay, fight log)                                                                                                   | From the spawner, the instance stage or the boss arena: every target named in five captures (open world, Sculpture Gallery, "Beyond the Rails", Nestbound Bird), 10 of 39 in two others. Not seen live yet                                                          |
 | Character kits: the game's ability texts and damage ratios (`nte kit`)                                                                                                          | Generated from the game data for 35 characters; Nitsa and one other have no English text in it yet                                                                                                                                                                  |
-| Combat: critical hits, element, attribute changes                                                                                                                               | Found in the traffic or not looked for, **not decoded**                                                                                                                                                                                                             |
+| Critical hits (`nte hits`, fight log)                                                                                                                                           | Decoded from capture files: 38 hits compared with a fight video, 29 critical and 9 not, by three characters, all agree. Not in the overlay yet, not seen live                                                                                                       |
+| The enemy's Break bar: what a hit took, what is left, the Break (`nte hits`, fight log)                                                                                         | Decoded from capture files: each of 72 attacks always takes the same amount, and one value was measured on the video. Not in the overlay yet, not seen live                                                                                                         |
+| Combat: other attribute changes, buffs                                                                                                                                          | Found in the traffic, **not decoded**                                                                                                                                                                                                                               |
 | Damage meter, HUD, build simulation                                                                                                                                             | Not started                                                                                                                                                                                                                                                         |
 
 "Load sample" in the app, and `nte sample`, produce **synthetic** traffic for
@@ -920,10 +922,9 @@ What that log shows when read with Zankou's kit (`nte kit Zankou`):
 
 Break damage is the likely source of the 175,784: the player's explanation
 is that when an enemy's Break bar is brought to 0, the hit that empties it
-applies Break damage on top. That is not confirmed from the traffic: the
-decoder does not read the Break bar yet (the capture names
-`UnbalCurrent` and `UnbalSpeed`), and the same question is open for the
-hits the server applies at 5 or 10 times the client's number (see "Hits").
+applies Break damage on top. Later captures confirm it: the bar is read now,
+and each time it is emptied by a character a hit of Break damage follows
+(see "Break bar").
 
 So a held left click reads as one long key press followed by a `Branch`
 call, and the skill key as a `PowerSkill` call 0.03 s after the press. The
@@ -1040,7 +1041,9 @@ game shows; then two keyed `1055`.
 
 **The client's report is decoded in part**: its request number, and for each
 hit three numbers keyed `1036`: the damage the client worked out, the
-target's health as the client last saw it, and the target's maximum health.
+target's health as the client last saw it, and the target's maximum health;
+the effect that dealt it (see What dealt a hit); and the calculation of the
+damage, of which the critical factor is kept (see Critical hits).
 
 What was checked, on six captures of game version 1.6.x:
 
@@ -1069,16 +1072,25 @@ fix lack those hits; `nte hits` on the capture has them.
 What the decoded hits show:
 
 - **The server usually applies the client's damage as it is**, but not always.
-  In some hits it applies about 1.03 to 1.12 times as much, and in a few about
-  5 or 10 times as much (a repeating tick the client reports as 49 lands as
-  245 or 494). Why is not known; the server's number is the one listed.
+  Where it applies 5 or 10 times as much, the effect has 5 or 10 stacks: the
+  report gives the stacks next to the effect, the client's number is for one,
+  and the server multiplies (Zankou's Heartwrench, 48.4 a stack, lands as 242
+  or 484). Smaller differences, mostly 1.03 to 1.4 times, come right after a
+  buff changed: in several cases the ratio is exactly the one by which the
+  client's own next calculation grew, so the server had the buff first. That
+  it is always so is a guess. The two never differ by the critical factor:
+  the client rolls, and the server keeps the roll. The server's number is
+  the one listed.
 - **The client's "health before" lags** while earlier hits are unanswered, so
   it is not used.
-- **Health also moves between hits.** In 16 hits the target's health is not
-  what the previous hit left: 6 are a character who had regained health, and
-  10 are a "Beyond the Rails" boss that had lost 2,000 to 10,000 more than
-  the hits on it add up to. Something other than these messages took that
-  health, so a total of decoded hits can be slightly under the real damage.
+- **No damage is missing between hits.** An earlier version found a "Beyond
+  the Rails" boss losing 2,000 to 10,000 more than the hits on it add up to.
+  Those were hits it had skipped: the server puts a table of names in front
+  of some messages, and the answers behind one were not read (9 in the
+  captures at hand, one of 36,259). They are now. Over nine captures (1,874
+  hits) the health is what the previous hit left in 1,775 of 1,787 cases; the
+  other 12 are 10 characters who had regained health and 2 bosses starting
+  anew.
 - **Removal.** After a defeat the server sends a record with state 2, no
   changes and the target as its own attacker; these are counted, not listed.
   Once, three monsters of one encounter were each hit by themselves for their
@@ -1091,9 +1103,12 @@ What the decoded hits show:
 
 Not decoded, and so not shown:
 
-- Critical hits, and anything else behind the damage number. The element is
-  in the game data for each effect (`effects.json`), not on the wire.
-- The flag, the two `1055` changes (the first is 0 in most hits, up to 31 in
+- The rest of the client's calculation: the damage before the factors, the
+  factors for damage bonuses, the target's defence and its resistance, and the
+  element's number are found (the layout is in
+  [`hits.rs`](crates/nte-protocol/src/hits.rs)) but not given out. Their
+  names are read off their values, not checked against the game.
+- The flag (it is 1 for critical and other hits alike), the two `1055` changes (the first is 0 in most hits, up to 31 in
   "Beyond the Rails"), the effect list (seen once, with a character and
   22,360) and the name some answers end with (a character id).
 - A monster's level, and which monster a target is when nothing names its
@@ -1101,6 +1116,75 @@ Not decoded, and so not shown:
 
 The running app reads hits live: the overlay's meter shows them and the fight
 log lists each one.
+
+#### Critical hits
+
+The client rolls for critical hits itself and says so in its report. After
+each hit's effect comes the calculation of its damage: the damage again, the
+element, the damage before the factors, and the factors. The first factor is
+1 for a normal hit and the attacker's critical damage for a critical one (3.64
+for Blackbird, 4.04 to 5.65 for Zankou, 3.04 to 3.62 for Nitsa, as buffs come
+and go). A hit is critical when it is above 1.
+
+- **Checked against the video** of a Nestbound Bird fight: the game draws a
+  critical number large with a burst of spikes, a normal one small and plain.
+  29 hits with a factor above 1 have the burst and 9 with a factor of 1 do
+  not, among Zankou's, Blackbird's, Nitsa's and the boss's. None disagreed.
+  Size does not tell: 72,212 was plain and Zankou's 1 was critical.
+- **Break damage is never critical.** The client rolls for it too, but the
+  damage does not use the roll, and the game draws it plain (589,610 with an
+  unused factor of 4.715).
+- **Not every hit has a calculation**: 12 of 1,874 in nine captures do not, or
+  their report could not be matched. They are listed as neither. The boss's
+  own `reduceHP` is one kind.
+
+`nte hits` marks critical hits in the listing and has them in the CSV
+(`critical`: true, false or empty); the fight log has `critical` on each hit.
+
+#### Break bar
+
+The server tells the client the attributes of each unit by name, in call #501
+of channel 4 ([`attributes.rs`](crates/nte-protocol/src/attributes.rs)): all
+of them when the unit appears, then each one that changes. The game's word for
+Break there is "Unbal":
+
+| Attribute       | What it is                                                                              |
+| --------------- | --------------------------------------------------------------------------------------- |
+| `UnbalMax`      | The full bar: 70 for the Nestbound Bird, 8 to 50 for others                             |
+| `UnbalMaxTemp`  | The same with what lowers it for a time (50 to 45 to 40 in a "Beyond the Rails" fight)  |
+| `UnbalCurrent`  | What is left                                                                            |
+| `UnbalSpeed`    | How much comes back per second while Broken                                             |
+| `BalancedState` | 1 from the moment the bar is empty (the enemy is Broken) until it is full again, then 0 |
+
+The message names no hit. It comes with the hit's answer or up to a tenth of a
+second later, one value for all hits since the last, so the engine
+([`break_bar.rs`](crates/nte-engine/src/break_bar.rs)) gives what the bar lost
+to the last hit before it and says how many hits share it. In nine captures
+the bar went down 1,104 times, never without a hit; 919 times there was one
+hit only.
+
+- **Each attack takes a fixed amount.** 72 effects took something more than
+  once as the only hit, and each took the same every time, whoever the enemy
+  was and critical or not: 0.160 for Zankou's Flickering Shadow, 0.900 for
+  each strike of Sanguine Dash, 1.300 for Nitsa's
+  `GE_Player_Nitsa_Sup_Skill_3_Damage`. No other table was used, so this is
+  the strongest sign that the pairing is right.
+- **Checked against the video**: the bar on screen measured 89.4% where the
+  decoder has 62.467 of 70 (89.2%). One frame was measured.
+- **The Break.** Zankou's Sanguine Dash in its last form
+  (`GE_Player_Zankou_SkillForce_Damage`, a hit for 1) empties what is left at
+  once, 65.485 of 70 in one fight; so does the Nestbound Bird's own
+  `act15_reduceHP`. Break damage followed each of the 45 emptied bars, 0.1 to
+  0.2 s later. On the video the bar shatters there.
+- **While Broken** the bar fills up again, ten updates a second, and hits take
+  nothing. Zankou's damage over time never takes anything and is left out.
+- **Not known**: what a hit took when several share a value, and the bar of an
+  enemy that appeared before the capture began, until it is hit twice.
+
+`nte hits` lists it ("Break -0.900 to 68.18 of 70", ", Broken" when the bar was
+emptied) and writes `break_taken`, `break_hits`, `break_left`, `break_max` and
+`break_emptied`; the fight log has `breakBar` with the same on each hit that
+took something.
 
 ### What dealt a hit
 
@@ -1115,7 +1199,7 @@ report has:
 ```text
 unit     the attacker (a character)
 unit     the target
-4 bits   flags; with the second set, 16 more bits follow
+4 bits   flags; with the second set, 16 more bits follow: the effect's stacks
 u32      the effect's number
 ...      u16 11 and a u16 count with the fourth flag set, else a u32 count
 ```
@@ -1162,7 +1246,7 @@ Hits by monsters carry no effect number that is read.
   characters, is listed as "Break damage". In the recorded Nestbound Bird
   fight its hit of 589,610 (38% of the boss's health) lands in the frame the
   bar under the boss's health empties and the screen shatters. Each
-  character dealt one such hit in that fight. One fight was checked.
+  character dealt one such hit in that fight (see Break bar).
 - **Nitsa's names come from the fallback texts** ("Dread Manifest",
   "Lockdown"): the vendored game data has her kit in Chinese only (see
   Character kits).
@@ -1369,8 +1453,9 @@ is a whole number (−567, −3,465, −4,939, −757 on four consecutive hits) 
 health left is a 32-bit float; over those four hits each health value equals
 the previous one plus the change (44,749 → 44,182 → 40,717 → 35,778 → 35,021).
 
-Hit reports, their answers and skill use are decoded since (see Hits and Skill
-use). Attribute changes are not.
+Hit reports, their answers, skill use and attribute changes are decoded since
+(see Hits, Break bar and Skill use); of the attributes only the Break bar is
+used.
 
 ## Roadmap
 

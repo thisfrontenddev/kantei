@@ -34,11 +34,19 @@
 //!
 //! A character has a new part whenever the game makes it anew, so it can own
 //! several over a session.
+//!
+//! # The Break bar
+//!
+//! What a hit took from its target's Break bar can arrive after the hit
+//! (see [`crate::BreakBar`]). [`HitTracker::offer`] returns a hit as soon as
+//! it is known; one whose Break followed comes again, complete, from
+//! [`HitTracker::take_break_hits`].
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 
 use nte_protocol::abilities;
+use nte_protocol::attributes;
 use nte_protocol::hits::{read, HitMessage, HitReport};
 use nte_protocol::instance::{self, GameplayUpdate};
 use nte_protocol::monsters;
@@ -48,6 +56,7 @@ use serde::Serialize;
 
 pub use nte_protocol::hits::Unit;
 
+use crate::break_bar::{BreakBar, BreakBars};
 use crate::calls::{busiest_flow, find_server, read_udp, Captured};
 use crate::engine::EngineError;
 use crate::monsters::MonsterNames;
@@ -185,6 +194,13 @@ pub struct Hit {
     /// The target's health afterwards; 0 when this hit defeated it.
     pub health_left: f32,
     pub defeated: bool,
+    /// The hit was critical, by the client's calculation. `None` when the
+    /// report has none for the hit, as for most hits that are not an
+    /// attack's. Break damage is never critical.
+    pub critical: Option<bool>,
+    /// What the hit took from the target's Break bar. `None` when the bar
+    /// did not go down after it.
+    pub break_bar: Option<BreakBar>,
     /// The damage the client worked out before the server applied its own.
     pub claimed: Option<f32>,
     pub max_health: Option<f32>,
@@ -243,6 +259,12 @@ impl Hit {
     pub fn by_itself(&self) -> bool {
         self.attacker == self.target
     }
+
+    /// The same hit, or another of the same answer on the same target: an
+    /// answer can have several, of which the last is meant.
+    fn is_same(&self, other: &Hit) -> bool {
+        (self.at_us, self.request) == (other.at_us, other.request) && self.target == other.target
+    }
 }
 
 /// What a [`HitTracker`] has seen, beside the hits themselves.
@@ -260,6 +282,8 @@ pub struct HitCounts {
     pub removals: u32,
     /// Skill calls seen, on any character's channel.
     pub skill_uses: u32,
+    /// Times a Break bar went down with no hit just before.
+    pub breaks_without_hit: u32,
 }
 
 /// Follows one game session's hits. See the module documentation.
@@ -285,6 +309,9 @@ pub struct HitTracker {
     called: HashSet<u32>,
     /// What names the monsters around.
     monsters: MonsterNames,
+    break_bars: BreakBars,
+    /// Hits whose Break became known after they were returned.
+    break_hits: Vec<Hit>,
 }
 
 impl HitTracker {
@@ -301,6 +328,47 @@ impl HitTracker {
     /// [`HitTracker::owners`] says whose each part is.
     pub fn take_skill_uses(&mut self) -> Vec<(u32, SkillRef)> {
         std::mem::take(&mut self.fresh)
+    }
+
+    /// The hits [`HitTracker::offer`] returned earlier whose
+    /// [`Hit::break_bar`] has become known since the last time this was
+    /// asked, oldest first.
+    pub fn take_break_hits(&mut self) -> Vec<Hit> {
+        std::mem::take(&mut self.break_hits)
+    }
+
+    /// [`HitTracker::take_break_hits`] for who keeps all hits, oldest first:
+    /// completes them in place. To be called after each packet offered.
+    pub(crate) fn complete_breaks(&mut self, hits: &mut [Hit]) {
+        for done in self.take_break_hits() {
+            if let Some(hit) = hits.iter_mut().rfind(|hit| done.is_same(hit)) {
+                hit.break_bar = done.break_bar;
+            }
+        }
+    }
+
+    /// Give new values of Break bars to the hits they belong to: to those in
+    /// `hits`, which are about to be returned, or to earlier ones.
+    fn read_breaks(&mut self, ts_us: i64, messages: &[Message], hits: &mut [Hit]) {
+        for hit in hits.iter() {
+            self.break_bars.hit(hit);
+        }
+        for update in messages.iter().flat_map(attributes::read) {
+            match self.break_bars.update(ts_us, &update) {
+                Ok(Some(done)) => match hits.iter_mut().rfind(|hit| done.is_same(hit)) {
+                    Some(hit) => hit.break_bar = done.break_bar,
+                    None => {
+                        // Nobody may be taking them: keep the latest only.
+                        if self.break_hits.len() >= MAX_PENDING {
+                            self.break_hits.remove(0);
+                        }
+                        self.break_hits.push(done);
+                    }
+                },
+                Ok(None) => {}
+                Err(()) => self.counts.breaks_without_hit += 1,
+            }
+        }
     }
 
     /// Learn from a server message which ability each handle stands for
@@ -573,6 +641,13 @@ impl HitTracker {
                                     record.health_left
                                 },
                                 defeated: record.defeated(),
+                                critical: claim.and_then(|claim| {
+                                    let factor = claim.critical_factor?;
+                                    let breaks =
+                                        effects[index].is_some_and(crate::effects::is_break_damage);
+                                    Some(factor > 1.0 && !breaks)
+                                }),
+                                break_bar: None,
                                 claimed: claim.map(|claim| claim.damage),
                                 max_health: claim.map(|claim| claim.max_health),
                                 other_changes: record
@@ -595,6 +670,7 @@ impl HitTracker {
                 }
             }
         }
+        self.read_breaks(ts_us, &messages, &mut hits);
         hits
     }
 
@@ -670,6 +746,7 @@ pub fn read_hits(path: &Path) -> Result<HitList, EngineError> {
         };
         list.hits
             .extend(tracker.offer(packet.ts_us, sender, &packet.payload));
+        tracker.complete_breaks(&mut list.hits);
     }
     // With the whole file read, every character's part is as well known
     // as it will be: link again the hits that came before it was.
@@ -705,6 +782,10 @@ pub fn read_hits(path: &Path) -> Result<HitList, EngineError> {
 
 #[cfg(test)]
 mod tests {
+    use nte_protocol::attributes::{
+        synth_update, AttributeUpdate, Value, BREAK_LEFT, BREAK_MAX, BREAK_MAX_NOW, BROKEN,
+        MAX_HEALTH,
+    };
     use nte_protocol::hits::{
         synth_answer, synth_report, Change, Claim, HitAnswer, HitRecord, HEALTH_KEY,
     };
@@ -834,6 +915,7 @@ mod tests {
             damage,
             health_before: max_health,
             max_health,
+            critical_factor: None,
         }
     }
 
@@ -871,6 +953,8 @@ mod tests {
                 damage: 494,
                 health_left: 506.0,
                 defeated: false,
+                critical: None,
+                break_bar: None,
                 claimed: Some(49.0),
                 max_health: Some(1000.0),
                 other_changes: vec![4],
@@ -912,6 +996,182 @@ mod tests {
             .collect();
         parts.sort_unstable();
         parts
+    }
+
+    #[test]
+    fn a_hit_is_critical_by_the_reports_factor_but_break_damage_never_is() {
+        let critical = |effect: u32, critical_factor: Option<f32>| {
+            let mut session = Session::new();
+            let mut tracker = HitTracker::new();
+            let report = HitReport {
+                request: 5,
+                effects: vec![effect],
+                claims: vec![Claim {
+                    critical_factor,
+                    ..claim(10.0, 100.0)
+                }],
+            };
+            let sent = session.packet(Sender::Client, 101, synth_report(&report));
+            tracker.offer(1, Sender::Client, &sent);
+            let answered = answer(
+                5,
+                character("1036"),
+                vec![record(monster(0), 90.0, 0, Some(-10))],
+            );
+            let received = session.packet(Sender::Server, 150, synth_answer(&answered));
+            tracker.offer(2, Sender::Server, &received)[0].critical
+        };
+        assert_eq!(critical(5253, Some(4.04)), Some(true));
+        assert_eq!(critical(5253, Some(1.0)), Some(false));
+        assert_eq!(critical(5253, None), None);
+        // 749 is Break damage: the game rolls for it and does not use it.
+        assert_eq!(critical(749, Some(4.715)), Some(false));
+    }
+
+    #[test]
+    fn a_new_value_of_the_break_bar_goes_to_the_hit_before_it() {
+        fn update(session: &mut Session, unit: Unit, values: &[(&str, Value)]) -> Vec<u8> {
+            let (arguments, bits) = synth_update(&[AttributeUpdate {
+                unit,
+                component: "AbilitySystemComponent".to_owned(),
+                values: values
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), *value))
+                    .collect(),
+            }]);
+            session.sequence[1] += 1;
+            session.reliable[1] += 1;
+            let block = synth_call_block(512, &[(501, &arguments, bits)]);
+            session.send(Sender::Server, 4, block)
+        }
+        let mut session = Session::new();
+        let mut tracker = HitTracker::new();
+        let full = update(
+            &mut session,
+            monster(0),
+            &[
+                (BREAK_MAX, Value::Number(20.0)),
+                (BREAK_LEFT, Value::Number(20.0)),
+            ],
+        );
+        tracker.offer(SECOND, Sender::Server, &full);
+        assert!(tracker.take_break_hits().is_empty());
+
+        // Two hits, then one value for both: it goes to the later one.
+        let _ = session.hit(&mut tracker, 2 * SECOND, "1036");
+        let later = session.hit(&mut tracker, 2 * SECOND + 40_000, "1036");
+        assert_eq!(later.break_bar, None);
+        let left = update(
+            &mut session,
+            monster(0),
+            &[(BREAK_LEFT, Value::Number(18.5))],
+        );
+        assert!(tracker
+            .offer(2 * SECOND + 150_000, Sender::Server, &left)
+            .is_empty());
+        let done = tracker.take_break_hits();
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].request, later.request);
+        assert_eq!(
+            done[0].break_bar,
+            Some(BreakBar {
+                taken: Some(1.5),
+                hits: 2,
+                left: 18.5,
+                max: Some(20.0),
+                emptied: false,
+            })
+        );
+
+        // The bar is emptied, and has begun to fill up when that is sent.
+        let _ = session.hit(&mut tracker, 3 * SECOND, "1036");
+        let empty = update(
+            &mut session,
+            monster(0),
+            &[(BROKEN, Value::Byte(1)), (BREAK_LEFT, Value::Number(0.375))],
+        );
+        tracker.offer(3 * SECOND + 50_000, Sender::Server, &empty);
+        let bar = tracker.take_break_hits()[0].break_bar.unwrap();
+        assert_eq!((bar.taken, bar.left, bar.emptied), (Some(18.5), 0.0, true));
+
+        // While Broken, hits take nothing and the bar only fills up.
+        let _ = session.hit(&mut tracker, 4 * SECOND, "1036");
+        for (at_us, left) in [(4_060_000, 5.0), (4_160_000, 5.8)] {
+            let filling = update(
+                &mut session,
+                monster(0),
+                &[(BREAK_LEFT, Value::Number(left))],
+            );
+            tracker.offer(at_us, Sender::Server, &filling);
+        }
+        let over = update(
+            &mut session,
+            monster(0),
+            &[(BREAK_LEFT, Value::Number(20.0)), (BROKEN, Value::Byte(0))],
+        );
+        tracker.offer(10 * SECOND, Sender::Server, &over);
+        assert!(tracker.take_break_hits().is_empty());
+        assert_eq!(tracker.counts().breaks_without_hit, 0);
+
+        // A bar made smaller lost nothing to a hit; and one that goes down
+        // long after the last hit is counted, not given to it.
+        let _ = session.hit(&mut tracker, 11 * SECOND, "1036");
+        let smaller = update(
+            &mut session,
+            monster(0),
+            &[
+                (BREAK_MAX_NOW, Value::Number(18.0)),
+                (BREAK_LEFT, Value::Number(18.0)),
+            ],
+        );
+        tracker.offer(11 * SECOND + 60_000, Sender::Server, &smaller);
+        assert!(tracker.take_break_hits().is_empty());
+        let left = update(
+            &mut session,
+            monster(0),
+            &[(BREAK_LEFT, Value::Number(17.0))],
+        );
+        tracker.offer(20 * SECOND, Sender::Server, &left);
+        assert!(tracker.take_break_hits().is_empty());
+        assert_eq!(tracker.counts().breaks_without_hit, 1);
+    }
+
+    #[test]
+    fn a_boss_that_takes_the_number_of_a_broken_one_starts_with_a_full_bar() {
+        let mut bars = BreakBars::default();
+        let mut hit = Session::new().hit(&mut HitTracker::new(), SECOND, "1036");
+        let update = |values: &[(&str, Value)]| AttributeUpdate {
+            unit: monster(0),
+            component: "AbilitySystemComponent".to_owned(),
+            values: values
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), *value))
+                .collect(),
+        };
+        let number = Value::Number;
+        bars.hit(&hit);
+        let broke = bars.update(
+            hit.at_us,
+            &update(&[(BROKEN, Value::Byte(1)), (BREAK_LEFT, number(0.0))]),
+        );
+        // What the bar had before the capture is not known.
+        let bar = broke.unwrap().unwrap().break_bar.unwrap();
+        assert_eq!((bar.taken, bar.max, bar.emptied), (None, None, true));
+
+        let appears = update(&[
+            (MAX_HEALTH, number(5000.0)),
+            (BREAK_MAX, number(50.0)),
+            (BREAK_LEFT, number(49.5)),
+        ]);
+        hit.at_us = 20 * SECOND;
+        bars.hit(&hit);
+        let bar = bars.update(hit.at_us, &appears).unwrap().unwrap().break_bar;
+        assert_eq!(bar.unwrap().taken, Some(0.5));
+        hit.at_us = 21 * SECOND;
+        bars.hit(&hit);
+        let left = update(&[(BREAK_LEFT, number(48.0))]);
+        let bar = bars.update(hit.at_us, &left).unwrap().unwrap().break_bar;
+        assert_eq!(bar.unwrap().taken, Some(1.5));
     }
 
     #[test]

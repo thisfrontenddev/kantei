@@ -35,6 +35,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use crate::break_bar::BreakBar;
 use crate::clock;
 use crate::combat::Fight;
 use crate::hits::{Hit, Owner, SkillRef, Unit};
@@ -186,6 +187,12 @@ pub enum What {
         defeated: bool,
         /// Dealt by one of the player's characters to something else.
         by_player: bool,
+        /// Whether it was critical, when the client's report says.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        critical: Option<bool>,
+        /// What it took from the target's Break bar, if anything.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        break_bar: Option<BreakBar>,
     },
     /// The game hid its own interface, or showed it again.
     Interface { shown: bool },
@@ -528,6 +535,8 @@ impl CombatLog {
                 after: hit.skill.as_ref().map(SkillRef::label),
                 defeated: hit.defeated,
                 by_player,
+                critical: hit.critical,
+                break_bar: hit.break_bar,
             },
         };
         // The answer to a hit can come after the fight was declared over.
@@ -556,6 +565,34 @@ impl CombatLog {
             }
         }
         fight.insert(entry);
+    }
+
+    /// What an earlier hit took from its target's Break bar became known
+    /// (see [`crate::HitTracker::take_break_hits`]): add it to the hit.
+    pub fn hit_broke(&mut self, hit: &Hit) {
+        let at_us = hit.reported_at_us.unwrap_or(hit.at_us);
+        let hurt = self.label(&hit.target, hit.target_name.as_deref());
+        let Some(fight) = self.fights.back_mut() else {
+            return;
+        };
+        let bar = fight
+            .entries
+            .iter_mut()
+            .rev()
+            .find_map(|entry| match &mut entry.what {
+                What::Hit {
+                    target,
+                    damage,
+                    break_bar,
+                    ..
+                } if entry.at_us == at_us && *target == hurt && *damage == hit.damage => {
+                    Some(break_bar)
+                }
+                _ => None,
+            });
+        if let Some(bar) = bar {
+            *bar = hit.break_bar;
+        }
     }
 
     /// A fight started, at `place`.
@@ -800,6 +837,8 @@ mod tests {
             damage,
             health_left: 100.0,
             defeated: false,
+            critical: None,
+            break_bar: None,
             claimed: None,
             max_health: None,
             other_changes: Vec::new(),
@@ -850,6 +889,40 @@ mod tests {
                 What::Interface { shown } => format!("interface {shown}"),
             })
             .collect()
+    }
+
+    #[test]
+    fn what_a_hit_took_from_the_break_bar_can_follow_it() {
+        let boss = Unit::Entity {
+            id: [1, 2, 3, 4],
+            group: 0,
+            member: 0,
+            extra: 0,
+        };
+        let mut log = CombatLog::new(Names::builtin(), None);
+        log.fight_started(&fight(10 * SECOND, None), None);
+        let mut first = hit(11 * SECOND, zankou(), boss.clone(), 500, None);
+        first.critical = Some(true);
+        let second = hit(12 * SECOND, zankou(), boss, 500, None);
+        log.hit(&first);
+        log.hit(&second);
+        first.break_bar = Some(BreakBar {
+            taken: Some(0.9),
+            hits: 1,
+            left: 0.0,
+            max: Some(70.0),
+            emptied: true,
+        });
+        log.hit_broke(&first);
+        let fight = serde_json::to_value(log.newest().unwrap()).unwrap();
+        let entries = fight["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["critical"], true);
+        assert_eq!(entries[0]["breakBar"]["emptied"], true);
+        assert_eq!(entries[0]["breakBar"]["max"], 70.0);
+        // What is not known is left out.
+        assert!(entries[1].get("critical").is_none());
+        assert!(entries[1].get("breakBar").is_none());
     }
 
     #[test]
