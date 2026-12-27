@@ -7,7 +7,9 @@
       "!**/target",
       "!**/src-tauri/gen",
       "!**/src-tauri/icons",
-      "!bun.lock"
+      "!bun.lock",
+      "!!repos",
+      "!crates/*/data"
     ]
   },
   "formatter": {
