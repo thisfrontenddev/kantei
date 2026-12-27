@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+/*
+ * One dark theme: the app sits next to (or on top of) a game.
+ * Series colours are the validated dark-surface steps of a colour-blind-safe
+ * categorical palette; inbound and outbound keep the same colour everywhere.
+ */
+@theme {
+  --color-plane: #0b0b0b;
+  --color-surface: #191919;
+  --color-raised: #222222;
+  --color-line: #303030;
+  --color-axis: #474747;
+  --color-ink: #efefef;
+  --color-dim: #9c9c9c;
+  --color-inbound: #338ced;
+  --color-outbound: #e76624;
+  --color-accent: #338ced;
+  --color-good: #0aac23;
+  --color-warning: #fbb315;
+  --color-critical: #dc3c3d;
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--color-plane);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The overlay window is transparent; only its panel is painted. */
+html.overlay,
+html.overlay body {
+  background: transparent;
+  /* The window is exactly as tall as the strip: never a scrollbar. */
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-axis);
+  border-radius: 5px;
+  border: 2px solid var(--color-surface);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}

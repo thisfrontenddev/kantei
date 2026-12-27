@@ -1,0 +1,91 @@
+//! The capture engine shared by the desktop app and the CLI.
+//!
+//! An [`Engine`] owns the database, an in-memory ring of recent packets and (at
+//! most) one live capture thread. Front ends drive it with a handful of calls
+//! and read state by polling, which keeps back-pressure trivial: a slow UI
+//! simply reads less often and never blocks the capture thread.
+
+mod auto;
+mod calls;
+mod clock;
+mod combat;
+mod diagnostics;
+mod engine;
+mod location;
+mod model;
+mod names;
+mod overlay;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod pending;
+mod pull_cache;
+mod pulls;
+mod recorder;
+mod ring;
+pub mod sample;
+mod state;
+mod stats;
+#[cfg(windows)]
+mod worker;
+
+use std::path::PathBuf;
+
+pub use auto::{AutoCaptureStatus, AutoState};
+pub use calls::{read_calls, CallGroup, CallKind, CallReport};
+pub use combat::{
+    read_fights, CombatEvent, CombatStatus, CombatTracker, Fight, FightEnd, FightReport, FightStart,
+};
+pub use diagnostics::{diagnose, Diagnostics};
+pub use engine::{Engine, EngineConfig, EngineError, LiveOptions, PullReport};
+pub use location::{instance_category, instance_name, Location, LocationTracker, Place};
+pub use model::{
+    FlowStat, Mode, PacketDetail, PacketSummary, PollResult, RateBucket, Stats, Status,
+};
+pub use names::{NameInfo, Names, RewardKind, NAMES_FILE};
+pub use nte_capture::window::ScreenRect;
+pub use nte_capture::{Direction, Transport};
+pub use nte_protocol::scan::FoundString;
+pub use nte_protocol::unreal::Sender;
+pub use nte_store::SessionRow;
+pub use overlay::OverlaySettings;
+pub use pulls::{
+    history_from_boards, read_pull_history, summarize, GameBoard, PullEntry, PullHistory,
+    PullOrigin, PullRules, PullSummary, SRankPull, PULL_RULES,
+};
+pub use recorder::{find_ffmpeg, record_sample, RecorderStatus};
+
+/// Reverse-DNS identifier shared with the desktop bundle, so the CLI and the app
+/// use the same data directory.
+pub const APP_IDENTIFIER: &str = "dev.ntecompanion.desktop";
+
+/// Executable name of the game client (the launcher is a different process).
+pub const DEFAULT_GAME_PROCESS: &str = "HTGame.exe";
+
+/// Where captures and the database live unless overridden:
+/// `%APPDATA%\dev.ntecompanion.desktop` on Windows.
+pub fn default_data_dir() -> Option<PathBuf> {
+    if let Some(explicit) = std::env::var_os("NTE_COMPANION_DATA_DIR") {
+        return Some(PathBuf::from(explicit));
+    }
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
+            })
+    };
+    base.map(|dir| dir.join(APP_IDENTIFIER))
+}
+
+/// Whether this process can open a live capture right now.
+pub fn is_elevated() -> bool {
+    #[cfg(windows)]
+    {
+        nte_capture::live::is_elevated()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}

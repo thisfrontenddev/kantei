@@ -1,0 +1,27 @@
+# Rust
+/target/
+
+# JavaScript
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Tauri generated schemas
+apps/desktop/src-tauri/gen/
+
+# Local data: captures can contain account identifiers, never commit them
+/data/
+/exports/
+*.pcap
+*.pcapng
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+!crates/**/fixtures/*.pcap
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db

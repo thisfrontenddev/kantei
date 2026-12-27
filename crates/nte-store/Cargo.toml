@@ -1,0 +1,15 @@
+[package]
+name = "nte-store"
+description = "SQLite persistence for capture sessions (and, later, decoded events and pulls)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rusqlite.workspace = true
+serde.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,134 @@
+import type { ReactNode } from "react";
+import { Button, Panel, Switch } from "../components/ui";
+import { autoCaptureLine, automationGap, autostartLine, recorderLine } from "../lib/automation";
+import { backend, isTauri } from "../lib/backend";
+import { useStore } from "../state/store";
+
+function Setting({
+  title,
+  about,
+  status,
+  control,
+}: {
+  title: string;
+  about: ReactNode;
+  status: string;
+  control: ReactNode;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-6 border-t border-line px-3 py-3 first:border-t-0">
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-ink">{title}</p>
+        <p className="mt-1 max-w-2xl text-xs text-dim">{about}</p>
+        <p className="mt-1.5 max-w-2xl text-xs text-ink">{status}</p>
+      </div>
+      <div className="shrink-0 pt-0.5">{control}</div>
+    </div>
+  );
+}
+
+export function SettingsPage() {
+  const info = useStore((state) => state.info);
+  const busy = useStore((state) => state.busy);
+  const setAutoCapture = useStore((state) => state.setAutoCapture);
+  const setAutostart = useStore((state) => state.setAutostart);
+  const setRecordFights = useStore((state) => state.setRecordFights);
+  const capturing = useStore((state) => state.status?.mode === "live");
+
+  if (!info) return null;
+  const { autoCapture, autostart, recorder } = info;
+  const elevated = info.diagnostics.elevated;
+  const gap = automationGap(autoCapture, autostart);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
+      <Panel
+        title="Automatic capture"
+        className="shrink-0"
+        actions={
+          isTauri && (
+            <Button
+              onClick={() => void backend.quit()}
+              className="h-6"
+              title="Stops any running capture and leaves the app, instead of hiding it in the notification area"
+            >
+              Quit NTE Companion
+            </Button>
+          )
+        }
+      >
+        <Setting
+          title="Capture while the game runs"
+          about={
+            <>
+              A capture starts when the game starts and ends when it exits, one recording per run.
+              Only the game's traffic is kept. While this is on, closing the window keeps the app
+              running in the notification area, next to the clock; quit from its icon there or with
+              the button above.
+            </>
+          }
+          status={autoCaptureLine(autoCapture)}
+          control={
+            <Switch
+              label="Capture while the game runs"
+              checked={autoCapture.enabled}
+              disabled={busy}
+              onChange={(enabled) => void setAutoCapture(enabled)}
+            />
+          }
+        />
+        <Setting
+          title="Start with Windows"
+          about={
+            <>
+              Adds a task named “NTE Companion” to Windows' Task Scheduler that starts this app when
+              you sign in, already with administrator rights. Switching it off removes the task.
+              {!elevated && autostart.supported && " Changing this needs administrator rights."}
+            </>
+          }
+          status={autostartLine(autostart)}
+          control={
+            <Switch
+              label="Start with Windows"
+              checked={autostart.enabled}
+              disabled={busy || !elevated || !autostart.supported}
+              onChange={(enabled) => void setAutostart(enabled)}
+            />
+          }
+        />
+        {gap && (
+          <p className="border-t border-line px-3 py-2 text-xs text-dim">
+            <span className="font-medium text-warning">Not fully automatic yet.</span> {gap}
+          </p>
+        )}
+      </Panel>
+      <Panel title="Debugging" className="shrink-0">
+        <Setting
+          title="Record fights"
+          about={
+            <>
+              Records the monitor the game is on from the moment a fight starts until 3 seconds
+              after it ends, to compare what the game showed with what was decoded. Everything on
+              that monitor is recorded, without sound. Videos and a log of each fight's times go to{" "}
+              <span className="font-mono">{recorder.directory}</span>; nothing deletes them, and a
+              minute takes roughly 80 MB.
+            </>
+          }
+          status={recorderLine(recorder, capturing)}
+          control={
+            <Switch
+              label="Record fights"
+              checked={recorder.enabled}
+              disabled={busy}
+              onChange={(enabled) => void setRecordFights(enabled)}
+            />
+          }
+        />
+      </Panel>
+      <p className="shrink-0 px-1 text-[11px] text-dim">
+        The app only listens: it never sends anything to the game or its servers. Captures and the
+        database are stored in <span className="font-mono">{info.dataDir}</span>.
+      </p>
+    </div>
+  );
+}

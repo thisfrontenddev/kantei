@@ -1,0 +1,191 @@
+//! Desktop shell: a main window for analysis and a transparent, click-through
+//! overlay window that floats above the game while the game runs.
+//!
+//! The overlay is an ordinary top-level window owned by this process. Nothing
+//! is injected into the game, so it only shows over borderless / windowed mode.
+
+// Hide the console window in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod autostart;
+mod commands;
+mod elevation;
+mod instance;
+mod overlay;
+
+use std::time::Duration;
+
+use nte_engine::{Engine, EngineConfig};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+
+use commands::AppState;
+
+pub const MAIN_WINDOW: &str = "main";
+pub const OVERLAY_WINDOW: &str = "overlay";
+
+/// How often the app looks for the game: for the automatic-capture rules,
+/// and to show the overlay while the game has a window.
+const AUTO_CAPTURE_EVERY: Duration = Duration::from_secs(2);
+
+/// How long a copy restarted as administrator waits for its starter to leave.
+const RELAUNCH_PATIENCE: Duration = Duration::from_secs(10);
+
+/// Bring the main window back from the notification area.
+fn show_main(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
+    let shown = window
+        .show()
+        .and_then(|()| window.unminimize())
+        .and_then(|()| window.set_focus());
+    if let Err(e) = shown {
+        tracing::warn!("could not show the main window: {e}");
+    }
+}
+
+/// The notification-area icon: the way back to the window while it is hidden,
+/// and the way to quit while automatic capture keeps the app running.
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open NTE Companion", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("NTE Companion")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => show_main(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn main() {
+    tracing_subscriber::fmt().with_target(false).init();
+
+    let has_flag = |flag: &str| std::env::args().skip(1).any(|argument| argument == flag);
+    // Started by the sign-in task: stay in the notification area.
+    let background = has_flag(autostart::BACKGROUND_FLAG);
+    let patience = if has_flag(elevation::RELAUNCHED_FLAG) {
+        RELAUNCH_PATIENCE
+    } else {
+        Duration::ZERO
+    };
+    if !instance::claim(patience) {
+        if !background {
+            instance::tell_already_running();
+        }
+        return;
+    }
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(move |app| {
+            let data_dir = match nte_engine::default_data_dir() {
+                Some(dir) => dir,
+                None => app.path().app_data_dir()?,
+            };
+            tracing::info!("data directory: {}", data_dir.display());
+            let engine = Engine::new(EngineConfig::new(data_dir))?;
+            app.manage(AppState::new(engine));
+            build_tray(app)?;
+            if !background {
+                show_main(app.handle());
+            }
+
+            // Look for the game every couple of seconds for as long as the
+            // app runs: to capture automatically (the engine holds the
+            // rules) and to show the overlay over the game.
+            let handle = app.handle().clone();
+            std::thread::Builder::new()
+                .name("nte-auto-capture".to_owned())
+                .spawn(move || loop {
+                    if let Some(state) = handle.try_state::<AppState>() {
+                        state.engine.auto_tick();
+                        overlay::sync(&handle, &state.engine, &state.overlay);
+                    }
+                    std::thread::sleep(AUTO_CAPTURE_EVERY);
+                })?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // The overlay has no close button. Closing the main window quits
+            // the app, unless automatic capture is on: then the app has to
+            // keep running to see the game start, and goes to the
+            // notification area instead.
+            if window.label() == OVERLAY_WINDOW {
+                // Remember where the user drags the overlay to.
+                if let WindowEvent::Moved(position) = event {
+                    if let Some(state) = window.app_handle().try_state::<AppState>() {
+                        overlay::moved(&state.overlay, position.x, position.y);
+                    }
+                }
+                return;
+            }
+            if window.label() != MAIN_WINDOW {
+                return;
+            }
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                let stay = app
+                    .try_state::<AppState>()
+                    .is_some_and(|state| state.engine.auto_capture_enabled());
+                if stay {
+                    api.prevent_close();
+                    if let Err(e) = window.hide() {
+                        tracing::warn!("could not hide the main window: {e}");
+                    }
+                } else {
+                    app.exit(0);
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info,
+            commands::set_auto_capture,
+            commands::set_record_fights,
+            commands::set_autostart,
+            commands::start_capture,
+            commands::stop_capture,
+            commands::poll,
+            commands::packet,
+            commands::sessions,
+            commands::open_session,
+            commands::open_capture_file,
+            commands::load_sample,
+            commands::pull_report,
+            commands::set_overlay,
+            commands::relaunch_elevated,
+            commands::quit,
+        ])
+        .build(tauri::generate_context!())
+        .expect("failed to start the application");
+
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            // Stop the capture thread so the pcap file is flushed and the
+            // session closed, and keep automatic capture from starting another.
+            if let Some(state) = handle.try_state::<AppState>() {
+                state.engine.shut_down();
+            }
+        }
+    });
+}

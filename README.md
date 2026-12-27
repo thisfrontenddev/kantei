@@ -1,0 +1,732 @@
+# NTE Companion
+
+A desktop companion for _Neverness to Everness_: record what the game sends over
+the network, work out what the messages mean, and build tools on top of that
+knowledge (damage history, a HUD, pull tracking, build simulation).
+
+This is the proof of concept. It captures and stores the game's traffic and
+gives you a workbench for reading it. Nothing game-specific is decoded with
+confidence yet; that is the next stage and it needs real captures.
+
+## Ground rules
+
+The app is **passive by design**:
+
+- it never injects into the game, reads its memory, or opens a handle to it;
+- it never sends, changes or blocks a packet;
+- the overlay is a separate always-on-top window, not something drawn inside
+  the game, so it needs the game in borderless or windowed mode;
+- the optional fight recording grabs the desktop from outside, the way
+  streaming software does.
+
+The game ships with a kernel anti-cheat (ACE). Passive capture from outside the
+process is the least intrusive approach available, but whether the publisher
+tolerates third-party tools of this kind is **not confirmed**. Use it on your own
+account at your own risk, and read the terms of service before sharing anything
+built on it.
+
+Captures contain your account's traffic. They stay on this machine, and
+`*.pcap` and `*.sqlite` are git-ignored. Look through a capture before sharing it.
+
+## What works today
+
+| Area                                                             | State                                          |
+| ---------------------------------------------------------------- | ---------------------------------------------- |
+| Live capture of the game's UDP/TCP traffic (IPv4)                | Built; needs administrator rights              |
+| Game-only filtering (by the ports `HTGame.exe` owns)             | Built                                          |
+| Capture files (`.pcap`, opens in Wireshark) and session history  | Built                                          |
+| Packet table, hex view, bit-shifted string finder, traffic chart | Built                                          |
+| Overlay over the game: in combat or not, and where you are       | Built, on by default; see "Overlay" for what was checked |
+| Location: open world, or which instance and difficulty (`nte fights`, overlay, fight log) | Works live for an equipment instance; a "Beyond the Rails" stage is read from the capture, not yet seen live |
+| Pull-history request recognizer                                  | Matched 80 of 80 pages in a real capture       |
+| Pull-history decoder (`nte pulls`)                               | Decodes 80 of 80 real pages; see caveats below |
+| Pull-history page count (how many pages the game lists)          | Confirmed: 475 announced, 475 pages paged      |
+| Stored pull history, merged across captures, updated live        | Built; stored 475 pages live in a real capture |
+| Pulls page: history, pity and Points Gift counters               | Built; shows the stored history                |
+| Automatic capture while the game runs (Settings)                 | Run with the game: starts on launch, ends on exit |
+| Start with Windows, notification-area icon, single copy          | Built; the sign-in task is **untested**        |
+| The game's own board counters (pity, Points Gift, roll totals)   | Decoded and shown on Pulls; read from 2 logins, no roll between |
+| Mystery Box request recognizer                                   | From community notes, **unverified**           |
+| Game channel framing: packets, messages, remote calls (`nte calls`) | Built; 11,072 of 11,076 real packets split exactly |
+| In combat or not (`nte fights`, header indicator during a capture) | Works live: the running app saw real fights start and end as they happened. In one instance fight the game sent no enter call, and the fight was noticed at its first hit instead |
+| Record fights (debug setting: a screen recording per fight, plus a fight log) | Works: the installed app recorded a real fight from its first hit to 3 s after its end |
+| Combat: skill use, hit reports, damage and health values         | Found in the traffic, **not decoded in the app** |
+| Damage meter, HUD, build simulation                              | Not started                                    |
+
+"Load sample" in the app, and `nte sample`, produce **synthetic** traffic for
+trying the interface. It is not game data.
+
+## Layout
+
+```
+crates/
+  nte-capture    raw-socket capture, IPv4/UDP/TCP parsing, pcap read/write,
+                 process-to-port attribution
+  nte-protocol   Unreal bit-stream reader/writer, string scanner, recognizers
+                 (pull history, board counters, fight state, instance)
+  nte-store      SQLite store with append-only migrations
+  nte-engine     ties the above together: capture thread, packet ring,
+                 statistics, sessions. The UI and CLI both sit on this
+  nte-cli        `nte` command-line tool
+apps/desktop
+  src-tauri      Tauri 2 shell: thin commands over nte-engine
+  src            React 19 + TypeScript + Tailwind 4 interface
+```
+
+Everything that matters lives in the Rust crates and is testable without a
+window. The desktop shell only forwards calls.
+
+## Requirements
+
+- Windows 10/11
+- Rust (stable; pinned by `rust-toolchain.toml`) with the MSVC build tools
+- Bun 1.4+
+- WebView2 runtime (preinstalled on Windows 11)
+- Optional: `ffmpeg` on `PATH`, for the "Record fights" debug setting
+
+Keep the checkout at a short path such as `C:\dev\nte-companion`. Deep paths
+push build outputs past Windows' 260-character limit and both the linker and
+the TypeScript tooling fail.
+
+## Commands
+
+```powershell
+bun install            # once
+
+bun run dev            # desktop app with hot reload
+bun run build          # release build and installer
+bun run web:dev        # interface only, in a browser, on simulated data
+
+bun run check          # everything CI runs
+bun run lint           # Biome
+bun run typecheck
+bun run test:web       # Vitest
+bun run test:rust      # cargo test
+```
+
+Command-line tool:
+
+```powershell
+cargo run -p nte-cli -- doctor                # can this machine capture?
+cargo run -p nte-cli -- capture               # record the game until Ctrl+C
+cargo run -p nte-cli -- capture --all         # record every process
+cargo run -p nte-cli -- capture --stop-file <file>   # ends when <file> appears
+cargo run -p nte-cli -- inspect <file.pcap> --interesting
+cargo run -p nte-cli -- sessions
+cargo run -p nte-cli -- calls <file.pcap> --from 185 --to 215   # remote calls in a time window
+cargo run -p nte-cli -- fights <file.pcap>    # when each fight started and ended
+cargo run -p nte-cli -- record-fights on      # the debug setting; `off`, or nothing to show it
+cargo run -p nte-cli -- record <out.mkv>      # 4 s test video of the game's monitor
+cargo run -p nte-cli -- pulls                 # stored pull history and what is missing
+cargo run -p nte-cli -- pulls --limit 0 --csv exports/pulls.csv
+cargo run -p nte-cli -- pulls <file.pcap>     # the pages of one capture file only
+```
+
+## Pull history
+
+The game only sends the history pages you open, five entries per page, newest
+first. The app stores every page it sees and tells you which ones are still
+missing: start a capture, open the history in game and page through it.
+
+Each entry has a time, banner, pool, reward id, a quantity, and any bonus
+items. The record layout was checked against the in-game history (page 1
+matched row for row).
+
+### Stored history
+
+Pages are merged into `companion.sqlite` (tables `pull` and `pull_sync`), one
+history per kind of board, so the history survives the capture files and grows
+across captures:
+
+- **During a capture** each page is stored within about a second of arriving,
+  from the app or from `nte capture`. The Pulls page reads the store again
+  every two seconds while it is open.
+- **Older captures** are read once, the first time the history is asked for.
+- **The game's page count.** When the history opens, the game asks the server
+  how many pages it has, just before requesting page 1 (it is the "1 / 475"
+  the game shows). The app reads that number, so it can say which in-game
+  pages are still to open ("open pages 81 to 475") and recognise the last page
+  even when it is full.
+- **Gaps.** Where two stretches of pages cannot be proven to follow one
+  another, the history keeps a mark between them ("entries may be missing
+  here") and every count that crosses it is shown as a minimum. A mark goes
+  away when the pages across it are seen in one capture.
+- **Rescan.** `nte pulls --rescan` reads every recorded capture again, for
+  use after an update that reads more from the same traffic. Nothing stored
+  is lost by it.
+- **Changed history.** Fresh pages win: stored entries that disagree with
+  pages seen now are replaced.
+
+The app never requests pages itself. It only listens (see Ground rules):
+asking for a page would mean sending forged packets on the game's connection.
+So "fetching what is missing" means the app tells you which pages to open, and
+stores them as you do.
+
+Merging is exact when two stretches share an entry at the start of a second
+(all entries of one multi-roll share a timestamp). When they only meet inside
+one such group, they are joined by their longest overlap, which could be wrong
+if a multi-roll holds repeated identical runs; page through in one capture to
+avoid relying on it. The merge logic and its tests are in
+`crates/nte-engine/src/pull_cache.rs`.
+
+### Names and ranks
+
+The traffic names rewards by internal id (`1078`, `fork_Prokaryon`). Display
+names and ranks come from a table built into the app
+(`crates/nte-engine/data/names.json`). To add or correct entries without
+rebuilding, create `names.json` in the data directory with the same format;
+its entries win:
+
+```json
+{ "1074": { "name": "Display name", "rank": "S" } }
+```
+
+The table also names boards (`Lottery_YeErMu` is "Android Dreams"). Where the
+built-in entries come from:
+
+- Characters, boards and skins: the game's English text as extracted in
+  [Waifus-Grace/NTE_Assets](https://github.com/Waifus-Grace/NTE_Assets)
+  (`Localization/en/game.json`, game version 1.6.6). That repository has no
+  licence file; only the names needed here were copied, not the file.
+- Arcs and dice items: names and ranks as listed by the community project
+  [Golumpa/nte-exporter](https://github.com/Golumpa/nte-exporter) (`mappings/`,
+  also without a licence file). The names agree with the game text above.
+- `1078` (Nitsa) is newer than that text: her name comes from asset paths in
+  our own capture (`/Game/Characters/Player/078_Nitsa/`). Her rank, her board
+  (`Lottery_Nixia`, "Theory of Fluidity"), glider skin ("Flights of Fancy")
+  and outfit ("Indigo Moon") come from community sites
+  ([ntebuild.com](https://www.ntebuild.com/characters/nitsa/skins),
+  icy-veins.com), so they are the least certain entries.
+- `Fashion_character_1074_01` is assumed to be the game text's
+  `Fashion_1074_1` ("Blue Snow"); that match is a guess from the numbering.
+- Glider skins and vehicle liveries are not keyed by their wire id in the game
+  text. A glider skin is matched through the entry whose description names
+  its character ("Zankou's exclusive Glider Livery" is "Scarlet Sash"); a
+  livery through the board text naming it and its vehicle ("Nightplume" on the
+  Yesteryear, from Blackbird's board).
+
+`nte pulls` lists the ids it has no name for.
+
+### Pity
+
+The game's rule text for limited boards (version 1.6.6) says: the featured
+S-rank character is guaranteed within 90 rolls, the board's rate goes up after
+70 rolls without one, all limited boards share that counter, and every 10 rolls
+grant a Points Gift. The engine therefore counts dice rolls between S-rank
+characters across boards, the rolls since the latest one, and the rolls since
+the latest Points Gift (`summarize` in `crates/nte-engine/src/pulls.rs`). Both
+`nte pulls` and the app's Pulls page show those numbers. They are counts from
+the history; the game's own counters, when a capture has seen a login, are
+shown beside them (next section). Untested: how the game records a character granted by the
+90-roll guarantee.
+
+### The game's own counters
+
+The server sends the board state once, in the login data, so a capture has to
+be running when the game logs in to contain it (automatic capture does that).
+`crates/nte-protocol/src/boards.rs` decodes it, the database keeps the latest
+one per kind of board (`board_state`), and both `nte pulls` and the Pulls page
+show it beside the counts made from the history, saying whether the two agree.
+The numbers are as old as the login they came with: rolls made since are only
+in the history. A database from before this is upgraded on first use, and
+every recorded capture is read once more for it.
+
+`FMonopolyMapData`, one entry per board kind, 21 bytes after the names:
+
+| Field (little-endian) | `CardPool_Character` (limited) | `CardPool_NewRole` (permanent) |
+| --------------------- | ------------------------------ | ------------------------------ |
+| i32                   | 2                              | 40                             |
+| i32                   | 3046                           | 529                            |
+| i32                   | 6                              | 9                              |
+| i32                   | 3046                           | 529                            |
+| u8                    | 0                              | 1                              |
+| i32                   | 281                            | 36                             |
+
+Reading, from one capture:
+
+- The first number is the rolls since the latest S-rank character. For the
+  limited boards it is 2, which is what the engine counts from the history.
+  The permanent board's 40 cannot be checked: its history was never captured.
+- The second and fourth are the rolls ever made on that kind of board.
+- The third is the Points Gift progress: 6, as counted from the history, and
+  in both columns it equals the total modulo 10.
+- The flag and the last number are unexplained.
+
+A second login the same day, recorded by an automatic capture, carried the
+same numbers for both boards and was stored as it arrived. No roll was made in
+between, so it shows the block is read reliably but not which number is which.
+A login after a known number of rolls would settle that; until then the labels
+rest on the agreement above.
+
+`FMonopolyLotteryGiftData` lists every board with its own roll count, written
+before the board's name. All nine boards in the stored history agree exactly
+with the dice rolls counted from it:
+
+| Board              | Server | History |
+| ------------------ | ------ | ------- |
+| `Lottery_ZhenHong` | 372    | 372     |
+| `Lottery_Yiluoyi`  | 427    | 427     |
+| `Lottery_Canhong`  | 333    | 333     |
+| `Lottery_LingKe`   | 70     | 70      |
+| `Lottery_HeiYu`    | 420    | 420     |
+| `Lottery_MingYin`  | 65     | 65      |
+| `Lottery_YeErMu`   | 131    | 131     |
+| `Lottery_Exe`      | 22     | 22      |
+| `Lottery_Nixia`    | 292    | 292     |
+
+Four older limited boards have counts and no history: `Lottery_Nanali` 124,
+`Lottery_Xun` 374, `Lottery_AnHunQu` 406, `Lottery_Kaesi` 10. With them the
+limited boards add up to 3046, the total above. So the in-game history does
+not reach back to the first roll: 914 of 3046 limited rolls are older than its
+oldest entry. These per-board counts were read by hand; the code does not
+decode them (the list spans several packets).
+
+The total has one consequence for the counts. When a history with nothing
+missing holds fewer dice rolls than the game's total, the stretch up to its
+oldest S-rank character began before the history does, so it is shown as a
+minimum ("at least 29") and left out of the average.
+
+`UpGuaranteeCnt` also appears in the login data, next to `SelectForkPoolID`,
+so it most likely belongs to the arc ("fork") board. Its value was not read.
+
+### Pulls page
+
+The desktop app's **Pulls** tab shows the stored history: how many of the
+game's entries are stored and which pages to open for the rest, the counters,
+the rolls each S-rank character took, and the full list with filters and gap
+marks. It refreshes on its own while a capture runs. The picker can also show
+the pages of a single capture, as they were.
+
+### Still unconfirmed
+
+- What -1 means as the first number of a record. `nte pulls` shows it as
+  `chase` ("Chase Reward"), following nte-exporter's notes; in the first
+  capture every such row is Warp Piece x30. Not checked against the game.
+  (0, shown as `points`, is settled by the data: in the first capture those
+  rows come exactly every 10 dice rolls, 35 times out of 36, and are all A-rank
+  arcs or characters, which is the game's Points Gift rule.)
+- The time zone of the timestamps. They are printed exactly as sent.
+- The page-count exchange also returned 533 for a second request whose board
+  number is 0. What that board is, is unknown (perhaps every board together).
+- When the game drops old entries. It does drop them: on 27 December 2026 the
+  limited boards went back to 8 July 2026, and the server's roll counts show
+  914 older rolls (see "The game's own counters"). The rule, whether by age or
+  by number of entries, is unknown.
+- One second in the stored history holds 13 entries where a ten-pull gives at
+  most 12; probably two pulls in the same second, not checked.
+- Only the limited character board has been captured. The permanent board
+  probably uses the same layout; that is untested.
+
+## Capturing
+
+Live capture uses a Windows raw socket, which needs an **administrator**
+terminal (or the "Restart as administrator" button in the app). No driver is
+installed.
+
+1. Start the app (or `nte capture`) elevated and press Start.
+2. Launch the game from its launcher.
+3. Packets appear once `HTGame.exe` opens its sockets. Traffic seen in the few
+   seconds before a port is attributed to the game is held back and released
+   afterwards, so connection handshakes are kept.
+
+Known limits of this capture method:
+
+- IPv4 only.
+- Windows Firewall can hide some inbound packets from raw sockets. If a capture
+  shows outbound traffic only, that is the likely cause; an Npcap backend is the
+  planned fix.
+- Loopback traffic is not seen.
+
+Data is stored under `%APPDATA%\dev.ntecompanion.desktop` (override with
+`NTE_COMPANION_DATA_DIR` or `--data-dir`): capture files in `captures\`, the
+session index, stored pull history and settings in `companion.sqlite`.
+
+### Automatic capture
+
+**Settings → Capture while the game runs** makes the app record without being
+asked. The app itself does this; there is no separate service. While it is
+running with administrator rights it looks for `HTGame.exe` every two seconds:
+
+- The game starts: a capture starts. Starting with the game matters, because
+  the login data (stats, board counters) is only sent once.
+- The game exits: the capture it started is stopped. One session per game run.
+- You stop that capture yourself: it stays stopped until the game is started
+  again or the switch is turned off and on.
+- A capture ends on its own or cannot start: it is tried again after 15
+  seconds, and the reason is shown in Settings.
+- A capture you started yourself is never stopped by this.
+
+Without administrator rights the switch can be set, and Settings says the app
+cannot capture until it is restarted as administrator.
+
+While the switch is on, closing the window leaves the app in the notification
+area (click the icon to open it; its menu or Settings has Quit). Only one copy
+runs at a time.
+
+**Settings → Start with Windows** has the app create a scheduled task named
+"NTE Companion" that starts it at sign-in, with administrator rights and no
+prompt, hidden in the notification area (`--background`). The app creates and
+removes the task through `schtasks.exe`; turning the switch on or off needs
+administrator rights. The task points at the executable that was running when
+the switch was turned on, so run the app from a place that stays put:
+
+```powershell
+bun run --cwd apps/desktop tauri build --no-bundle   # standalone executable
+.\scripts\install.ps1                                # copy it to %LOCALAPPDATA%\Programs\NTE Companion
+```
+
+Trade-off to know about: the task runs that file with full rights, and the
+file sits in a folder your own account can write to. Any program already
+running as you could replace it and gain administrator rights at the next
+sign-in. Moving it under `C:\Program Files` closes that gap.
+
+#### Installing a new build without a prompt
+
+The app runs with administrator rights, so replacing it while it runs needs
+them too. To do that with no Windows prompt each time, create a second
+scheduled task once (this asks for administrator rights), then install
+through it:
+
+```powershell
+.\scripts\setup-update-task.ps1                     # once: creates the task "NTE Companion update"
+.\scripts\update.ps1 -Source <built nte-companion.exe>   # every time after: no prompt
+```
+
+`update.ps1` copies the build to `staging\` next to the installed app and
+starts the task. The task (`update-elevated.ps1`, copied next to the app)
+closes the running app, puts the staged build in its place and starts it in
+the notification area. A capture in progress ends there and shows as
+interrupted. What the task did is in `update.log` next to the app; the app's
+own log goes to `app.log` in the data folder.
+
+This is a deliberate hole, the same kind as the one above but usable at any
+moment: any program running under your Windows account can stage a file and
+start the task, and so run with administrator rights without a prompt.
+Remove the task when you no longer want that:
+
+```powershell
+schtasks /Delete /TN "NTE Companion update" /F
+```
+
+The rules are unit-tested (`crates/nte-engine/src/auto.rs`), and the window,
+notification-area and single-copy behaviour were checked on a build without
+administrator rights.
+
+Run once in the installed app (27 December 2026), with the game already
+running: the switch was turned on in a copy without administrator rights,
+which said it could not capture; after "Restart as administrator" the new copy
+started a capture within seconds, with nobody pressing Start, and the file
+grew with the game's traffic (2,216 packets in the first half minute). When
+the game closed four minutes later the capture ended by itself within a second
+or two and was saved whole (254 seconds, 8,941 packets). When the game was
+launched again a minute later, a new capture began within about two seconds of
+the game's process appearing. Not yet run: creating the task and the start at
+sign-in.
+
+`nte sessions` shows a capture that is still being written as `recording`. One
+with no end time that nobody holds open was cut off, and shows `interrupted`.
+
+## What the first real capture showed
+
+One session on 27 December 2026 (login, 80 pages of pull history, a character
+screen, one fight). These are observations from readable names in the traffic;
+apart from the pull history, no values have been decoded yet.
+
+- Nearly all game data travels on a single UDP connection using standard
+  Unreal networking. It was not encrypted: about half the packets carry
+  readable names.
+- **Login** delivers a large block (about 1 MB) in Unreal's self-describing
+  property format (`IntProperty`, `StructProperty`, ...), including stat names
+  such as `AtkAdd`, `AtkUp`, `MagBase`, `HPMaxAdd`, `DefAdd`,
+  `UnbalIntensityBase`.
+- **Pull history**: each page is one 45-byte request and one reply of about
+  640 bytes holding `FMonopolyLotteryRecordData` records with pool and item
+  names (`CardPool_Character`, `Lottery_*`, `Dice_ticket_*`). Opening the
+  history first asks for the page count: 475 for the limited boards.
+
+A second session the same day paged the limited boards from page 1 to the
+last page with the live store running: 475 pages, the last one holding three
+entries, 2,373 entries in all, stored as they arrived (about 0.4 s per page)
+and joined onto the 400 already stored without a gap mark. That settled what
+the count means: it was first read as 475 entries, which the 81st page
+disproved. The reply to the count request arrived inside an 80-byte packet
+shared with another message, not alone as in the first capture.
+
+- **Combat** uses Unreal's Gameplay Ability System: `AbilitySystemComponent`,
+  `FCharacterForNet`, `MaxHP`, `MaxHPTemp`, `UnbalCurrent`, `UnbalSpeed`,
+  `ShieldComponent`, ability tags (`Ability.QTE`, `Ability.UltraSkill`), and
+  skill and buff asset paths.
+- Opening the character screen produced no distinctive traffic; its numbers
+  probably come from the login block.
+- Replies on TCP connections were not captured (the raw-socket limit described
+  above). Most of those connections are HTTPS and unreadable in any case.
+
+## Combat traffic
+
+### Framing
+
+The game channel is Unreal Engine's own network layer, unencrypted, and
+`crates/nte-protocol/src/unreal.rs` splits it layer by layer: packet header
+(sequence numbers, acknowledgements, timing), bunches addressed to channels,
+split messages joined back together, content blocks, and the remote calls
+inside them. The module's header documents every field. Of the 11,076 packets
+on the game channel in the first capture, all but the 4 that open the
+connection split to their last bit, and all 8,819 of a later capture do.
+
+A call is identified by a number, not a name. The number is written in only as
+many bits as the receiving class's count of calls and properties needs, and
+its highest numbers take one bit fewer. That count is not sent, so `nte calls`
+finds it per channel: the range of counts under which every block divides
+exactly (882 to 1007 for the class that carries the fight state call). Call
+numbers belong to one game build, and channel numbers to one session.
+
+Blocks of replicated properties (3,036 in the first capture) are not decoded:
+they carry no lengths, so reading them needs each class's property list.
+
+### In combat or not
+
+The game client tells the server when the team enters and leaves a fight: a
+call that carries one bit, 1 on entering and 0 on leaving (call 822 on channel
+4 in game version 1.6.x). `crates/nte-protocol/src/combat.rs` recognizes it,
+and `crates/nte-engine/src/combat.rs` turns it into fights:
+
+- The call starts and ends a fight. This is the game's own state, not a guess.
+- A hit report with no fight on starts one as well, marked as started by hits.
+  It ends when the call says so, or after 8 seconds without a hit report.
+  This covers a capture that began mid-fight and a game update that moved the
+  call: hit reports are found by a type name, not a number.
+
+Checked on two sessions of 27 December: 11 fights, each bracketed by an
+enter and a leave, with all 390 of their hit reports inside. In the second
+session the enter comes with the first hit and the leave 1.9 to 2.0 s after
+the last one; in the first session's fight the enter came 1.9 s before the
+first hit and the leave 0.1 s after the last. Once the leave came 18.5 s
+after a single hit report, which looks like an enemy hit once and left alone.
+
+A few times, hit reports came with no fight state call at all. A recording
+of one shows what they are: the character hitting a breakable object in the
+world (damage numbers appear, 3,114 three times and 1,024, and pickups drop),
+with no enemy. The game does not count that as a fight. These show as
+8-second fights started by hits, and are recorded like any other.
+
+Instances can differ. In one recorded "Anomalous Realm" challenge (six
+enemies, ending in "Challenge Successful") the client sent **no enter call**:
+none is in the capture in any packaging, only the leave, 0.08 s after the
+last hit. The fight was still noticed, at its first hit report, and ended by
+the leave. So far that is one sample; the first session's fight at a farming
+spot did have an enter, 1.9 s before the first hit, and also a leave right
+after the last hit. A leave that comes at once instead of 2 s later may turn
+out to be a way to tell instance fights from open-world ones.
+
+`nte fights <file.pcap>` lists a capture's fights with UTC times and where
+each one was (see "Where you are"). During a
+capture started by the app, the header shows "In combat" with a running
+count of seconds, or the number of fights so far. The running app has seen a
+real fight start and end as it happened (its log and the fight log agree with
+the capture); the header indicator itself has not been looked at. Not done:
+nothing is stored in the database, and the call
+number has to be found again after a game update that changes that class.
+
+### Where you are
+
+The game calls its instanced challenges (the "Anomalous Realm" screens)
+*clones*. The server keeps the player's save data as named entries and sends
+an entry when it changes, and all of them at login. The entry
+`CurCloneSaveData` holds the instance the player is in:
+
+```text
+name    a 0 bit, the string "CurCloneSaveData", a 32-bit number (0)
+size    32 bits: bytes of the value
+value   the instance id as a name: a 0 bit, a string, a 32-bit number;
+          or a 1 bit and a zero byte, which is the name "None"
+        32 bits, signed: a level, -1 with "None"
+        2 more bytes, not understood
+```
+
+An id that ends in `_` and a number without leading zeros is sent as the
+text before it and that number plus one: `Abyss_16` arrives as the string
+`Abyss` with the number 17, `DLC_equipment_001` whole with the number 0.
+
+It arrives with an id on entering an instance, and with "None" on leaving
+and in the login data. The app finds the entry by its name at any bit
+position of a server message, so it does not depend on call numbers
+(`crates/nte-protocol/src/instance.rs`).
+
+What was checked, on the captures of 27 December 2026:
+
+| Capture | What the app reads |
+| --- | --- |
+| First session (fight at a farming spot) | `DLC_equipment_001`, 6: entered 5 s before the fight |
+| Session with the "Anomalous Realm" recording | `DLC_equipment_001`, 6, entered 8 s before the fight; "None" 4 s after it |
+| Session that starts with a login, 13 fights in the city | "None" from the login data: every fight is "open world" |
+| Two sessions that start mid-game, 7 fights | nothing: "not known" |
+| Live, in the running app: "Sculpture Gallery" entered and left | `DLC_equipment_002`, 6, logged as it happened; "open world" 10 s later, with the game's own exit message |
+| Live: a "Beyond the Rails" stage, two fights of 81 s and 64 s | missed by the app that was running (it did not accept a numbered id); the fixed reader gives `Abyss_16`, 12 for both fights |
+
+So three ids have been seen: two equipment instances and one "Beyond the
+Rails" stage. EXP, gold, talent and boss instances have not been recorded
+yet; an id the app has no name for is shown as it is.
+
+"Beyond the Rails" is called "Abyss" inside the game. A stage is
+`Abyss_<circle>`, named in the text table `ST_AbyssBattle` (`Abyss_16` is
+"Heart Circle"). Its number is shown as a level, not a difficulty: the
+game names the two halves of that run `Abyss_16_12_0` and `Abyss_16_12_1`.
+Neither of its fights began with the fight state call, and the second did
+not end with one either.
+
+- **Names** come from the game's English text (table `ST_Clone`, entry
+  `<id>_Name`; same source and version as the pull names):
+  `DLC_equipment_001` is "Clock Tricks". They are in
+  `crates/nte-engine/data/instances.json`.
+- **Difficulty.** For the other instances the number after the id is shown
+  as the difficulty. That
+  is a reading, not a fact: the runs had level-60 enemies and the value 6,
+  and the game's text names that instance's rewards "(Difficulty 1)" to
+  "(Difficulty 6)".
+- **Kind** ("Equipment", "Character EXP", "Boss" and so on) is this
+  project's label, read off the id's prefix. The game's own type names are
+  in the text file only as rough machine translations.
+- **Not known yet.** A capture that starts in the middle of a game session
+  has seen neither the login nor a change, so the location is unknown until
+  you enter or leave an instance. To cover restarts of the app, the last
+  location is kept with the game's process id and taken up again by the next
+  capture of that same process.
+- **Finer location** (which district, which interior) is not read. The game
+  does report the map pieces it loads; that may be a source later.
+
+The location is in the capture status (overlay, main window header), in each
+line of the fight log (`place`), and in the last column of `nte fights`.
+
+### Overlay
+
+A small strip over the game with two lines: whether a fight is on (and for
+how long), and where you are. "REC" appears while a fight is being recorded.
+
+- **On by default.** It shows while the game has a window and hides when
+  the game is gone. "Hide overlay" in the main window switches it off; the
+  choice is kept.
+- **Where.** Top centre of the monitor the game is on. With "Click-through"
+  off it can be dragged, and it stays where it was left.
+- **What it is.** An always-on-top window of this app that cannot take the
+  keyboard focus. Nothing is drawn inside the game, so it shows over
+  borderless or windowed mode, not exclusive full screen.
+- It needs a running capture: without one it says "Not capturing".
+
+Checked on 27 December 2026: the installed app showed the overlay by itself
+as it started with the game running, and a screen grab shows it over the
+game at the top centre, reading "Out of combat" and "Location not known
+yet" (the app had just been restarted in the middle of a game session).
+After a later restart of the app it read "Open world" at once: the location
+kept from before the restart. Not checked: dragging it, the "REC" mark, a
+fight or an instance shown on it, and whether showing it ever takes the
+focus from the game.
+
+### Recording fights
+
+A debug setting, off by default: Settings → Debugging → "Record fights", or
+`nte record-fights on`. While it is on and a capture is running:
+
+- when a fight starts, `ffmpeg` starts recording the monitor the game's
+  window is on (the whole monitor, 20 frames per second, no sound, no mouse
+  pointer);
+- the recording stops 3 seconds after the fight ends, so the last damage
+  numbers are on it. A fight that starts within those 3 seconds joins the
+  same video. No video is longer than 10 minutes;
+- each fight adds one line to `fights.jsonl`: when it started and ended (UTC,
+  in microseconds), what started and ended it, how many hit reports it had,
+  and the name of its video.
+
+Videos (`fight-<UTC date>-<time>.mkv`) and the log go to `recordings` in the
+data folder. Nothing deletes them; a minute of 2560×1440 takes roughly 80 MB.
+
+Every frame carries the UTC time of day, to the millisecond, and the video time in a black box in
+the bottom-left corner. That is the clock packets are stamped with, so a
+damage number on screen can be matched to the message that caused it. The box
+also covers the account id the game prints in that corner; the rest of the
+monitor is recorded as it is, so look through a video before sharing it.
+
+How it works and what it needs:
+
+- `ffmpeg` must be on `PATH` (a Scoop install is found through its shim).
+  Without it the setting says so and fights are still logged, without a video.
+- The picture is grabbed with `gdigrab`. On an HDR display the other common
+  method (`ddagrab`) gave washed-out colours.
+- It is encoded with the NVIDIA hardware encoder when ffmpeg has it, and with
+  `libx264 ultrafast` otherwise, or after the hardware encoder failed once.
+- The game's window is only looked up, by process id, to learn which monitor
+  it is on. With the game in exclusive full screen the picture may be black;
+  that is untested.
+- A change of the setting made in the app applies from the next fight. One
+  made with `nte record-fights` applies when the app is next started.
+- If the app is killed during a fight, ffmpeg keeps recording until its
+  10-minute limit.
+
+`nte record <out.mkv>` makes a 4-second test video the same way, without a
+fight.
+
+First live run (27 December 2026, one fight): the app logged the fight's
+start as the game declared it, started ffmpeg 65 ms later, logged the end
+12.5 s later with 41 hit reports, and stopped the recording 3.0 s after
+that. The video is 15.5 s at 20 frames per second, with the game's picture
+in correct colours. Over the first four fights the app's fight log and
+`nte fights` on the capture file agree to the microsecond.
+
+The first frame is taken about 0.4 s after the fight starts: that is how
+long ffmpeg needs to start. Catching the very first hit on video would need
+a recording that runs all the time and keeps only the last seconds.
+
+Six damage numbers read off that video (2,179, 3,906, 2,210, 4,509, 14,004
+and 128,678) are each in a server packet of the same second, as a negative
+32-bit integer at the same position of the hit answer. So **the number the
+game shows is the health change the server sends**. This is the first check
+of decoded values against the screen; it was done by searching the packets
+for the numbers, not yet by a decoder in the app.
+
+### What the recorded fight shows
+
+One fight of about 15 seconds with Zankou (`1036`) against three monsters, in
+the first capture. Call numbers are as seen in that session.
+
+| Who | Channel, call | Count | What it carries |
+| --- | --- | --- | --- |
+| Client | 5, #79 | 108 | Skill use, by animation section name: `MeleePre`, `Branch1`, `PowerSkill1`, `MagicMelee2`, `FrontEvade`. Buffs applied, by asset name |
+| Server | 5 (properties) | | The same skills echoed back (`Zankou_PowerSkill1`), cooldown tags (`CoolDown.Player.Skill.ShortPress`) |
+| Client | 3, #101 | 48 | Hit reports: one to three hits per call, each about 2,780 bits, naming `FCharacterForNet` and the attacker's id |
+| Server | 3, #150 | 48 | One answer per hit report, 635 bits per hit: the health change and the target's health afterwards |
+| Server | 4, #501 | 32 | Attribute changes by name: `UnbalCurrent` on every hit; `MaxHP`, `Atk`, `UnbalMax`, shield values when a monster appears |
+
+The client reports its own hits and the server answers, so both damage dealt
+and the target's remaining health are on the wire. In the answers, the change
+is a whole number (−567, −3,465, −4,939, −757 on four consecutive hits) and the
+health left is a 32-bit float; over those four hits each health value equals
+the previous one plus the change (44,749 → 44,182 → 40,717 → 35,778 → 35,021).
+
+Not done: the answer's fields shift between records when optional parts are
+present, so only single-hit answers were read reliably, and by hand. The hit
+report itself (skill, critical hit, element, multipliers) is not decoded. None
+of these numbers has been compared with what the game shows on screen.
+
+## Roadmap
+
+1. **Real captures.** Done once; repeat per patch and per new character.
+2. **Protocol decoding.** Channel and call framing is built, and the
+   instance the player is in is read. Next: more instance kinds (EXP runs,
+   "Beyond the Rails") to learn their ids, and the hit
+   report and its answer, field by field, checked against a fight where the
+   damage numbers on screen were noted; then skill use and attribute changes.
+3. **Combat log.** Damage history and per-skill breakdowns, then the HUD.
+4. **Pull tracker.** History, pity counters and the stored, merged history are
+   built, capture can start with the game, and the game's own counters from
+   the login data are shown beside the counted ones. Next: a login after a
+   known number of rolls to confirm those counters, the per-board roll counts,
+   recording rolls as they
+   happen (needs a capture that contains a roll), planning.
+5. **Simulation.** A stats/damage model checked against captured numbers, used
+   to compare builds.
+
+## Credits
+
+Protocol starting points (message sizes and markers for pull history) come from
+reading the community project
+[Golumpa/nte-exporter](https://github.com/Golumpa/nte-exporter). No code was
+copied from it.

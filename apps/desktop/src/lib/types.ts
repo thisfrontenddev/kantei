@@ -1,0 +1,338 @@
+// Mirrors the Rust types in crates/nte-engine/src/model.rs (camelCase JSON).
+// Timestamps ending in `Us` are microseconds since the Unix epoch.
+
+export type Mode = "idle" | "live";
+export type Direction = "inbound" | "outbound";
+export type Transport = "udp" | "tcp";
+
+export interface Status {
+  mode: Mode;
+  sessionId: number | null;
+  /** A pcap path, or "sample". */
+  source: string | null;
+  localIp: string | null;
+  /** Only the game's traffic is kept. */
+  filtering: boolean;
+  gamePids: number[];
+  startedAtUs: number | null;
+  ignoredPackets: number;
+  lastError: string | null;
+  /** Fights seen by the running capture. */
+  combat: CombatStatus;
+  /** File name of the fight recording in progress, if any. */
+  recording: string | null;
+  /** Where the player is, once the game server has said. */
+  location: Location | null;
+}
+
+/** A place the player can be in. */
+export type Place =
+  | { kind: "openWorld" }
+  | {
+      kind: "instance";
+      /** The game's internal id, such as `DLC_equipment_001`. */
+      id: string;
+      /** The name the game shows, when known. */
+      name: string | null;
+      /** What the instance is for, when its id says. */
+      category: string | null;
+      /** Believed to be the difficulty chosen. */
+      level: number;
+    };
+
+export interface Location {
+  place: Place;
+  sinceUs: number;
+}
+
+/** What told the app a fight had started: the game's own call, or hits alone. */
+export type FightStart = "stateCall" | "hits";
+export type FightEnd = "stateCall" | "idle" | "captureEnded";
+
+export interface Fight {
+  startedAtUs: number;
+  startedBy: FightStart;
+  endedAtUs: number | null;
+  endedBy: FightEnd | null;
+  /** One report holds one or more hits. */
+  hitReports: number;
+  firstHitUs: number | null;
+  lastHitUs: number | null;
+}
+
+export interface CombatStatus {
+  /** The fight in progress, if any. */
+  current: Fight | null;
+  /** The fight that ended most recently. */
+  last: Fight | null;
+  /** Fights ended since the capture started. */
+  fights: number;
+  /** How many of those were noticed by their hits only. */
+  startedByHits: number;
+}
+
+export interface PacketSummary {
+  id: number;
+  tsUs: number;
+  direction: Direction;
+  transport: Transport;
+  localPort: number;
+  remote: string;
+  /** Payload bytes. */
+  len: number;
+  label: string | null;
+  strings: string[];
+}
+
+export interface FoundString {
+  /** Absolute bit offset of the match (its length prefix, when it has one). */
+  bitOffset: number;
+  text: string;
+  wide: boolean;
+}
+
+export interface PacketDetail {
+  summary: PacketSummary;
+  payloadHex: string;
+  fstrings: FoundString[];
+  asciiRuns: FoundString[];
+}
+
+export interface RateBucket {
+  /** Second since the Unix epoch. */
+  t: number;
+  packetsIn: number;
+  packetsOut: number;
+  bytesIn: number;
+  bytesOut: number;
+}
+
+export interface FlowStat {
+  transport: Transport;
+  remote: string;
+  localPort: number;
+  packetsIn: number;
+  packetsOut: number;
+  bytesIn: number;
+  bytesOut: number;
+  lastTsUs: number;
+}
+
+export interface Stats {
+  packetsIn: number;
+  packetsOut: number;
+  bytesIn: number;
+  bytesOut: number;
+  series: RateBucket[];
+  flows: FlowStat[];
+  flowCount: number;
+}
+
+export interface PollResult {
+  /** Changes whenever the loaded packets are replaced; ids restart at 1. */
+  epoch: number;
+  status: Status;
+  stats: Stats;
+  packets: PacketSummary[];
+  firstId: number | null;
+  lastId: number | null;
+  hasMore: boolean;
+}
+
+export interface SessionRow {
+  id: number;
+  startedAtUs: number;
+  endedAtUs: number | null;
+  pcapPath: string;
+  packets: number;
+  bytes: number;
+  note: string | null;
+}
+
+// Pull history: mirrors crates/nte-engine/src/pulls.rs and `PullReport` in engine.rs.
+
+export type PullOrigin = "dice" | "pointsGift" | "chaseReward" | "unknown";
+export type RewardKind = "character" | "arc" | "cosmetic" | "item";
+
+/** One line of the in-game history. */
+export interface PullEntry {
+  /** Kind of board the history belongs to (8 = limited character boards). */
+  selector: number | null;
+  /** In-game page; null where entries above it may be missing, so it is unknown. */
+  page: number | null;
+  /** Position on the page, starting at 1 (0 when the page is unknown). */
+  slot: number;
+  /** Entries may be missing between this one and the next older one known. */
+  gapBefore: boolean;
+  /** The dice roll for 1 to 6; see `origin` for other values. */
+  roll: number;
+  origin: PullOrigin;
+  /** Reward id as the game names it. */
+  reward: string;
+  name: string | null;
+  /** Rank letter (S, A, B), when known. */
+  rank: string | null;
+  kind: RewardKind;
+  quantity: number;
+  bonus: string[];
+  bonusNames: string[];
+  pool: string;
+  /** Board id, e.g. "Lottery_YeErMu". */
+  banner: string;
+  bannerName: string | null;
+  timeUs: number;
+  /** "YYYY-MM-DD HH:MM:SS" exactly as the server sent it (time zone unconfirmed). */
+  time: string;
+}
+
+export interface SRankPull {
+  time: string;
+  timeUs: number;
+  banner: string;
+  bannerName: string | null;
+  reward: string;
+  name: string | null;
+  origin: PullOrigin;
+  /** Dice rolls since the previous S-rank character, this one included. */
+  rolls: number;
+  /** `rolls` is only a minimum: entries may be missing somewhere in the stretch. */
+  open: boolean;
+}
+
+/** Counters for one kind of board, counted from the history alone. */
+export interface PullSummary {
+  selector: number | null;
+  label: string;
+  entries: number;
+  diceRolls: number;
+  pointsGifts: number;
+  chaseRewards: number;
+  /** Oldest first. */
+  sCharacters: SRankPull[];
+  rollsSinceS: number;
+  /** `rollsSinceS` is a minimum: entries may be missing since the latest S-rank character. */
+  rollsSinceSOpen: boolean;
+  rollsSincePointsGift: number;
+  rollsSincePointsGiftOpen: boolean;
+  /** Places inside the history where entries may be missing. */
+  gaps: number;
+  /** The game may list entries older than the oldest one known. */
+  olderMayExist: boolean;
+  /** How many pages (five entries each) the game said the history has, and when (stored history only). */
+  inGamePages: number | null;
+  inGamePagesAtUs: number | null;
+  /** The in-game page to open next, and the last one worth opening; null when nothing is known to be missing. */
+  nextPage: number | null;
+  lastPage: number | null;
+  /** When page 1 was last seen (stored history only). */
+  syncedAtUs: number | null;
+}
+
+export interface PullHistory {
+  pages: number;
+  repeatedPages: number;
+  unreadablePages: number;
+  missingPages: number[];
+  /** Newest first. */
+  entries: PullEntry[];
+  summaries: PullSummary[];
+}
+
+/** Board rules from the game's rule text. */
+export interface PullRules {
+  guarantee: number;
+  rateUpAfter: number;
+  pointsGiftEvery: number;
+}
+
+/**
+ * The game's own counters for one kind of board, as the server sent them at
+ * the latest login a capture saw. Rolls made since that login are not in them.
+ */
+export interface GameBoard {
+  /** The kind of board as the game names it, e.g. `CardPool_Character`. */
+  pool: string;
+  label: string;
+  /** The stored history these counters belong to, when there is one. */
+  selector: number | null;
+  rollsSinceS: number;
+  rollsSincePointsGift: number;
+  /** Rolls ever made on this kind of board, including ones older than the history the game lists. */
+  totalRolls: number;
+  seenAtUs: number;
+  /** The same instant as `YYYY-MM-DD HH:MM:SS` in UTC. */
+  seenAt: string;
+}
+
+export interface PullReport {
+  /** The one capture the history was read from; null for the history stored across captures. */
+  sessionId: number | null;
+  source: string | null;
+  capturedAtUs: number | null;
+  history: PullHistory;
+  /** Empty for the pages of one capture, and until a capture has seen the game log in. */
+  gameBoards: GameBoard[];
+  rules: PullRules;
+}
+
+export interface Diagnostics {
+  supported: boolean;
+  elevated: boolean;
+  localIp: string | null;
+  localIpError: string | null;
+  processNames: string[];
+  gamePids: number[];
+  gameUdpPorts: number[];
+  gameTcpPorts: number[];
+}
+
+/** Where "capture while the game runs" stands (crates/nte-engine/src/auto.rs). */
+export type AutoState =
+  "off" | "needsAdmin" | "waitingForGame" | "capturing" | "manualCapture" | "paused" | "starting";
+
+export interface AutoCaptureStatus {
+  enabled: boolean;
+  state: AutoState;
+  /** Why the last automatic start failed, while it is being retried. */
+  error: string | null;
+}
+
+/** The Windows task that starts the app at sign-in (src-tauri/src/autostart.rs). */
+export interface AutostartStatus {
+  supported: boolean;
+  /** The task exists. */
+  enabled: boolean;
+  /** The task starts this very copy of the app. */
+  pointsHere: boolean;
+  /** What the task starts, when that is another program. */
+  command: string | null;
+}
+
+export interface AppInfo {
+  version: string;
+  dataDir: string;
+  diagnostics: Diagnostics;
+  autoCapture: AutoCaptureStatus;
+  autostart: AutostartStatus;
+  recorder: RecorderStatus;
+  overlay: OverlaySettings;
+}
+
+/** The overlay: on, and click-through, until changed. */
+export interface OverlaySettings {
+  /** Show the overlay while the game's window is up. */
+  enabled: boolean;
+  /** The mouse passes through it to the game. */
+  clickThrough: boolean;
+  /** Where it was dragged to, in physical pixels; null for the default place. */
+  position: [number, number] | null;
+}
+
+/** "Record fights": the setting and what it needs. */
+export interface RecorderStatus {
+  enabled: boolean;
+  /** The ffmpeg that would be used, or null when there is none on PATH. */
+  ffmpeg: string | null;
+  /** Where videos and the fight log go. */
+  directory: string;
+}

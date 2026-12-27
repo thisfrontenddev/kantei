@@ -1,0 +1,902 @@
+//! `nte`: drive the companion engine from a terminal.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{bail, Context, Result};
+use clap::{Parser, Subcommand};
+use nte_engine::{
+    diagnose, read_pull_history, Direction, Engine, EngineConfig, GameBoard, LiveOptions, Mode,
+    Names, PacketSummary, PullEntry, PullHistory, PullOrigin, PullSummary, RewardKind, Transport,
+    NAMES_FILE, PULL_RULES,
+};
+
+#[derive(Parser)]
+#[command(
+    name = "nte",
+    version,
+    about = "NTE companion: capture and inspect game traffic"
+)]
+struct Cli {
+    /// Where captures and the database live (defaults to the desktop app's folder).
+    #[arg(long, global = true, value_name = "DIR")]
+    data_dir: Option<PathBuf>,
+
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Check whether this machine is ready to capture.
+    Doctor,
+    /// Capture the game's traffic until Ctrl+C. Needs an administrator terminal.
+    Capture {
+        /// Keep every packet on the interface, not only the game's.
+        #[arg(long)]
+        all: bool,
+        /// Stop cleanly once this file exists. Lets a normal terminal end a
+        /// capture that runs in an administrator window.
+        #[arg(long, value_name = "FILE")]
+        stop_file: Option<PathBuf>,
+    },
+    /// Print the packets in a pcap file.
+    Inspect {
+        file: PathBuf,
+        /// Maximum number of packets to print.
+        #[arg(long, default_value_t = 40)]
+        limit: usize,
+        /// Only print packets that carry a label or readable strings.
+        #[arg(long)]
+        interesting: bool,
+    },
+    /// List the pull history stored from every capture so far, or the pages
+    /// found in one capture file.
+    Pulls {
+        /// Read every recorded capture again before listing. Use it after an
+        /// update that reads more from the same traffic.
+        #[arg(long, conflicts_with = "file")]
+        rescan: bool,
+        /// Read this capture file alone instead of the stored history.
+        file: Option<PathBuf>,
+        /// Maximum number of entries to print (0 prints all).
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+        /// Also write every entry to this CSV file.
+        #[arg(long, value_name = "FILE")]
+        csv: Option<PathBuf>,
+    },
+    /// Count the remote calls in a pcap file, per sender and channel: the
+    /// starting point for decoding what the game does.
+    Calls {
+        file: PathBuf,
+        /// Only messages from this many seconds into the capture.
+        #[arg(long)]
+        from: Option<f64>,
+        /// Only messages up to this many seconds into the capture.
+        #[arg(long)]
+        to: Option<f64>,
+    },
+    /// List the fights in a pcap file: when each started and ended, and
+    /// what told them apart.
+    Fights { file: PathBuf },
+    /// Show or switch the debug setting that records the screen during
+    /// fights. A running app picks a change up when it is next started.
+    RecordFights {
+        /// `on` or `off`; leave out to only show the setting.
+        #[arg(value_parser = ["on", "off"])]
+        switch: Option<String>,
+    },
+    /// Record the game's monitor for a few seconds, the way a fight is
+    /// recorded. For trying the fight recorder; the game must be running.
+    Record {
+        /// The video to write.
+        out: PathBuf,
+        #[arg(long, default_value_t = 4)]
+        seconds: u64,
+    },
+    /// List recorded capture sessions.
+    Sessions,
+    /// Write synthetic traffic to a pcap file, for trying the tools without the game.
+    Sample { out: PathBuf },
+}
+
+fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_target(false)
+        .init();
+    let cli = Cli::parse();
+
+    match cli.command {
+        Command::Doctor => doctor(cli.data_dir),
+        Command::Capture { all, stop_file } => capture(open_engine(cli.data_dir)?, all, stop_file),
+        Command::Inspect {
+            file,
+            limit,
+            interesting,
+        } => inspect(open_engine(cli.data_dir)?, file, limit, interesting),
+        Command::Pulls {
+            rescan,
+            file,
+            limit,
+            csv,
+        } => {
+            let data_dir = resolve_data_dir(cli.data_dir)?;
+            let names = Names::load(&data_dir)?;
+            let (source, history, game) = match file {
+                Some(file) => {
+                    let history = read_pull_history(&file, &names)
+                        .with_context(|| format!("could not read {}", file.display()))?;
+                    (file.display().to_string(), history, Vec::new())
+                }
+                None => {
+                    let engine = open_engine(Some(data_dir.clone()))?;
+                    if rescan {
+                        engine.rescan_pulls()?;
+                    }
+                    let report = engine.pull_report(None)?;
+                    (
+                        "Stored pull history".to_owned(),
+                        report.history,
+                        report.game_boards,
+                    )
+                }
+            };
+            pulls(
+                &source,
+                &history,
+                &game,
+                &names,
+                &data_dir,
+                limit,
+                csv.as_deref(),
+            )
+        }
+        Command::Calls { file, from, to } => print_calls(&file, from, to),
+        Command::Fights { file } => print_fights(&file),
+        Command::Record { out, seconds } => record(&out, seconds),
+        Command::RecordFights { switch } => record_fights(open_engine(cli.data_dir)?, switch),
+        Command::Sessions => sessions(open_engine(cli.data_dir)?),
+        Command::Sample { out } => {
+            let count = nte_engine::sample::write_pcap(&out)
+                .with_context(|| format!("could not write {}", out.display()))?;
+            println!("Wrote {count} synthetic packets to {}", out.display());
+            Ok(())
+        }
+    }
+}
+
+fn resolve_data_dir(explicit: Option<PathBuf>) -> Result<PathBuf> {
+    explicit
+        .or_else(nte_engine::default_data_dir)
+        .context("could not determine a data directory; pass --data-dir")
+}
+
+fn open_engine(data_dir: Option<PathBuf>) -> Result<Engine> {
+    let data_dir = resolve_data_dir(data_dir)?;
+    Engine::new(EngineConfig::new(data_dir.clone()))
+        .with_context(|| format!("could not open the data directory {}", data_dir.display()))
+}
+
+fn doctor(data_dir: Option<PathBuf>) -> Result<()> {
+    let config = EngineConfig::new(resolve_data_dir(data_dir)?);
+    let report = diagnose(&config.process_names);
+    let mark = |ok: bool| if ok { "ok  " } else { "FAIL" };
+
+    println!("Data directory : {}", config.data_dir.display());
+    println!(
+        "[{}] Platform      : {}",
+        mark(report.supported),
+        if report.supported {
+            "live capture supported"
+        } else {
+            "live capture is only implemented on Windows"
+        }
+    );
+    println!(
+        "[{}] Administrator : {}",
+        mark(report.elevated),
+        if report.elevated {
+            "yes"
+        } else {
+            "no - live capture needs an administrator terminal"
+        }
+    );
+    match (&report.local_ip, &report.local_ip_error) {
+        (Some(ip), _) => println!("[{}] Capture address: {ip}", mark(true)),
+        (None, error) => println!(
+            "[{}] Capture address: {}",
+            mark(false),
+            error.as_deref().unwrap_or("unknown")
+        ),
+    }
+    let names = report.process_names.join(", ");
+    if report.game_pids.is_empty() {
+        println!("[    ] Game          : {names} is not running (start it to see its sockets)");
+    } else {
+        println!(
+            "[ok  ] Game          : {names} running, pid {:?}",
+            report.game_pids
+        );
+        println!("       UDP ports     : {:?}", report.game_udp_ports);
+        println!("       TCP ports     : {:?}", report.game_tcp_ports);
+    }
+    Ok(())
+}
+
+fn capture(engine: Engine, all: bool, stop_file: Option<PathBuf>) -> Result<()> {
+    if let Some(file) = stop_file.as_deref().filter(|file| file.exists()) {
+        bail!(
+            "the stop file {} already exists; delete it first",
+            file.display()
+        );
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    ctrlc::set_handler({
+        let stop = Arc::clone(&stop);
+        move || stop.store(true, Ordering::Relaxed)
+    })
+    .context("could not install the Ctrl+C handler")?;
+
+    let status = engine.start_live(LiveOptions { capture_all: all })?;
+    println!(
+        "Capturing on {} into {}",
+        status.local_ip.as_deref().unwrap_or("?"),
+        status.source.as_deref().unwrap_or("?")
+    );
+    println!("Press Ctrl+C to stop.");
+
+    let mut last_id = None;
+    while !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_secs(1));
+        if stop_file.as_deref().is_some_and(|file| file.exists()) {
+            break;
+        }
+        let poll = engine.poll(last_id, 0);
+        last_id = poll.last_id.or(last_id);
+        if poll.status.mode != Mode::Live {
+            let reason = poll
+                .status
+                .last_error
+                .unwrap_or_else(|| "unknown reason".into());
+            bail!("capture stopped: {reason}");
+        }
+        let game = if !poll.status.filtering {
+            "all traffic".to_owned()
+        } else if poll.status.game_pids.is_empty() {
+            "waiting for the game".to_owned()
+        } else {
+            format!("game pid {:?}", poll.status.game_pids)
+        };
+        println!(
+            "in {:>7} pkts {:>10} B | out {:>7} pkts {:>10} B | {} flows | ignored {} | {game}",
+            poll.stats.packets_in,
+            poll.stats.bytes_in,
+            poll.stats.packets_out,
+            poll.stats.bytes_out,
+            poll.stats.flow_count,
+            poll.status.ignored_packets,
+        );
+    }
+
+    let status = engine.stop();
+    println!(
+        "Stopped. Capture saved to {}",
+        status.source.as_deref().unwrap_or("?")
+    );
+    Ok(())
+}
+
+fn print_packet(packet: &PacketSummary, origin_us: i64) {
+    let seconds = (packet.ts_us - origin_us) as f64 / 1_000_000.0;
+    let arrow = match packet.direction {
+        Direction::Outbound => "->",
+        Direction::Inbound => "<-",
+    };
+    let transport = match packet.transport {
+        Transport::Udp => "udp",
+        Transport::Tcp => "tcp",
+    };
+    let mut notes = packet.label.clone().unwrap_or_default();
+    if !packet.strings.is_empty() {
+        if !notes.is_empty() {
+            notes.push_str("  ");
+        }
+        notes.push_str(&packet.strings.join(", "));
+    }
+    println!(
+        "{:>6} {seconds:>9.3}s {transport} :{:<5} {arrow} {:<21} {:>5} B  {notes}",
+        packet.id, packet.local_port, packet.remote, packet.len
+    );
+}
+
+fn inspect(engine: Engine, file: PathBuf, limit: usize, interesting: bool) -> Result<()> {
+    let status = engine
+        .open_capture(&file)
+        .with_context(|| format!("could not read {}", file.display()))?;
+    let poll = engine.poll(None, usize::MAX);
+    let origin = status.started_at_us.unwrap_or(0);
+
+    println!(
+        "{}: {} packets, {} flows, local address {}",
+        file.display(),
+        poll.packets.len(),
+        poll.stats.flow_count,
+        status.local_ip.as_deref().unwrap_or("unknown")
+    );
+    let mut printed = 0;
+    for packet in &poll.packets {
+        if interesting && packet.label.is_none() && packet.strings.is_empty() {
+            continue;
+        }
+        if printed == limit {
+            println!("... (use --limit to print more)");
+            break;
+        }
+        print_packet(packet, origin);
+        printed += 1;
+    }
+    Ok(())
+}
+
+/// Count occurrences and list them most frequent first, e.g. `a 3, b 1`.
+fn tally<'a>(values: impl Iterator<Item = &'a str>) -> String {
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for value in values {
+        match counts.iter_mut().find(|(name, _)| *name == value) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((value, 1)),
+        }
+    }
+    counts.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    counts
+        .iter()
+        .map(|(name, count)| format!("{name} {count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn csv_field(value: &str) -> String {
+    if value.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_owned()
+    }
+}
+
+/// How an entry was earned, short enough for a table column.
+fn origin_label(entry: &PullEntry) -> String {
+    match entry.origin {
+        PullOrigin::Dice => format!("dice {}", entry.roll),
+        PullOrigin::PointsGift => "points".to_owned(),
+        PullOrigin::ChaseReward => "chase".to_owned(),
+        PullOrigin::Unknown => format!("? {}", entry.roll),
+    }
+}
+
+/// The display name when known, otherwise the raw id.
+fn display_name<'a>(names: &'a Names, id: &'a str) -> &'a str {
+    names.get(id).map_or(id, |info| info.name.as_str())
+}
+
+fn pulls_csv(entries: &[PullEntry], names: &Names) -> String {
+    let mut out = String::from(
+        "page,slot,time,board,banner,pool,roll,origin,kind,rank,name,reward,quantity,bonus\n",
+    );
+    for entry in entries {
+        let page = entry.page.map(|page| page.to_string()).unwrap_or_default();
+        let bonus: Vec<&str> = entry
+            .bonus
+            .iter()
+            .map(|id| display_name(names, id))
+            .collect();
+        let fields = [
+            page,
+            entry.slot.to_string(),
+            entry.time.clone(),
+            csv_field(entry.banner_name.as_deref().unwrap_or_default()),
+            csv_field(&entry.banner),
+            csv_field(&entry.pool),
+            entry.roll.to_string(),
+            origin_label(entry),
+            entry.kind.label().to_owned(),
+            entry.rank.clone().unwrap_or_default(),
+            csv_field(entry.name.as_deref().unwrap_or_default()),
+            csv_field(&entry.reward),
+            entry.quantity.to_string(),
+            csv_field(&bonus.join(";")),
+        ];
+        out.push_str(&fields.join(","));
+        out.push('\n');
+    }
+    out
+}
+
+/// Counts per rank for each kind of reward, e.g. `characters S 7, A 42`.
+fn rank_summary(entries: &[PullEntry]) -> String {
+    const KINDS: [(RewardKind, &str); 4] = [
+        (RewardKind::Character, "characters"),
+        (RewardKind::Arc, "arcs"),
+        (RewardKind::Cosmetic, "cosmetics"),
+        (RewardKind::Item, "items"),
+    ];
+    let mut parts = Vec::new();
+    for (kind, label) in KINDS {
+        let mut ranks: Vec<(&str, usize)> = Vec::new();
+        for entry in entries.iter().filter(|entry| entry.kind == kind) {
+            let rank = entry.rank.as_deref().unwrap_or("?");
+            match ranks.iter_mut().find(|(name, _)| *name == rank) {
+                Some((_, count)) => *count += 1,
+                None => ranks.push((rank, 1)),
+            }
+        }
+        if ranks.is_empty() {
+            continue;
+        }
+        // S first, then A, B, ...; unknown last.
+        ranks.sort_by_key(|(rank, _)| match *rank {
+            "S" => 0,
+            "?" => 2,
+            _ => 1,
+        });
+        let counts: Vec<String> = ranks
+            .iter()
+            .map(|(rank, count)| format!("{rank} {count}"))
+            .collect();
+        parts.push(format!("{label} {}", counts.join(", ")));
+    }
+    parts.join(" | ")
+}
+
+/// The board's display name when known, otherwise its id.
+fn board_label(entry: &PullEntry) -> &str {
+    entry.banner_name.as_deref().unwrap_or(&entry.banner)
+}
+
+/// The pity counters of one kind of board, as counted by the engine.
+fn print_summary(summary: &PullSummary) {
+    let at_least = |open: bool| if open { "at least " } else { "" };
+    println!(
+        "{}: {} dice rolls, {} Points Gifts",
+        summary.label, summary.dice_rolls, summary.points_gifts
+    );
+    for pull in &summary.s_characters {
+        println!(
+            "  {}  {:<18} {:<10} {}{} dice roll{}",
+            pull.time,
+            pull.banner_name.as_deref().unwrap_or(&pull.banner),
+            pull.name.as_deref().unwrap_or(&pull.reward),
+            at_least(pull.open),
+            pull.rolls,
+            if pull.rolls == 1 { "" } else { "s" }
+        );
+    }
+    println!(
+        "  Dice rolls since the latest S-rank character: {}{} (rate up after {}, guaranteed by {})",
+        at_least(summary.rolls_since_s_open),
+        summary.rolls_since_s,
+        PULL_RULES.rate_up_after,
+        PULL_RULES.guarantee
+    );
+    println!(
+        "  Dice rolls since the latest Points Gift: {}{} (one every {})",
+        at_least(summary.rolls_since_points_gift_open),
+        summary.rolls_since_points_gift,
+        PULL_RULES.points_gift_every
+    );
+    if let Some(pages) = summary.in_game_pages {
+        println!("  The game listed {pages} pages when the history was last opened.");
+    }
+    match (summary.next_page, summary.last_page) {
+        (None, _) => println!("  Stored down to the last page: nothing is known to be missing."),
+        (Some(next), Some(last)) if next < last => {
+            println!("  Not stored yet: pages {next} to {last}. Open them in game while capturing.")
+        }
+        (Some(next), Some(_)) => {
+            println!("  Not stored yet: page {next}. Open it in game while capturing.");
+        }
+        (Some(next), None) => println!(
+            "  More entries may exist: open the history from page {next} in game while capturing."
+        ),
+    }
+    if summary.gaps > 0 {
+        println!(
+            "  Entries may be missing in {} place{} inside this history; counts across them are minimums.",
+            summary.gaps,
+            if summary.gaps == 1 { "" } else { "s" }
+        );
+    }
+}
+
+/// The game's own counters, with how they stand to the counts above.
+fn print_game_boards(game: &[GameBoard], summaries: &[PullSummary]) {
+    if game.is_empty() {
+        return;
+    }
+    println!("The game's own counters, as sent when it logged in:");
+    for board in game {
+        println!(
+            "  {} ({} UTC): {} since the latest S-rank character, {} since the latest Points Gift, {} rolls ever made",
+            board.label,
+            board.seen_at,
+            board.rolls_since_s,
+            board.rolls_since_points_gift,
+            board.total_rolls
+        );
+        let counted = summaries
+            .iter()
+            .find(|summary| board.selector.is_some() && summary.selector == board.selector);
+        match counted {
+            None => println!("    No history stored for this kind of board to compare with."),
+            Some(summary)
+                if summary.rolls_since_s == board.rolls_since_s
+                    && summary.rolls_since_points_gift == board.rolls_since_points_gift =>
+            {
+                println!("    The same as counted from the history.");
+            }
+            Some(summary) => println!(
+                "    The history counts {} and {}: rolls were made since that login, or entries are missing.",
+                summary.rolls_since_s, summary.rolls_since_points_gift
+            ),
+        }
+    }
+}
+
+fn pulls(
+    source: &str,
+    history: &PullHistory,
+    game: &[GameBoard],
+    names: &Names,
+    data_dir: &Path,
+    limit: usize,
+    csv: Option<&Path>,
+) -> Result<()> {
+    let entries = &history.entries;
+
+    println!(
+        "{source}: {} pages, {} entries",
+        history.pages,
+        entries.len()
+    );
+    if history.unreadable_pages > 0 {
+        println!(
+            "WARNING: {} pages carry pull records in a layout this version cannot read.",
+            history.unreadable_pages
+        );
+    }
+    if !history.missing_pages.is_empty() {
+        println!(
+            "WARNING: pages {:?} were not in the capture.",
+            history.missing_pages
+        );
+    }
+    if history.repeated_pages > 0 {
+        println!(
+            "{} pages were opened more than once; the latest copy is used.",
+            history.repeated_pages
+        );
+    }
+    let (Some(newest), Some(oldest)) = (entries.first(), entries.last()) else {
+        println!("No pull history here yet. Open the history in game while capturing.");
+        print_game_boards(game, &history.summaries);
+        return Ok(());
+    };
+
+    println!(
+        "From {} to {} (time as sent by the server)",
+        oldest.time, newest.time
+    );
+    println!("Boards    : {}", tally(entries.iter().map(board_label)));
+    let characters = entries
+        .iter()
+        .filter(|entry| entry.kind == RewardKind::Character);
+    println!(
+        "Characters: {}",
+        tally(characters.map(|entry| entry.name.as_deref().unwrap_or(&entry.reward)))
+    );
+    println!("By rank   : {}", rank_summary(entries));
+
+    // S-rank characters are listed oldest first with the rolls each one took.
+    for summary in &history.summaries {
+        print_summary(summary);
+    }
+    print_game_boards(game, &history.summaries);
+
+    let mut unnamed: Vec<&str> = entries
+        .iter()
+        .flat_map(|entry| {
+            let reward = entry.name.is_none().then_some(entry.reward.as_str());
+            let board = entry.banner_name.is_none().then_some(entry.banner.as_str());
+            reward.into_iter().chain(board)
+        })
+        .collect();
+    unnamed.sort_unstable();
+    unnamed.dedup();
+    if !unnamed.is_empty() {
+        println!(
+            "No name for: {} (add them to {})",
+            unnamed.join(", "),
+            data_dir.join(NAMES_FILE).display()
+        );
+    }
+    println!();
+
+    println!(
+        "{:>4} {:>2}  {:<19}  {:<18} {:<7} {:<4}  {:<28} bonus",
+        "page", "#", "time", "board", "via", "rank", "reward"
+    );
+    let shown = if limit == 0 { entries.len() } else { limit };
+    for entry in entries.iter().take(shown) {
+        let page = entry.page.map(|page| page.to_string()).unwrap_or_default();
+        let name = entry.name.as_deref().unwrap_or(&entry.reward);
+        let reward = if entry.quantity == 1 {
+            name.to_owned()
+        } else {
+            format!("{name} x{}", entry.quantity)
+        };
+        let bonus: Vec<&str> = entry
+            .bonus
+            .iter()
+            .map(|id| display_name(names, id))
+            .collect();
+        println!(
+            "{page:>4} {:>2}  {:<19}  {:<18} {:<7} {:<4}  {reward:<28} {}",
+            entry.slot,
+            entry.time,
+            board_label(entry),
+            origin_label(entry),
+            entry.rank.as_deref().unwrap_or("-"),
+            bonus.join(", ")
+        );
+    }
+    if shown < entries.len() {
+        println!("... {} more (use --limit 0 for all)", entries.len() - shown);
+    }
+
+    if let Some(csv) = csv {
+        if let Some(parent) = csv.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("could not create {}", parent.display()))?;
+        }
+        std::fs::write(csv, pulls_csv(entries, names))
+            .with_context(|| format!("could not write {}", csv.display()))?;
+        println!("Wrote {} entries to {}", entries.len(), csv.display());
+    }
+    Ok(())
+}
+
+/// A time of day in UTC, to the millisecond, as the screen recorder stamps it.
+fn utc_clock(ts_us: i64) -> String {
+    let ms = ts_us.rem_euclid(86_400_000_000) / 1_000;
+    format!(
+        "{:02}:{:02}:{:02}.{:03}",
+        ms / 3_600_000,
+        ms / 60_000 % 60,
+        ms / 1_000 % 60,
+        ms % 1_000
+    )
+}
+
+fn record_fights(engine: Engine, switch: Option<String>) -> Result<()> {
+    let status = match switch.as_deref() {
+        Some(choice) => engine.set_record_fights(choice == "on")?,
+        None => engine.recorder_status(),
+    };
+    println!(
+        "Record fights: {}",
+        if status.enabled { "on" } else { "off" }
+    );
+    match &status.ffmpeg {
+        Some(ffmpeg) => println!("ffmpeg:        {ffmpeg}"),
+        None => println!("ffmpeg:        not found on PATH; nothing can be recorded"),
+    }
+    println!("Videos and the fight log go to {}", status.directory);
+    if switch.is_some() {
+        println!("An app that is already running picks this up when it is next started.");
+    }
+    Ok(())
+}
+
+fn record(out: &Path, seconds: u64) -> Result<()> {
+    let ffmpeg = nte_engine::find_ffmpeg().context("ffmpeg was not found on PATH")?;
+    println!(
+        "Recording the game's monitor for {seconds} s with {}",
+        ffmpeg.display()
+    );
+    let names = nte_engine::EngineConfig::new(PathBuf::new()).process_names;
+    nte_engine::record_sample(names, out, std::time::Duration::from_secs(seconds))
+        .context("could not record")?;
+    let size = std::fs::metadata(out).map(|meta| meta.len()).unwrap_or(0);
+    println!("Wrote {} ({size} bytes)", out.display());
+    Ok(())
+}
+
+fn print_fights(file: &Path) -> Result<()> {
+    use nte_engine::{FightEnd, FightStart};
+
+    let report = nte_engine::read_fights(file)
+        .with_context(|| format!("could not read {}", file.display()))?;
+    let (Some(server), Some(origin)) = (&report.server, report.origin_us) else {
+        println!("{}: no UDP traffic", file.display());
+        return Ok(());
+    };
+    println!(
+        "{}: game channel to {server}, {} fights",
+        file.display(),
+        report.fights.len()
+    );
+    if report.fights.is_empty() {
+        return Ok(());
+    }
+    let seconds = |us: i64| us as f64 / 1_000_000.0;
+    println!("  #  starts at  UTC           lasts    started by  ended by       hit reports  first hit  last hit  where");
+    for (number, fight) in report.fights.iter().enumerate() {
+        let end = fight.ended_at_us.unwrap_or(fight.started_at_us);
+        println!(
+            "{:>3}  {:>8.2}s  {}  {:>6.2}s  {:<10}  {:<13}  {:>11}  {:>9}  {:>8}  {}",
+            number + 1,
+            seconds(fight.started_at_us - origin),
+            utc_clock(fight.started_at_us),
+            seconds(end - fight.started_at_us),
+            match fight.started_by {
+                FightStart::StateCall => "state call",
+                FightStart::Hits => "hits",
+            },
+            match fight.ended_by {
+                Some(FightEnd::StateCall) => "state call",
+                Some(FightEnd::Idle) => "hits stopped",
+                Some(FightEnd::CaptureEnded) => "capture ended",
+                None => "-",
+            },
+            fight.hit_reports,
+            fight.first_hit_us.map_or_else(
+                || "-".to_owned(),
+                |hit| format!("+{:.2}s", seconds(hit - fight.started_at_us))
+            ),
+            fight.last_hit_us.map_or_else(
+                || "-".to_owned(),
+                |hit| format!("-{:.2}s", seconds(end - hit))
+            ),
+            report
+                .places
+                .get(number)
+                .and_then(Option::as_ref)
+                .map_or_else(|| "not known".to_owned(), nte_engine::Place::label),
+        );
+    }
+    let by_hits = report
+        .fights
+        .iter()
+        .filter(|fight| fight.started_by == FightStart::Hits)
+        .count();
+    if by_hits == 0 {
+        println!("Every fight was started by the game's own fight state call.");
+    } else {
+        println!(
+            "{by_hits} of these were noticed by their hits only. If that is most of them, the fight state call has moved in a game update."
+        );
+    }
+    println!("First hit is counted from the fight's start, last hit back from its end.");
+    println!(
+        "Where is known once the server has said: at login, or on entering or leaving an instance."
+    );
+    Ok(())
+}
+
+fn print_calls(file: &Path, from: Option<f64>, to: Option<f64>) -> Result<()> {
+    let window = (from.is_some() || to.is_some())
+        .then(|| (from.unwrap_or(0.0), to.unwrap_or(f64::INFINITY)));
+    let report = nte_engine::read_calls(file, window)
+        .with_context(|| format!("could not read {}", file.display()))?;
+    let Some(server) = &report.server else {
+        println!("{}: no UDP traffic", file.display());
+        return Ok(());
+    };
+    println!(
+        "{}: game channel to {server}, {} packets, {} split exactly, {} messages{}",
+        file.display(),
+        report.packets,
+        report.framed,
+        report.messages,
+        if window.is_some() {
+            " in the time window"
+        } else {
+            ""
+        }
+    );
+    println!(
+        "{} blocks of replicated properties are not decoded.",
+        report.property_blocks
+    );
+    println!(
+        "from    channel  part       blocks  fits  call count  calls: #number x count (bits x count)"
+    );
+    for group in &report.groups {
+        let calls = group
+            .calls
+            .iter()
+            .take(8)
+            .map(|call| {
+                let sizes = call
+                    .sizes
+                    .iter()
+                    .map(|(bits, count)| format!("{bits}b x{count}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("#{} x{} ({sizes})", call.index, call.count)
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        let more = group.calls.len().saturating_sub(8);
+        println!(
+            "{:<7} {:>7}  {:<9} {:>7} {:>5}  {:>10}  {calls}{}",
+            match group.sender {
+                nte_engine::Sender::Client => "client",
+                nte_engine::Sender::Server => "server",
+            },
+            group.channel,
+            group
+                .part
+                .map_or_else(|| "actor".to_owned(), |part| part.to_string()),
+            group.blocks,
+            group.fitted,
+            if group.limit_min == group.limit_max {
+                group.limit_min.to_string()
+            } else {
+                format!("{}-{}", group.limit_min, group.limit_max)
+            },
+            if more > 0 {
+                format!("; +{more} more")
+            } else {
+                String::new()
+            }
+        );
+    }
+    Ok(())
+}
+
+/// Whether another program has this capture file open, which is how a
+/// capture still being recorded differs from one that was cut off: both
+/// have no end time in the database.
+#[cfg(windows)]
+fn is_being_written(path: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    /// Windows' "the file is in use by another process".
+    const SHARING_VIOLATION: i32 = 32;
+    // Asking for the file with no sharing at all fails while anyone else
+    // holds it open. When nobody does, the handle is dropped at once.
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(path)
+        .is_err_and(|error| error.raw_os_error() == Some(SHARING_VIOLATION))
+}
+
+#[cfg(not(windows))]
+fn is_being_written(_path: &Path) -> bool {
+    false
+}
+
+fn sessions(engine: Engine) -> Result<()> {
+    let sessions = engine.sessions()?;
+    if sessions.is_empty() {
+        println!("No capture sessions recorded yet.");
+        return Ok(());
+    }
+    for session in sessions {
+        let state = match session.ended_at_us {
+            Some(end) => format!("{:.0}s", (end - session.started_at_us) as f64 / 1_000_000.0),
+            None if is_being_written(Path::new(&session.pcap_path)) => "recording".to_owned(),
+            None => "interrupted".to_owned(),
+        };
+        println!(
+            "#{:<4} {:>9} {:>8} pkts {:>11} B  {}",
+            session.id, state, session.packets, session.bytes, session.pcap_path
+        );
+    }
+    Ok(())
+}

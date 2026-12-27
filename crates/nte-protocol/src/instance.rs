@@ -1,0 +1,325 @@
+//! Which instance the player is in.
+//!
+//! The game calls its instanced challenges ("Anomalous Realm" on screen)
+//! *clones*. The server keeps the player's save data as named entries and
+//! sends an entry whenever it changes, and all of them at login. Each entry
+//! is written the same way:
+//!
+//! ```text
+//! name    the entry's name, as a name: a 0 bit, a string, a 32-bit number (0)
+//! size    32 bits: bytes of the value that follows
+//! value
+//! ```
+//!
+//! The entry named `CurCloneSaveData` holds the instance the player is in:
+//!
+//! ```text
+//! id      a name: either a 0 bit, a string and a 32-bit number,
+//!         or a 1 bit and a byte of 0, which is the name "None"
+//! level   32 bits, signed: -1 with "None"
+//! 2 more bytes, not understood
+//! ```
+//!
+//! The engine stores a name that ends in `_` and a number without leading
+//! zeros as the text before it and that number plus one. So `Abyss_16` is
+//! sent as the string `Abyss` with the number 17, and `DLC_equipment_001`
+//! whole, with the number 0.
+//!
+//! It was seen with an id when the player entered an instance, and with
+//! "None" when they left and in the login data. Recorded on 27 December
+//! 2026: `DLC_equipment_001` (twice) and `DLC_equipment_002` with level 6,
+//! and `Abyss_16`, a "Beyond the Rails" stage, with level 12.
+//!
+//! The entry is found by its name, at any bit position of a server message,
+//! so it does not depend on call numbers, which move with game updates.
+//!
+//! `level` is believed to be the difficulty chosen: the `DLC_equipment`
+//! runs had enemies of level 60, and the game's text names those instances'
+//! rewards "(Difficulty 1)" to "(Difficulty 6)". What 12 means for a
+//! "Beyond the Rails" stage is not known. Not confirmed.
+
+use crate::bits::BitReader;
+use crate::scan::find_fstring;
+use crate::unreal::{Message, Sender};
+
+/// Name of the save data entry that holds the current instance.
+pub const INSTANCE_ENTRY: &str = "CurCloneSaveData";
+/// The shortest message seen with the entry has 471 bits; smaller ones are
+/// not searched.
+const MIN_BITS: usize = 256;
+/// Bytes of the value besides the id: the level and two more.
+const VALUE_REST_BYTES: i32 = 6;
+/// The largest number a name is accepted with. Ids seen end in numbers
+/// below 100.
+const MAX_NAME_NUMBER: i32 = 100_000;
+/// Bytes of the id when it is "None": a flag bit and a zero byte round down
+/// to one byte.
+const NONE_ID_BYTES: i32 = 1;
+
+/// What the server said about the instance the player is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstanceUpdate {
+    /// The player is in this instance.
+    In {
+        /// The game's internal id, such as `DLC_equipment_001`.
+        id: String,
+        /// Believed to be the difficulty chosen.
+        level: i32,
+    },
+    /// The player is in no instance.
+    Out,
+}
+
+/// The instance update a whole message from the server carries, if any.
+pub fn update(message: &Message) -> Option<InstanceUpdate> {
+    if message.sender != Sender::Server || message.control || message.bit_len < MIN_BITS {
+        return None;
+    }
+    let at = find_fstring(&message.data, INSTANCE_ENTRY)?;
+    // A name written as a string has a 0 bit in front of it.
+    if at == 0 || message.bit(at - 1) != Some(false) {
+        return None;
+    }
+    let mut reader = BitReader::at(&message.data, at);
+    if reader.read_fstring()? != INSTANCE_ENTRY || reader.read_i32()? != 0 {
+        return None;
+    }
+    let size = reader.read_i32()?;
+    if reader.read_bit()? {
+        // A name from the engine's built-in list, by index: only "None" (0)
+        // is expected here.
+        let none = reader.read_u8()? == 0;
+        let _level = reader.read_i32()?;
+        (none && size == NONE_ID_BYTES + VALUE_REST_BYTES).then_some(InstanceUpdate::Out)
+    } else {
+        let text = reader.read_fstring()?;
+        let number = reader.read_i32()?;
+        let level = reader.read_i32()?;
+        // The string as written: a 32-bit length, the characters, a terminator.
+        let id_bytes = i32::try_from(text.len()).ok()? + 4 + 1 + 4;
+        let plausible = !text.is_empty()
+            && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            && (0..=MAX_NAME_NUMBER).contains(&number)
+            && size == id_bytes + VALUE_REST_BYTES;
+        // A number above 0 stands for a `_<number - 1>` ending.
+        let id = if number > 0 {
+            format!("{text}_{}", number - 1)
+        } else {
+            text
+        };
+        plausible.then_some(InstanceUpdate::In { id, level })
+    }
+}
+
+/// The data of a server message holding the entry, as the game writes it.
+/// `lead_bits` zero bits come first, to put the entry at any bit position.
+/// For tests and sample data.
+pub fn synth_update(update: &InstanceUpdate, lead_bits: u8) -> (Vec<u8>, usize) {
+    let mut writer = crate::bits::BitWriter::new();
+    // What comes before the entry in a real message: a block header, the
+    // call's number and other arguments. Filler here.
+    writer.write_bytes(&[0xa5; 18]);
+    writer.write_bits(0, lead_bits);
+    writer.write_bit(false);
+    writer.write_fstring(INSTANCE_ENTRY);
+    writer.write_i32(0);
+    match update {
+        InstanceUpdate::In { id, level } => {
+            writer.write_i32(id.len() as i32 + 9 + VALUE_REST_BYTES);
+            writer.write_bit(false);
+            writer.write_fstring(id);
+            writer.write_i32(0);
+            writer.write_i32(*level);
+        }
+        InstanceUpdate::Out => {
+            writer.write_i32(NONE_ID_BYTES + VALUE_REST_BYTES);
+            writer.write_bit(true);
+            writer.write_bits(0, 8);
+            writer.write_i32(-1);
+        }
+    }
+    // The two bytes after the level, as recorded, and the padding that
+    // followed them.
+    writer.write_bytes(&[0x22, 0x40, 0, 0, 0]);
+    let bits = writer.bit_len();
+    (writer.into_bytes(), bits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bits::BitWriter;
+
+    fn message(sender: Sender, data: Vec<u8>, bit_len: usize) -> Message {
+        Message {
+            sender,
+            channel: 4,
+            reliable: true,
+            control: false,
+            open: false,
+            close: false,
+            has_exports: false,
+            data,
+            bit_len,
+        }
+    }
+
+    /// The entry as two sessions recorded it, from its name on. What came
+    /// before the name is left out: it may identify the account.
+    fn recorded(value_size: i32, value: &[u8], lead_bits: u8) -> Message {
+        let mut writer = BitWriter::new();
+        writer.write_bytes(&[0x5a; 18]);
+        writer.write_bits(0x2b, lead_bits);
+        writer.write_bit(false);
+        writer.write_fstring(INSTANCE_ENTRY);
+        writer.write_i32(0);
+        writer.write_i32(value_size);
+        writer.write_bytes(value);
+        let bits = writer.bit_len();
+        message(Sender::Server, writer.into_bytes(), bits)
+    }
+
+    /// Bytes of the value on entering `DLC_equipment_001`: a 0 bit, the id
+    /// as a string, its number, then `06 00 00 00 22 40 00 00 00` and 7 bits.
+    fn recorded_enter() -> Vec<u8> {
+        let mut writer = BitWriter::new();
+        writer.write_bit(false);
+        writer.write_fstring("DLC_equipment_001");
+        writer.write_i32(0);
+        writer.write_bytes(&[0x06, 0, 0, 0, 0x22, 0x40, 0, 0, 0]);
+        writer.write_bits(0, 7);
+        writer.into_bytes()
+    }
+
+    /// Bytes of the value on leaving, exactly as recorded.
+    const RECORDED_LEAVE: [u8; 11] = [0x01, 0xfe, 0xff, 0xff, 0xff, 0x41, 0, 0, 0, 0, 0];
+
+    #[test]
+    fn reads_the_recorded_enter_and_leave() {
+        assert_eq!(
+            update(&recorded(32, &recorded_enter(), 7)),
+            Some(InstanceUpdate::In {
+                id: "DLC_equipment_001".to_owned(),
+                level: 6
+            })
+        );
+        assert_eq!(
+            update(&recorded(7, &RECORDED_LEAVE, 7)),
+            Some(InstanceUpdate::Out)
+        );
+    }
+
+    #[test]
+    fn reads_an_id_that_ends_in_a_number() {
+        // "Beyond the Rails", stage 16, as recorded: the string "Abyss", the
+        // number 17, then `0c 00 00 00 28 40`.
+        let mut writer = BitWriter::new();
+        writer.write_bit(false);
+        writer.write_fstring("Abyss");
+        writer.write_i32(17);
+        writer.write_bytes(&[0x0c, 0, 0, 0, 0x28, 0x40, 0, 0, 0, 0]);
+        assert_eq!(
+            update(&recorded(20, &writer.into_bytes(), 7)),
+            Some(InstanceUpdate::In {
+                id: "Abyss_16".to_owned(),
+                level: 12
+            })
+        );
+        // A number no name has.
+        let mut writer = BitWriter::new();
+        writer.write_bit(false);
+        writer.write_fstring("Abyss");
+        writer.write_i32(-3);
+        writer.write_bytes(&[0x0c, 0, 0, 0, 0x28, 0x40, 0, 0, 0, 0]);
+        assert_eq!(update(&recorded(20, &writer.into_bytes(), 7)), None);
+    }
+
+    #[test]
+    fn finds_the_entry_at_any_bit_position() {
+        let entered = InstanceUpdate::In {
+            id: "Trailclone_exp".to_owned(),
+            level: 3,
+        };
+        for lead in 0..8 {
+            let (data, bits) = synth_update(&entered, lead);
+            assert_eq!(
+                update(&message(Sender::Server, data, bits)),
+                Some(entered.clone())
+            );
+            let (data, bits) = synth_update(&InstanceUpdate::Out, lead);
+            assert_eq!(
+                update(&message(Sender::Server, data, bits)),
+                Some(InstanceUpdate::Out)
+            );
+        }
+    }
+
+    #[test]
+    fn reads_it_inside_a_long_message() {
+        // The login data: many entries, this one among them.
+        let mut writer = BitWriter::new();
+        writer.write_bytes(&[0x33; 900]);
+        writer.write_bits(1, 3);
+        writer.write_bit(false);
+        writer.write_fstring("LastTrackedMainQuestID");
+        writer.write_i32(0);
+        writer.write_i32(8);
+        writer.write_bytes(&[0; 9]);
+        writer.write_bit(false);
+        writer.write_fstring(INSTANCE_ENTRY);
+        writer.write_i32(0);
+        writer.write_i32(7);
+        writer.write_bytes(&RECORDED_LEAVE);
+        writer.write_bytes(&[0x77; 400]);
+        let bits = writer.bit_len();
+        assert_eq!(
+            update(&message(Sender::Server, writer.into_bytes(), bits)),
+            Some(InstanceUpdate::Out)
+        );
+    }
+
+    #[test]
+    fn ignores_what_is_not_the_entry() {
+        let entered = InstanceUpdate::In {
+            id: "DLC_equipment_001".to_owned(),
+            level: 6,
+        };
+        let (data, bits) = synth_update(&entered, 3);
+        // From the client, or on the control channel.
+        assert_eq!(update(&message(Sender::Client, data.clone(), bits)), None);
+        let mut control = message(Sender::Server, data.clone(), bits);
+        control.control = true;
+        assert_eq!(update(&control), None);
+        // Cut short inside the value.
+        assert_eq!(
+            update(&message(Sender::Server, data[..60].to_vec(), 480)),
+            None
+        );
+        // A size that does not fit the value.
+        assert_eq!(update(&recorded(31, &recorded_enter(), 2)), None);
+        assert_eq!(update(&recorded(9, &RECORDED_LEAVE, 2)), None);
+        // An id with characters no id has.
+        let mut writer = BitWriter::new();
+        writer.write_bit(false);
+        writer.write_fstring("not an id!");
+        writer.write_i32(0);
+        writer.write_bytes(&[6, 0, 0, 0, 0x22, 0x40, 0, 0, 0]);
+        assert_eq!(update(&recorded(25, &writer.into_bytes(), 0)), None);
+        // The name alone, as a call's argument might hold it.
+        let mut writer = BitWriter::new();
+        writer.write_bytes(&[0; 40]);
+        writer.write_bit(true);
+        writer.write_fstring(INSTANCE_ENTRY);
+        writer.write_bytes(&[0; 40]);
+        let bits = writer.bit_len();
+        assert_eq!(
+            update(&message(Sender::Server, writer.into_bytes(), bits)),
+            None
+        );
+        // Other traffic.
+        assert_eq!(
+            update(&message(Sender::Server, vec![0x42; 300], 2400)),
+            None
+        );
+    }
+}

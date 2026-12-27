@@ -1,0 +1,213 @@
+//! Display names and ranks for the game's internal ids.
+//!
+//! The network data names everything by internal id (`1078`,
+//! `fork_Prokaryon`). The table that turns those into what the game shows is
+//! not on the wire, so it is kept here as data.
+//!
+//! Provenance of the built-in table (`data/names.json`), as of 2026-12-27:
+//!
+//! - Arcs and dice items: names and ranks as listed by the community project
+//!   `nte-exporter` (github.com/Golumpa/nte-exporter, `mappings/`). The names
+//!   were then found again in the game's English text (next point).
+//! - Characters, board names and skins: read from the game's English text as
+//!   extracted in github.com/Waifus-Grace/NTE_Assets
+//!   (`Localization/en/game.json`, game version 1.6.6). Character ids and
+//!   names come from its `<id>_LotteryShow_*` entries. Ranks follow the same
+//!   text: featured and common characters are called S-Class there, and the
+//!   six characters listed at the A-Class rate are A.
+//! - Board names are matched to wire ids by key suffix
+//!   (`Lottery_YeErMu` to `..._yeermu`); `Lottery_Permanent` is matched to the
+//!   `changzhu` ("permanent") board. Only YeErMu and Exe are stated outright.
+//! - `Fashion_character_1074_01` is assumed to be the text key
+//!   `Fashion_1074_1`; that mapping is a guess from the numbering.
+//! - Glider skins (`Fashion_Glide_<character>`) other than 1090 have no key
+//!   of that form in the text. Each is matched through the one `Glide_<n>`
+//!   entry whose description calls it that character's exclusive glider.
+//! - Vehicle liveries (`Fashion_vehicle_<character>_<vehicle>`) are matched
+//!   through the board text naming the livery and its vehicle, and the
+//!   `V013_*` (Yesteryear) and `V024_*` (Blizzard-V4) entries.
+//! - `1078` (Nitsa) is newer than that text. Her name comes from asset paths
+//!   in our own capture (`/Game/Characters/Player/078_Nitsa/...`); her rank,
+//!   board name, glider skin and outfit come from community sites
+//!   (ntebuild.com, icy-veins.com) and are the least certain entries here.
+//!
+//! None of this has been checked row by row against the running game.
+//!
+//! Ids missing from the table are shown as they are. To add or correct
+//! entries without rebuilding, put a file with the same format at
+//! `<data dir>/names.json`; its entries win over the built-in ones.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::engine::EngineError;
+
+/// File name of the optional user table inside the data directory.
+pub const NAMES_FILE: &str = "names.json";
+
+const BUILTIN: &str = include_str!("../data/names.json");
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct NameInfo {
+    pub name: String,
+    /// Rank letter as the game shows it: `S`, `A`, `B`, ...
+    #[serde(default)]
+    pub rank: Option<String>,
+}
+
+/// What kind of thing an id refers to, told from the shape of the id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RewardKind {
+    /// All-digit ids.
+    Character,
+    /// `fork_*`: the equippable items the game calls Arcs.
+    Arc,
+    /// `Fashion_*`: outfits and glider skins.
+    Cosmetic,
+    /// Everything else (dice, tickets, ...).
+    Item,
+}
+
+impl RewardKind {
+    pub fn of(id: &str) -> Self {
+        if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) {
+            Self::Character
+        } else if id
+            .get(..5)
+            .is_some_and(|start| start.eq_ignore_ascii_case("fork_"))
+        {
+            Self::Arc
+        } else if id
+            .get(..8)
+            .is_some_and(|start| start.eq_ignore_ascii_case("fashion_"))
+        {
+            Self::Cosmetic
+        } else {
+            Self::Item
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Character => "character",
+            Self::Arc => "arc",
+            Self::Cosmetic => "cosmetic",
+            Self::Item => "item",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Names {
+    entries: HashMap<String, NameInfo>,
+}
+
+impl Names {
+    /// An empty table: every id is shown as it is.
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    /// The table shipped with the app.
+    pub fn builtin() -> Self {
+        let entries = serde_json::from_str(BUILTIN).expect("the built-in names table is valid");
+        Self { entries }
+    }
+
+    /// The built-in table with the user's `names.json` from `data_dir` on top,
+    /// when that file exists.
+    pub fn load(data_dir: &Path) -> Result<Self, EngineError> {
+        let mut names = Self::builtin();
+        let path = data_dir.join(NAMES_FILE);
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(names),
+            Err(error) => return Err(error.into()),
+        };
+        let extra: HashMap<String, NameInfo> =
+            serde_json::from_str(&text).map_err(|error| EngineError::Names {
+                path: path.display().to_string(),
+                reason: error.to_string(),
+            })?;
+        names.entries.extend(extra);
+        Ok(names)
+    }
+
+    pub fn get(&self, id: &str) -> Option<&NameInfo> {
+        self.entries.get(id)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_table_parses_and_covers_the_first_capture() {
+        let names = Names::builtin();
+        assert!(names.len() >= 20);
+        let nitsa = names.get("1078").unwrap();
+        assert_eq!(nitsa.name, "Nitsa");
+        assert_eq!(nitsa.rank.as_deref(), Some("S"));
+        assert_eq!(names.get("fork_appliance").unwrap().name, "\"Real Music\"");
+        assert_eq!(names.get("1074").unwrap().name, "Exe");
+        let board = names.get("Lottery_YeErMu").unwrap();
+        assert_eq!(
+            (board.name.as_str(), board.rank.as_deref()),
+            ("Android Dreams", None)
+        );
+        assert_eq!(names.get("no_such_id"), None);
+        assert!(Names::empty().is_empty());
+    }
+
+    #[test]
+    fn kinds_follow_the_id_shape() {
+        assert_eq!(RewardKind::of("1078"), RewardKind::Character);
+        assert_eq!(RewardKind::of("fork_Kite"), RewardKind::Arc);
+        assert_eq!(RewardKind::of("Fork_DemonBlade"), RewardKind::Arc);
+        assert_eq!(RewardKind::of("Fashion_Glide_1078"), RewardKind::Cosmetic);
+        assert_eq!(RewardKind::of("Dice_ticket_01"), RewardKind::Item);
+        assert_eq!(RewardKind::of(""), RewardKind::Item);
+        assert_eq!(RewardKind::of("ナナリー"), RewardKind::Item);
+        assert_eq!(RewardKind::Arc.label(), "arc");
+    }
+
+    #[test]
+    fn user_file_overrides_and_extends() {
+        let dir = std::env::temp_dir().join(format!("nte-names-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+
+        // No file: the built-in table.
+        assert_eq!(Names::load(&dir).unwrap().len(), Names::builtin().len());
+
+        fs::write(
+            dir.join(NAMES_FILE),
+            r#"{ "1078": { "name": "Renamed", "rank": "A" }, "1999": { "name": "New" } }"#,
+        )
+        .unwrap();
+        let names = Names::load(&dir).unwrap();
+        assert_eq!(names.get("1078").unwrap().name, "Renamed");
+        assert_eq!(names.get("1999").unwrap().rank, None);
+        assert_eq!(names.get("1019").unwrap().name, "Mint");
+
+        fs::write(dir.join(NAMES_FILE), "{ not json").unwrap();
+        let error = Names::load(&dir).unwrap_err();
+        assert!(matches!(error, EngineError::Names { .. }));
+        assert!(error.to_string().contains(NAMES_FILE));
+
+        fs::remove_dir_all(&dir).ok();
+    }
+}

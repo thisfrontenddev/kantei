@@ -1,0 +1,21 @@
+[package]
+name = "nte-cli"
+description = "Headless command-line front end for the NTE companion engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nte"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+nte-engine.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+ctrlc.workspace = true
+tracing-subscriber.workspace = true
