@@ -1,108 +1,85 @@
-// Wording of the overlay's fight log and key display.
+// Wording and figures of the overlay's damage meter.
 
-import type { FightLog, InputEntry, LogEntry } from "./types";
-
-/** A basic attack held this long reads as held, not tapped (mirrors HOLD_US in the engine). */
-export const HOLD_US = 300_000;
+import type { ActionView, FightView } from "./types";
 
 const whole = new Intl.NumberFormat("en-US");
 
+/** A damage figure as the game writes one: `128,678`. */
 export function amount(value: number): string {
   return whole.format(Math.round(value));
 }
 
-/** Seconds with two decimals: `0.82`. */
-export function seconds(us: number): string {
-  return (us / 1_000_000).toFixed(2);
+/** A length of time as minutes and seconds: `0:12`, `3:05`. */
+export function clock(us: number): string {
+  const seconds = Math.max(0, Math.floor(us / 1_000_000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** When an entry happened, from the fight's start: `+1.42`, or `-0.35` for what led to it. */
-export function offset(atUs: number, startedAtUs: number): string {
-  const us = atUs - startedAtUs;
-  return `${us < 0 ? "-" : "+"}${seconds(Math.abs(us))}`;
+/** How long a fight lasted: to its end, or to `nowUs` while it is on. */
+export function lastedUs(fight: FightView, nowUs: number): number {
+  return Math.max(0, (fight.endedAtUs ?? nowUs) - fight.startedAtUs);
 }
 
-/** How long a key was, or has been, down. */
-export function heldFor(entry: InputEntry, nowUs: number): number {
-  return entry.heldUs ?? Math.max(0, nowUs - entry.atUs);
+/**
+ * Damage per second over the fight. A fight shorter than a second counts as
+ * one: its first hit is not a rate.
+ */
+export function perSecond(fight: FightView, nowUs: number): number {
+  return fight.damage / Math.max(1, lastedUs(fight, nowUs) / 1_000_000);
 }
 
-/** A key press in words: `Basic attack · held 0.82 s`. */
-export function inputText(entry: InputEntry, nowUs: number): string {
-  const held = heldFor(entry, nowUs);
-  const time = `${seconds(held)} s`;
-  const what = entry.action ?? "Key";
-  if (entry.heldUs === null) return `${what} · down ${time}`;
-  return held >= HOLD_US ? `${what} · held ${time}` : `${what} · ${time}`;
+export interface MeterRow {
+  name: string;
+  damage: string;
+  /** Part of the fight's damage, 0 to 1: the length of the bar. */
+  share: number;
+  /** The same in words: `75%`. */
+  percent: string;
 }
 
-export interface LogLine {
+/** How many characters the meter lists: a team. */
+export const METER_ROWS = 4;
+
+/** Who dealt the fight's damage, largest first. */
+export function meterRows(fight: FightView): MeterRow[] {
+  return [...fight.dealt]
+    .filter((dealt) => dealt.damage > 0)
+    .sort((a, b) => b.damage - a.damage)
+    .slice(0, METER_ROWS)
+    .map((dealt) => {
+      const share = fight.damage > 0 ? Math.min(1, dealt.damage / fight.damage) : 0;
+      return {
+        name: dealt.name,
+        damage: amount(dealt.damage),
+        share,
+        percent: `${Math.round(share * 100)}%`,
+      };
+    });
+}
+
+export interface ActionLine {
   /** Stable enough for a list key. */
   id: string;
-  time: string;
-  kind: LogEntry["kind"];
-  /** Key cap, or who acted. */
-  lead: string;
-  text: string;
-  /** Right-aligned figure: the damage of a hit. */
-  figure: string | null;
-  /** Small trailing note: the section a hit is listed under. */
-  note: string | null;
-  /** Not the player's damage: a hit taken, or a removal by the game. */
-  quiet: boolean;
+  /** Who acted; `?` until the game has said whose call it was. */
+  who: string;
+  section: string;
+  /** `3 hits`, or nothing for an action that has not hit. */
+  hits: string;
+  /** The damage of those hits, or nothing. */
+  damage: string;
 }
 
-export function logLine(entry: LogEntry, startedAtUs: number, nowUs: number): LogLine {
-  const time = offset(entry.atUs, startedAtUs);
-  switch (entry.kind) {
-    case "input":
-      return {
-        id: `i${entry.atUs}${entry.key}`,
-        time,
-        kind: "input",
-        lead: entry.key,
-        text: inputText(entry, nowUs),
-        figure: null,
-        note: null,
-        quiet: false,
-      };
-    case "skill":
-      return {
-        id: `s${entry.atUs}${entry.part}${entry.animation}`,
-        time,
-        kind: "skill",
-        lead: entry.character ?? "?",
-        text: entry.section ?? `animation ${entry.animation}`,
-        figure: null,
-        note: null,
-        quiet: false,
-      };
-    case "hit":
-      return {
-        id: `h${entry.atUs}${entry.attacker}${entry.target}${entry.damage}`,
-        time,
-        kind: "hit",
-        lead: entry.attacker,
-        text: `→ ${entry.target}${entry.defeated ? " ✕" : ""}`,
-        figure: amount(entry.damage),
-        note: entry.after,
-        quiet: !entry.byPlayer,
-      };
-  }
+export function actionLine(action: ActionView): ActionLine {
+  return {
+    id: `${action.atUs}${action.character ?? ""}${action.section}`,
+    who: action.character ?? "?",
+    section: action.section,
+    hits: action.hits > 0 ? `${action.hits} hit${action.hits === 1 ? "" : "s"}` : "",
+    damage: action.hits > 0 ? amount(action.damage) : "",
+  };
 }
 
-/** A fight's heading: `Fight 3 · 12.4 s · 41 hits · 412,300`. */
-export function fightHeading(fight: FightLog, nowUs: number): string {
-  const lasted = ((fight.endedAtUs ?? nowUs) - fight.startedAtUs) / 1_000_000;
-  const hits = `${fight.hits} hit${fight.hits === 1 ? "" : "s"}`;
-  return `Fight ${fight.index} · ${Math.max(0, lasted).toFixed(1)} s · ${hits} · ${amount(fight.damage)}`;
-}
-
-/** Who dealt the fight's damage, largest first: `Nitsa 75% · Zankou 25%`. */
-export function shares(fight: FightLog): string {
-  if (fight.damage <= 0) return "";
-  return [...fight.dealt]
-    .sort((a, b) => b.damage - a.damage)
-    .map((dealt) => `${dealt.name} ${Math.round((dealt.damage / fight.damage) * 100)}%`)
-    .join(" · ");
+/** An earlier fight in one line: `Fight 2 · 0:12 · 412,300`. */
+export function earlierLine(fight: FightView, nowUs: number): string {
+  return `Fight ${fight.index} · ${clock(lastedUs(fight, nowUs))} · ${amount(fight.damage)}`;
 }

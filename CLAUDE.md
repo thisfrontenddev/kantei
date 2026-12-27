@@ -41,7 +41,7 @@ How the game is played, as its player describes it (default bindings):
 | Left mouse button              | Basic attack. Held, it is a different attack, often called the branch attack |
 | Right mouse button, Left Shift | Dodge                                                                        |
 | E                              | Skill (the game's "Redirect Skill")                                          |
-| R                              | Ultimate                                                                     |
+| Q                              | Ultimate                                                                     |
 | 1 to 4                         | Switch character                                                             |
 
 - A skill can have alternate forms or several uses in a row, and this

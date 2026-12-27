@@ -7,7 +7,8 @@
 //! - **Keys.** The app reads which of [`WATCHED_KEYS`] are down while the
 //!   game's window is in front and offers that here. A press is listed at
 //!   the moment the key went down, with how long it was held once it is
-//!   released. Only those keys are read, never text.
+//!   released. Only those keys are read, never text. The overlay shows which
+//!   keys are down; presses and hold times go to the record only.
 //! - **Skill calls** of the game client ([`nte_protocol::skills`]), at the
 //!   time the packet left.
 //! - **Hits**, at the time the client reported them when that is known,
@@ -46,69 +47,49 @@ pub struct WatchedKey {
     pub vk: u16,
     /// What the key does with the game's default bindings, when known.
     pub action: Option<&'static str>,
+    /// The overlay shows it. The others are only in the record.
+    #[serde(skip)]
+    pub shown: bool,
 }
 
-/// The keys read, in the order of the bits of a key mask.
+const fn key(name: &'static str, vk: u16, action: &'static str) -> WatchedKey {
+    WatchedKey {
+        name,
+        vk,
+        action: Some(action),
+        shown: true,
+    }
+}
+
+const fn logged(name: &'static str, vk: u16) -> WatchedKey {
+    WatchedKey {
+        name,
+        vk,
+        action: None,
+        shown: false,
+    }
+}
+
+/// The keys read, in the order of the bits of a key mask. The two mouse
+/// buttons come first.
 ///
-/// The actions are the game's default bindings as the player described
-/// them. `Q` has none: the game's own interface shows it on the ultimate
-/// button in some recordings, so it is listed by name only.
+/// The actions are the game's default bindings as its player described
+/// them; the game's own interface shows the same letters on its buttons.
+/// Space, T and G are on that interface too, without a known action here:
+/// they are recorded and not shown.
 pub const WATCHED_KEYS: &[WatchedKey] = &[
-    WatchedKey {
-        name: "LMB",
-        vk: 0x01,
-        action: Some("Basic attack"),
-    },
-    WatchedKey {
-        name: "RMB",
-        vk: 0x02,
-        action: Some("Dodge"),
-    },
-    WatchedKey {
-        name: "L Shift",
-        vk: 0xA0,
-        action: Some("Dodge"),
-    },
-    WatchedKey {
-        name: "E",
-        vk: 0x45,
-        action: Some("Skill"),
-    },
-    WatchedKey {
-        name: "R",
-        vk: 0x52,
-        action: Some("Ultimate"),
-    },
-    WatchedKey {
-        name: "Q",
-        vk: 0x51,
-        action: None,
-    },
-    WatchedKey {
-        name: "1",
-        vk: 0x31,
-        action: Some("Switch"),
-    },
-    WatchedKey {
-        name: "2",
-        vk: 0x32,
-        action: Some("Switch"),
-    },
-    WatchedKey {
-        name: "3",
-        vk: 0x33,
-        action: Some("Switch"),
-    },
-    WatchedKey {
-        name: "4",
-        vk: 0x34,
-        action: Some("Switch"),
-    },
-    WatchedKey {
-        name: "Space",
-        vk: 0x20,
-        action: None,
-    },
+    key("LMB", 0x01, "Basic attack"),
+    key("RMB", 0x02, "Dodge"),
+    key("Shift", 0xA0, "Dodge"),
+    key("E", 0x45, "Skill"),
+    key("Q", 0x51, "Ultimate"),
+    key("1", 0x31, "Switch"),
+    key("2", 0x32, "Switch"),
+    key("3", 0x33, "Switch"),
+    key("4", 0x34, "Switch"),
+    logged("Space", 0x20),
+    logged("T", 0x54),
+    logged("G", 0x47),
 ];
 
 /// A basic attack held this long is the held ("branch") attack, not a tap.
@@ -123,12 +104,10 @@ const MAX_FIGHTS: usize = 12;
 const MAX_ENTRIES: usize = 20_000;
 /// Key presses and skill calls kept from outside fights.
 const MAX_RECENT: usize = 64;
-/// Lines of the newest fight the overlay is given.
-pub const VIEW_ENTRIES: usize = 16;
+/// Actions of the newest fight the overlay is given.
+pub const VIEW_ACTIONS: usize = 4;
 /// Fights the overlay is given.
 pub const VIEW_FIGHTS: usize = 3;
-/// Key presses the overlay is given.
-const VIEW_PRESSES: usize = 6;
 
 /// One line of a fight's record.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -238,21 +217,45 @@ impl FightLog {
 #[serde(rename_all = "camelCase")]
 pub struct KeyView {
     pub name: &'static str,
-    pub action: Option<&'static str>,
-    /// When it went down, while it is down.
-    pub down_since_us: Option<i64>,
+    pub down: bool,
+}
+
+/// One thing a character did in a fight and what it dealt: a skill call of
+/// the game client with the hits filed under it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionView {
+    pub at_us: i64,
+    /// Whose it is, once that is known.
+    pub character: Option<String>,
+    /// The animation section, as the game names it.
+    pub section: String,
+    pub hits: u32,
+    pub damage: i64,
+}
+
+/// What the overlay shows of one fight.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FightView {
+    pub index: u32,
+    pub started_at_us: i64,
+    pub ended_at_us: Option<i64>,
+    pub hits: u32,
+    pub damage: i64,
+    pub dealt: Vec<Dealt>,
+    /// The latest actions, oldest first; only for the newest fight.
+    pub actions: Vec<ActionView>,
 }
 
 /// What the overlay shows of the record.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CombatLogView {
+    /// The keys the overlay shows, and whether each is down.
     pub keys: Vec<KeyView>,
-    /// The latest key presses, oldest first, in or out of a fight.
-    pub presses: Vec<Entry>,
-    /// The latest fights, oldest first. Only the newest carries entries,
-    /// and only its last [`VIEW_ENTRIES`].
-    pub fights: Vec<FightLog>,
+    /// The latest fights, oldest first.
+    pub fights: Vec<FightView>,
 }
 
 /// Where each fight's record is written, and whether it is.
@@ -269,8 +272,6 @@ pub struct CombatLog {
     down: Vec<Option<i64>>,
     /// Key presses and skill calls outside fights, oldest first.
     recent: VecDeque<Entry>,
-    /// The latest key presses, oldest first.
-    presses: VecDeque<Entry>,
     fights: VecDeque<FightLog>,
     /// A fight is on: the last of `fights`.
     fighting: bool,
@@ -288,7 +289,6 @@ impl CombatLog {
             files,
             down: vec![None; WATCHED_KEYS.len()],
             recent: VecDeque::new(),
-            presses: VecDeque::new(),
             fights: VecDeque::new(),
             fighting: false,
             fights_seen: 0,
@@ -368,10 +368,6 @@ impl CombatLog {
                             held_us: None,
                         },
                     };
-                    self.presses.push_back(entry.clone());
-                    while self.presses.len() > MAX_RECENT {
-                        self.presses.pop_front();
-                    }
                     self.note(entry);
                 }
                 (Some(since), false) => {
@@ -386,7 +382,6 @@ impl CombatLog {
                         }
                         _ => false,
                     };
-                    let _ = self.presses.iter_mut().rev().any(release);
                     let _ = self.recent.iter_mut().rev().any(release);
                     if let Some(fight) = self.fights.back_mut() {
                         let _ = fight.entries.iter_mut().rev().any(release);
@@ -494,23 +489,84 @@ impl CombatLog {
     }
 
     /// A copy of a fight with each skill call's character filled in.
-    fn resolved(&self, fight: &FightLog, last: Option<usize>) -> FightLog {
-        let skip = last.map_or(0, |last| fight.entries.len().saturating_sub(last));
-        let entries = fight.entries[skip..]
-            .iter()
-            .map(|entry| self.with_owner(entry))
-            .collect();
+    fn resolved(&self, fight: &FightLog) -> FightLog {
         FightLog {
+            entries: fight
+                .entries
+                .iter()
+                .map(|entry| self.with_owner(entry))
+                .collect(),
+            place: fight.place.clone(),
+            dealt: fight.dealt.clone(),
             index: fight.index,
             started_at_us: fight.started_at_us,
             ended_at_us: fight.ended_at_us,
-            place: fight.place.clone(),
             hits: fight.hits,
             damage: fight.damage,
-            dealt: fight.dealt.clone(),
-            entries,
             dropped: fight.dropped,
         }
+    }
+
+    /// The newest fight's whole record.
+    pub fn newest(&self) -> Option<FightLog> {
+        self.fights.back().map(|fight| self.resolved(fight))
+    }
+
+    /// What the characters did in a fight: each skill call with the hits
+    /// filed under its section. A hit whose call was not seen starts a line
+    /// of its own.
+    fn actions(&self, fight: &FightLog) -> Vec<ActionView> {
+        let mut actions: Vec<ActionView> = Vec::new();
+        for entry in &fight.entries {
+            match &entry.what {
+                What::Skill {
+                    part,
+                    section,
+                    animation,
+                    ..
+                } => actions.push(ActionView {
+                    at_us: entry.at_us,
+                    character: self.owners.get(part).cloned(),
+                    section: section
+                        .clone()
+                        .unwrap_or_else(|| format!("animation {animation}")),
+                    hits: 0,
+                    damage: 0,
+                }),
+                What::Hit {
+                    attacker,
+                    damage,
+                    after,
+                    by_player: true,
+                    ..
+                } => {
+                    let section = after.as_deref().unwrap_or("other");
+                    let known = actions.iter_mut().rev().find(|action| {
+                        action.section == section
+                            && action
+                                .character
+                                .as_ref()
+                                .is_none_or(|character| character == attacker)
+                    });
+                    match known {
+                        Some(action) => {
+                            action.character.get_or_insert_with(|| attacker.clone());
+                            action.hits += 1;
+                            action.damage += damage;
+                        }
+                        None => actions.push(ActionView {
+                            at_us: entry.at_us,
+                            character: Some(attacker.clone()),
+                            section: section.to_owned(),
+                            hits: 1,
+                            damage: *damage,
+                        }),
+                    }
+                }
+                _ => {}
+            }
+        }
+        actions
     }
 
     fn with_owner(&self, entry: &Entry) -> Entry {
@@ -535,7 +591,7 @@ impl CombatLog {
         let name = format!("fight-{}.log.json", clock::file_stamp(fight.started_at_us));
         let written = std::fs::create_dir_all(&files.directory)
             .and_then(|()| {
-                serde_json::to_vec_pretty(&self.resolved(fight, None)).map_err(std::io::Error::from)
+                serde_json::to_vec_pretty(&self.resolved(fight)).map_err(std::io::Error::from)
             })
             .and_then(|json| std::fs::write(files.directory.join(&name), json));
         if let Err(e) = written {
@@ -548,13 +604,12 @@ impl CombatLog {
         let keys = WATCHED_KEYS
             .iter()
             .zip(&self.down)
+            .filter(|(key, _)| key.shown)
             .map(|(key, down)| KeyView {
                 name: key.name,
-                action: key.action,
-                down_since_us: *down,
+                down: down.is_some(),
             })
             .collect();
-        let skip = self.presses.len().saturating_sub(VIEW_PRESSES);
         let newest = self.fights.len().saturating_sub(1);
         let fights = self
             .fights
@@ -562,14 +617,25 @@ impl CombatLog {
             .enumerate()
             .skip(self.fights.len().saturating_sub(VIEW_FIGHTS))
             .map(|(index, fight)| {
-                self.resolved(fight, Some(if index == newest { VIEW_ENTRIES } else { 0 }))
+                let mut actions = if index == newest {
+                    self.actions(fight)
+                } else {
+                    Vec::new()
+                };
+                let skip = actions.len().saturating_sub(VIEW_ACTIONS);
+                actions.drain(..skip);
+                FightView {
+                    index: fight.index,
+                    started_at_us: fight.started_at_us,
+                    ended_at_us: fight.ended_at_us,
+                    hits: fight.hits,
+                    damage: fight.damage,
+                    dealt: fight.dealt.clone(),
+                    actions,
+                }
             })
             .collect();
-        CombatLogView {
-            keys,
-            presses: self.presses.iter().skip(skip).cloned().collect(),
-            fights,
-        }
+        CombatLogView { keys, fights }
     }
 
     /// Damage per character of the newest fight, by name. For tests and logs.
@@ -678,9 +744,8 @@ mod tests {
         log.fight_started(&fight(10 * SECOND, None), None);
         log.keys(10 * SECOND + 100_000, LMB);
         // Still down: listed, with no hold time yet.
-        let view = log.view();
-        assert_eq!(view.keys[0].down_since_us, Some(10 * SECOND + 100_000));
-        assert_eq!(kinds(&view.fights[0]), ["LMB None"]);
+        assert!(log.view().keys[0].down);
+        assert_eq!(kinds(&log.newest().unwrap()), ["LMB None"]);
         // The same mask again changes nothing.
         log.keys(10 * SECOND + 300_000, LMB);
         // E goes down while the button is held, then both go up.
@@ -688,13 +753,42 @@ mod tests {
         log.keys(10 * SECOND + 920_000, E);
         log.keys(10 * SECOND + 950_000, 0);
         let view = log.view();
-        assert!(view.keys.iter().all(|key| key.down_since_us.is_none()));
+        assert!(view.keys.iter().all(|key| !key.down));
+        // Hold times are in the record, not in what the overlay is given.
         assert_eq!(
-            kinds(&view.fights[0]),
+            kinds(&log.newest().unwrap()),
             ["LMB Some(820000)", "E Some(450000)"]
         );
-        assert_eq!(view.presses.len(), 2);
-        assert_eq!(view.presses[0], view.fights[0].entries[0]);
+    }
+
+    #[test]
+    fn the_overlay_shows_the_bound_keys_and_the_record_keeps_the_rest() {
+        let shown: Vec<_> = WATCHED_KEYS
+            .iter()
+            .filter(|key| key.shown)
+            .map(|key| (key.name, key.action))
+            .collect();
+        assert_eq!(
+            shown[..5],
+            [
+                ("LMB", Some("Basic attack")),
+                ("RMB", Some("Dodge")),
+                ("Shift", Some("Dodge")),
+                ("E", Some("Skill")),
+                ("Q", Some("Ultimate")),
+            ]
+        );
+        let space = WATCHED_KEYS
+            .iter()
+            .position(|key| key.name == "Space")
+            .unwrap();
+        let mut log = CombatLog::new(Names::builtin(), None);
+        log.fight_started(&fight(0, None), None);
+        log.keys(100_000, 1 << space);
+        let view = log.view();
+        assert_eq!(view.keys.len(), shown.len());
+        assert!(view.keys.iter().all(|key| !key.down));
+        assert_eq!(kinds(&log.newest().unwrap()), ["Space None"]);
     }
 
     #[test]
@@ -715,10 +809,9 @@ mod tests {
             2_179,
             Some("Melee1"),
         ));
-        let view = log.view();
-        assert_eq!(view.fights.len(), 1);
+        assert_eq!(log.view().fights.len(), 1);
         assert_eq!(
-            kinds(&view.fights[0]),
+            kinds(&log.newest().unwrap()),
             [
                 "LMB Some(600000)",
                 "None Some(\"Melee1\")",
@@ -735,7 +828,7 @@ mod tests {
         )]);
         log.set_owners(&owners);
         assert_eq!(
-            kinds(&log.view().fights[0])[1],
+            kinds(&log.newest().unwrap())[1],
             "Some(\"Zankou\") Some(\"Melee1\")"
         );
     }
@@ -765,33 +858,68 @@ mod tests {
         let (first, second) = (&view.fights[0], &view.fights[1]);
         assert_eq!((first.index, first.hits, first.damage), (1, 3, 1_525));
         assert_eq!(first.ended_at_us, Some(13 * SECOND));
-        // Only the newest fight carries its lines.
-        assert!(first.entries.is_empty());
+        // Only the newest fight carries its actions.
+        assert!(first.actions.is_empty());
         assert_eq!((second.index, second.hits, second.damage), (2, 1, 300));
         assert_eq!(second.ended_at_us, None);
-        assert_eq!(kinds(second), ["Zankou -> enemy 3 300"]);
+        assert_eq!(kinds(&log.newest().unwrap()), ["Zankou -> enemy 3 300"]);
         assert_eq!(log.dealt(), BTreeMap::from([("Zankou".to_owned(), 300)]));
     }
 
     #[test]
-    fn the_overlay_gets_the_end_of_a_long_fight() {
+    fn the_overlay_gets_the_latest_actions_with_what_each_dealt() {
         let mut log = CombatLog::new(Names::builtin(), None);
         log.fight_started(&fight(0, None), None);
-        for step in 0..40 {
-            log.hit(&hit(
-                step * 100_000,
-                zankou(),
-                monster(1),
-                step,
-                Some("Melee1"),
-            ));
+        let sections = [
+            "Melee1",
+            "Branch1",
+            "PowerSkill1",
+            "MagicMeleePre",
+            "branch2",
+        ];
+        for (step, section) in sections.iter().enumerate() {
+            let at = step as i64 * SECOND;
+            log.skill(360_492, &skill(at, section));
+            for extra in 0..3 {
+                let at = at + 100_000 * (extra + 1);
+                log.hit(&hit(at, zankou(), monster(1), 1_000, Some(section)));
+            }
         }
-        let view = log.view();
-        assert_eq!(view.fights[0].hits, 40);
-        assert_eq!(view.fights[0].entries.len(), VIEW_ENTRIES);
+        // A monster's hit and a key press are not actions; a tick that
+        // comes late goes to the action it is filed under.
+        log.hit(&hit(5 * SECOND, monster(1), zankou(), 70, None));
+        log.keys(5 * SECOND, LMB);
+        log.hit(&hit(
+            5 * SECOND,
+            zankou(),
+            monster(1),
+            505,
+            Some("PowerSkill1"),
+        ));
+        // A hit without a call seen gets a line of its own.
+        log.hit(&hit(6 * SECOND, zankou(), monster(1), 9, Some("Skill9")));
+
+        let actions = &log.view().fights[0].actions;
+        assert_eq!(actions.len(), VIEW_ACTIONS);
+        let lines: Vec<_> = actions
+            .iter()
+            .map(|action| {
+                (
+                    action.character.as_deref(),
+                    action.section.as_str(),
+                    action.hits,
+                    action.damage,
+                )
+            })
+            .collect();
         assert_eq!(
-            kinds(&view.fights[0]).last().map(String::as_str),
-            Some("Zankou -> enemy 1 39")
+            lines,
+            [
+                (Some("Zankou"), "PowerSkill1", 4, 3_505),
+                (Some("Zankou"), "MagicMeleePre", 3, 3_000),
+                (Some("Zankou"), "branch2", 3, 3_000),
+                (Some("Zankou"), "Skill9", 1, 9),
+            ]
         );
     }
 

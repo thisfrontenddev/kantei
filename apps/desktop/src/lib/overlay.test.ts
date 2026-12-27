@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { overlayView, placeDetail, placeLabel } from "./overlay";
+import { overlayView, placeDetail, placeLabel, placeShort } from "./overlay";
 import type { Fight, Location, Status } from "./types";
 
 const SECOND = 1_000_000;
@@ -82,12 +82,32 @@ describe("placeLabel", () => {
   });
 });
 
+describe("placeShort", () => {
+  it("drops what the instance is for", () => {
+    expect(placeShort(clockTricks)).toBe("Clock Tricks · difficulty 6");
+    expect(placeShort(openWorld)).toBe("Open world");
+    expect(placeShort(null)).toBe("Location unknown");
+    const stage: Location = {
+      place: {
+        kind: "instance",
+        id: "Abyss_17",
+        name: null,
+        category: "Beyond the Rails",
+        level: 12,
+      },
+      sinceUs: 0,
+    };
+    expect(placeShort(stage)).toBe("Abyss_17 · level 12");
+  });
+});
+
 describe("overlayView", () => {
   it("says so when nothing is being captured", () => {
     for (const idle of [null, status({ mode: "idle" })]) {
       const view = overlayView(idle, 0);
       expect(view.tone).toBe("off");
       expect(view.headline).toBe("Not capturing");
+      expect(view.place).toBe("");
       expect(view.recording).toBe(false);
     }
   });
@@ -109,8 +129,8 @@ describe("overlayView", () => {
     );
     expect(view).toEqual({
       tone: "combat",
-      headline: "In combat · 12 s",
-      place: "Clock Tricks · Console · difficulty 6",
+      headline: "In combat 0:12",
+      place: "Clock Tricks · difficulty 6",
       recording: true,
     });
   });
@@ -125,7 +145,7 @@ describe("overlayView", () => {
       200 * SECOND,
     );
     expect(view.tone).toBe("calm");
-    expect(view.headline).toBe("Out of combat · 2 fights");
+    expect(view.headline).toBe("Out of combat");
     expect(view.place).toBe("Open world");
   });
 });

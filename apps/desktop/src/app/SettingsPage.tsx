@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Button, Panel, Switch } from "../components/ui";
 import { autoCaptureLine, automationGap, autostartLine, recorderLine } from "../lib/automation";
 import { backend, isTauri } from "../lib/backend";
+import { HUD_STYLE_NAMES, HUD_STYLES, type HudStyle, loadStyle, saveStyle } from "../lib/hudStyle";
 import { useStore } from "../state/store";
 
 function Setting({
@@ -34,6 +35,11 @@ export function SettingsPage() {
   const setAutostart = useStore((state) => state.setAutostart);
   const setRecordFights = useStore((state) => state.setRecordFights);
   const capturing = useStore((state) => state.status?.mode === "live");
+  const [hudStyle, setHudStyle] = useState<HudStyle>(loadStyle);
+  const chooseStyle = (style: HudStyle) => {
+    saveStyle(style);
+    setHudStyle(style);
+  };
 
   if (!info) return null;
   const { autoCapture, autostart, recorder } = info;
@@ -101,6 +107,34 @@ export function SettingsPage() {
             <span className="font-medium text-warning">Not fully automatic yet.</span> {gap}
           </p>
         )}
+      </Panel>
+      <Panel title="Overlay" className="shrink-0">
+        <Setting
+          title="Look"
+          about={
+            <>
+              How the widgets over the game are drawn. The overlay changes within a second, so the
+              looks can be compared on the game itself. Hold Alt over the game and drag a widget to
+              move it.
+            </>
+          }
+          status={`${HUD_STYLE_NAMES[hudStyle]} is in use.`}
+          control={
+            <div className="flex gap-1">
+              {HUD_STYLES.map((style) => (
+                <Button
+                  key={style}
+                  className="h-6"
+                  aria-pressed={style === hudStyle}
+                  variant={style === hudStyle ? "primary" : undefined}
+                  onClick={() => chooseStyle(style)}
+                >
+                  {HUD_STYLE_NAMES[style]}
+                </Button>
+              ))}
+            </div>
+          }
+        />
       </Panel>
       <Panel title="Debugging" className="shrink-0">
         <Setting

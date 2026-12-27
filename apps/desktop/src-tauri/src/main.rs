@@ -1,5 +1,5 @@
 //! Desktop shell: a main window for analysis and a transparent, click-through
-//! overlay window laid over the game's window while that window is in front.
+//! overlay window laid over the game's window.
 //!
 //! The overlay is an ordinary top-level window owned by this process. Nothing
 //! is injected into the game, so it only shows over borderless / windowed mode.
@@ -132,6 +132,17 @@ fn main() {
                         overlay::tick(&handle, &state.engine, &state.overlay);
                     }
                     std::thread::sleep(overlay::TICK);
+                })?;
+
+            // Hide the overlay while the game hides its own interface.
+            let handle = app.handle().clone();
+            std::thread::Builder::new()
+                .name("nte-hud".to_owned())
+                .spawn(move || loop {
+                    if let Some(state) = handle.try_state::<AppState>() {
+                        overlay::watch_hud(&handle, &state.overlay);
+                    }
+                    std::thread::sleep(overlay::HUD_EVERY);
                 })?;
             Ok(())
         })
