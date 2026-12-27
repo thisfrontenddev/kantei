@@ -558,7 +558,33 @@ html.overlay body {
 
 .hud[data-style="d"] .hud-meter {
   width: 22rem;
-  padding: 0.25rem 1.5rem 0.375rem 1.5rem;
+  padding: 0.4375rem 1.5rem 0.5625rem 1.5rem;
+}
+
+/* The banner's meter gets more air than the others: its plate makes tight
+   lines read as one block. */
+.hud[data-style="d"] .hud-head {
+  line-height: 2rem;
+}
+
+.hud[data-style="d"] .hud-rows {
+  gap: 0.4375rem;
+  margin-top: 0.25rem;
+}
+
+.hud[data-style="d"] .hud-row-text,
+.hud[data-style="d"] .hud-action {
+  line-height: 1.25rem;
+}
+
+.hud[data-style="d"] .hud-actions {
+  margin-top: 0.5rem;
+  padding-top: 0.375rem;
+  border-top: 1px solid rgb(255 255 255 / 0.14);
+}
+
+.hud[data-style="d"] .hud-earlier {
+  margin-top: 0.375rem;
 }
 
 .hud[data-style="d"] .hud-keys {
