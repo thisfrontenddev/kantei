@@ -1,0 +1,433 @@
+[
+  {
+    "Type": "DataTable",
+    "Name": "DT_StowageTussleItemShapeConfig",
+    "Flags": "RF_Public | RF_Standalone | RF_Transactional | RF_WasLoaded | RF_LoadCompleted",
+    "Class": "UScriptClass'DataTable'",
+    "Package": "/Game/DataTable/StowageTussle/DT_StowageTussleItemShapeConfig",
+    "Properties": {
+      "RowStruct": {
+        "ObjectName": "Class'LatticeWarehouseItemShapeConfig'",
+        "ObjectPath": "/Script/HTGame"
+      }
+    },
+    "Rows": {
+      "Shape_1x1": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_1.YU_UI_yxjz_JB_1",
+          "SubPathString": ""
+        },
+        "SizeCols": 1,
+        "SizeRows": 1,
+        "SpecificShapeArray": [],
+        "bShapeCenter": true,
+        "CenterAnchor": {
+          "X": 0,
+          "Y": 0
+        }
+      },
+      "Shape_1x2": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_2b.YU_UI_yxjz_JB_2b",
+          "SubPathString": ""
+        },
+        "SizeCols": 1,
+        "SizeRows": 2,
+        "SpecificShapeArray": [],
+        "bShapeCenter": true,
+        "CenterAnchor": {
+          "X": 0,
+          "Y": 0
+        }
+      },
+      "Shape_1x3": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_3e.YU_UI_yxjz_JB_3e",
+          "SubPathString": ""
+        },
+        "SizeCols": 1,
+        "SizeRows": 3,
+        "SpecificShapeArray": [],
+        "bShapeCenter": false,
+        "CenterAnchor": {
+          "X": 1,
+          "Y": 0
+        }
+      },
+      "Shape_2x1": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_2a.YU_UI_yxjz_JB_2a",
+          "SubPathString": ""
+        },
+        "SizeCols": 2,
+        "SizeRows": 1,
+        "SpecificShapeArray": [],
+        "bShapeCenter": true,
+        "CenterAnchor": {
+          "X": 0,
+          "Y": 0
+        }
+      },
+      "Shape_2x2": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_4a.YU_UI_yxjz_JB_4a",
+          "SubPathString": ""
+        },
+        "SizeCols": 2,
+        "SizeRows": 2,
+        "SpecificShapeArray": [],
+        "bShapeCenter": true,
+        "CenterAnchor": {
+          "X": 0,
+          "Y": 0
+        }
+      },
+      "Shape_2x2_1": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_3b.YU_UI_yxjz_JB_3b",
+          "SubPathString": ""
+        },
+        "SizeCols": 2,
+        "SizeRows": 2,
+        "SpecificShapeArray": [
+          {
+            "X": 0,
+            "Y": 0
+          },
+          {
+            "X": 0,
+            "Y": 1
+          },
+          {
+            "X": 1,
+            "Y": 1
+          }
+        ],
+        "bShapeCenter": false,
+        "CenterAnchor": {
+          "X": 0,
+          "Y": 1
+        }
+      },
+      "Shape_2x2_2": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_3c.YU_UI_yxjz_JB_3c",
+          "SubPathString": ""
+        },
+        "SizeCols": 2,
+        "SizeRows": 2,
+        "SpecificShapeArray": [
+          {
+            "X": 1,
+            "Y": 0
+          },
+          {
+            "X": 0,
+            "Y": 1
+          },
+          {
+            "X": 1,
+            "Y": 1
+          }
+        ],
+        "bShapeCenter": false,
+        "CenterAnchor": {
+          "X": 1,
+          "Y": 1
+        }
+      },
+      "Shape_2x2_3": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_3a.YU_UI_yxjz_JB_3a",
+          "SubPathString": ""
+        },
+        "SizeCols": 2,
+        "SizeRows": 2,
+        "SpecificShapeArray": [
+          {
+            "X": 0,
+            "Y": 0
+          },
+          {
+            "X": 1,
+            "Y": 0
+          },
+          {
+            "X": 1,
+            "Y": 1
+          }
+        ],
+        "bShapeCenter": false,
+        "CenterAnchor": {
+          "X": 1,
+          "Y": 0
+        }
+      },
+      "Shape_2x2_4": {
+        "ShapeTexture": {
+          "AssetPathName": "",
+          "SubPathString": ""
+        },
+        "SizeCols": 2,
+        "SizeRows": 2,
+        "SpecificShapeArray": [
+          {
+            "X": 0,
+            "Y": 0
+          },
+          {
+            "X": 1,
+            "Y": 0
+          },
+          {
+            "X": 0,
+            "Y": 1
+          }
+        ],
+        "bShapeCenter": false,
+        "CenterAnchor": {
+          "X": 0,
+          "Y": 0
+        }
+      },
+      "Shape_2x3_1": {
+        "ShapeTexture": {
+          "AssetPathName": "",
+          "SubPathString": ""
+        },
+        "SizeCols": 3,
+        "SizeRows": 2,
+        "SpecificShapeArray": [
+          {
+            "X": 0,
+            "Y": 0
+          },
+          {
+            "X": 0,
+            "Y": 1
+          },
+          {
+            "X": 0,
+            "Y": 2
+          },
+          {
+            "X": 1,
+            "Y": 2
+          }
+        ],
+        "bShapeCenter": false,
+        "CenterAnchor": {
+          "X": 0,
+          "Y": 0
+        }
+      },
+      "Shape_2x3": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_6a.YU_UI_yxjz_JB_6a",
+          "SubPathString": ""
+        },
+        "SizeCols": 2,
+        "SizeRows": 3,
+        "SpecificShapeArray": [],
+        "bShapeCenter": false,
+        "CenterAnchor": {
+          "X": 1,
+          "Y": 0
+        }
+      },
+      "Shape_3x1": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_3d.YU_UI_yxjz_JB_3d",
+          "SubPathString": ""
+        },
+        "SizeCols": 3,
+        "SizeRows": 1,
+        "SpecificShapeArray": [],
+        "bShapeCenter": true,
+        "CenterAnchor": {
+          "X": 0,
+          "Y": 0
+        }
+      },
+      "Shape_4x2": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_6b.YU_UI_yxjz_JB_6b",
+          "SubPathString": ""
+        },
+        "SizeCols": 4,
+        "SizeRows": 2,
+        "SpecificShapeArray": [
+          {
+            "X": 0,
+            "Y": 0
+          },
+          {
+            "X": 1,
+            "Y": 0
+          },
+          {
+            "X": 0,
+            "Y": 1
+          },
+          {
+            "X": 0,
+            "Y": 2
+          },
+          {
+            "X": 0,
+            "Y": 3
+          },
+          {
+            "X": 1,
+            "Y": 3
+          }
+        ],
+        "bShapeCenter": false,
+        "CenterAnchor": {
+          "X": 0,
+          "Y": 1
+        }
+      },
+      "Shape_4x2_1": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_6c.YU_UI_yxjz_JB_6c",
+          "SubPathString": ""
+        },
+        "SizeCols": 4,
+        "SizeRows": 2,
+        "SpecificShapeArray": [
+          {
+            "X": 0,
+            "Y": 0
+          },
+          {
+            "X": 1,
+            "Y": 0
+          },
+          {
+            "X": 1,
+            "Y": 1
+          },
+          {
+            "X": 1,
+            "Y": 2
+          },
+          {
+            "X": 0,
+            "Y": 3
+          },
+          {
+            "X": 1,
+            "Y": 3
+          }
+        ],
+        "bShapeCenter": false,
+        "CenterAnchor": {
+          "X": 1,
+          "Y": 1
+        }
+      },
+      "Shape_2x3_2": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_5a.YU_UI_yxjz_JB_5a",
+          "SubPathString": ""
+        },
+        "SizeCols": 2,
+        "SizeRows": 3,
+        "SpecificShapeArray": [
+          {
+            "X": 0,
+            "Y": 0
+          },
+          {
+            "X": 1,
+            "Y": 0
+          },
+          {
+            "X": 2,
+            "Y": 0
+          },
+          {
+            "X": 1,
+            "Y": 1
+          },
+          {
+            "X": 2,
+            "Y": 1
+          }
+        ],
+        "bShapeCenter": false,
+        "CenterAnchor": {
+          "X": 1,
+          "Y": 0
+        }
+      },
+      "Shape_3x2": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_4b.YU_UI_yxjz_JB_4b",
+          "SubPathString": ""
+        },
+        "SizeCols": 3,
+        "SizeRows": 2,
+        "SpecificShapeArray": [
+          {
+            "X": 0,
+            "Y": 0
+          },
+          {
+            "X": 0,
+            "Y": 1
+          },
+          {
+            "X": 1,
+            "Y": 1
+          },
+          {
+            "X": 1,
+            "Y": 2
+          }
+        ],
+        "bShapeCenter": false,
+        "CenterAnchor": {
+          "X": 0,
+          "Y": 1
+        }
+      },
+      "Shape_4x2_2": {
+        "ShapeTexture": {
+          "AssetPathName": "/Game/UI/UI/Activity/StowageTussle/YU_UI_yxjz_JB_5b.YU_UI_yxjz_JB_5b",
+          "SubPathString": ""
+        },
+        "SizeCols": 4,
+        "SizeRows": 2,
+        "SpecificShapeArray": [
+          {
+            "X": 0,
+            "Y": 0
+          },
+          {
+            "X": 1,
+            "Y": 0
+          },
+          {
+            "X": 1,
+            "Y": 1
+          },
+          {
+            "X": 1,
+            "Y": 2
+          },
+          {
+            "X": 1,
+            "Y": 3
+          }
+        ],
+        "bShapeCenter": false,
+        "CenterAnchor": {
+          "X": 1,
+          "Y": 1
+        }
+      }
+    }
+  }
+]
