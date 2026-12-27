@@ -6,11 +6,40 @@
 //! into one [`Hit`]. The damage and the health left are the server's; the
 //! target's maximum health and the damage the client worked out come from
 //! the report, when the two list the same number of hits.
+//!
+//! # The skill behind a hit
+//!
+//! A hit does not say which skill caused it. What the client does send, on
+//! each character's own channel, is every animation section the character
+//! starts (see [`nte_protocol::skills`]). So a hit is given the section its
+//! attacker started last before the client reported the hit, if that was
+//! within [`MAX_SKILL_AGE_US`]. This is a link by time, not by cause: damage
+//! from an effect that lingers is listed under whatever the character did
+//! last.
+//!
+//! Which character a skill call is from is not sent either. Each call names
+//! the part of a character it is for, by an id, and a part is given to a
+//! character in one of two ways:
+//!
+//! - **By name.** The first time in a session the server mentions a
+//!   character's blueprint or one of its animations, it sends the asset's
+//!   path on that character's channel
+//!   ([`nte_protocol::skills::named_characters`]). This is certain, but a
+//!   capture that starts mid-session can lack it.
+//! - **By its hits.** Otherwise each hit reported within [`VOTE_WINDOW_US`]
+//!   of a skill call votes that the call's part is the attacker's, and the
+//!   part goes to the character with most votes. Hits of a character that is
+//!   known by name on another part at that time do not vote. With several
+//!   characters' effects landing at once this can be wrong.
+//!
+//! A character has a new part whenever the game makes it anew, so it can own
+//! several over a session.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 
 use nte_protocol::hits::{read, HitMessage, HitReport};
+use nte_protocol::skills::{self, Naming};
 use nte_protocol::unreal::{parse_packet, Assembler, Sender};
 use serde::Serialize;
 
@@ -22,6 +51,88 @@ use crate::engine::EngineError;
 /// Reports kept while waiting for their answer. The server answers within a
 /// fraction of a second; a report this far back was never answered.
 const MAX_PENDING: usize = 256;
+/// A hit is linked to the last section its attacker started, up to this
+/// long before the hit was reported.
+pub const MAX_SKILL_AGE_US: i64 = 15_000_000;
+/// A hit reported this soon after a skill call counts as evidence that the
+/// call's part belongs to the attacker.
+pub const VOTE_WINDOW_US: i64 = 1_500_000;
+/// Skill calls kept per part while a session lasts.
+const MAX_USES: usize = 8192;
+/// An animation's path names the part whose skill calls run from this long
+/// after the path to this long before it.
+const NAME_LEAD_US: i64 = 1_000_000;
+const NAME_LAG_US: i64 = 5_000_000;
+
+/// One part of a character that skill calls were sent for.
+#[derive(Default)]
+struct Part {
+    channel: u32,
+    /// Its skill calls, oldest first.
+    uses: Vec<SkillRef>,
+    /// Hits reported right after one of its skill calls: when, and by whom.
+    close_hits: Vec<(i64, String)>,
+}
+
+impl Part {
+    /// When its first and last skill calls were sent.
+    fn span(&self) -> Option<(i64, i64)> {
+        Some((self.uses.first()?.at_us, self.uses.last()?.at_us))
+    }
+
+    /// The last skill call at or before `at_us`.
+    fn latest(&self, at_us: i64) -> Option<&SkillRef> {
+        let after = self.uses.partition_point(|skill| skill.at_us <= at_us);
+        after.checked_sub(1).map(|index| &self.uses[index])
+    }
+}
+
+/// A character the server named on a channel.
+struct Named {
+    at_us: i64,
+    character: String,
+    naming: Naming,
+}
+
+/// Who a part belongs to, and how that is known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Owner {
+    pub character: String,
+    /// `None` when the server named the character; otherwise how many hits
+    /// say so.
+    pub hits: Option<u32>,
+}
+
+/// The entry with the highest count, unless another has as many.
+fn clear_winner<'a>(tally: &HashMap<&'a str, u32>) -> Option<(&'a str, u32)> {
+    let (&winner, &count) = tally.iter().max_by_key(|&(_, count)| *count)?;
+    tally
+        .iter()
+        .all(|(&other, &votes)| other == winner || votes < count)
+        .then_some((winner, count))
+}
+
+/// The animation section a character started before a hit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillRef {
+    /// The game's name for the section: `Melee1`, `Skill2`, `PowerSkill1`.
+    /// `None` when the animation was started without naming one.
+    pub section: Option<String>,
+    /// The animation, by an id that only means something within a session.
+    pub animation: u32,
+    /// When the client told the server.
+    pub at_us: i64,
+}
+
+impl SkillRef {
+    /// What to call it: the section, or the animation's id without one.
+    pub fn label(&self) -> String {
+        self.section
+            .clone()
+            .unwrap_or_else(|| format!("animation {}", self.animation))
+    }
+}
 
 /// One hit on one target, as the server applied it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -46,6 +157,11 @@ pub struct Hit {
     pub other_changes: Vec<i32>,
     /// The server's clock, in seconds.
     pub server_seconds: f64,
+    /// When the client's report was captured.
+    pub reported_at_us: Option<i64>,
+    /// What the attacker started last before the report. See the module
+    /// documentation for how far this can be trusted.
+    pub skill: Option<SkillRef>,
 }
 
 impl Hit {
@@ -70,15 +186,21 @@ pub struct HitCounts {
     pub count_mismatches: u32,
     /// Records without changes: notices that a target was removed.
     pub removals: u32,
+    /// Skill calls seen, on any character's channel.
+    pub skill_uses: u32,
 }
 
 /// Follows one game session's hits. See the module documentation.
 #[derive(Default)]
 pub struct HitTracker {
     assembler: Assembler,
-    pending: HashMap<u32, HitReport>,
+    pending: HashMap<u32, (HitReport, i64)>,
     order: VecDeque<u32>,
     counts: HitCounts,
+    /// The parts of characters that skill calls were sent for, by id.
+    parts: HashMap<u32, Part>,
+    /// The characters the server named, per channel, oldest first.
+    names: HashMap<u32, Vec<Named>>,
 }
 
 impl HitTracker {
@@ -88,6 +210,141 @@ impl HitTracker {
 
     pub fn counts(&self) -> HitCounts {
         self.counts
+    }
+
+    /// The character the server named for a part, if it did.
+    fn named_owner(&self, id: u32, part: &Part) -> Option<&str> {
+        let (first, last) = part.span()?;
+        let names = self.names.get(&part.channel)?;
+        // The blueprint sent when the channel opened, unless the channel was
+        // used for another part since.
+        let appeared = names
+            .iter()
+            .rev()
+            .find(|named| named.naming == Naming::Blueprint && named.at_us <= first);
+        if let Some(named) = appeared {
+            let reused = self.parts.iter().any(|(&other_id, other)| {
+                other_id != id
+                    && other.channel == part.channel
+                    && other
+                        .span()
+                        .is_some_and(|(began, _)| began > named.at_us && began < first)
+            });
+            if !reused {
+                return Some(&named.character);
+            }
+        }
+        // Animations sent while the part was in use.
+        let mut tally: HashMap<&str, u32> = HashMap::new();
+        for named in names {
+            if named.naming == Naming::Animation
+                && named.at_us >= first - NAME_LEAD_US
+                && named.at_us <= last + NAME_LAG_US
+            {
+                *tally.entry(&named.character).or_default() += 1;
+            }
+        }
+        clear_winner(&tally).map(|(character, _)| character)
+    }
+
+    /// Who each part belongs to, by what is known now.
+    pub fn owners(&self) -> HashMap<u32, Owner> {
+        let named: HashMap<u32, &str> = self
+            .parts
+            .iter()
+            .filter_map(|(&id, part)| Some((id, self.named_owner(id, part)?)))
+            .collect();
+        let mut owners = HashMap::new();
+        for (&id, part) in &self.parts {
+            if let Some(&character) = named.get(&id) {
+                owners.insert(
+                    id,
+                    Owner {
+                        character: character.to_owned(),
+                        hits: None,
+                    },
+                );
+                continue;
+            }
+            let mut tally: HashMap<&str, u32> = HashMap::new();
+            for (at_us, character) in &part.close_hits {
+                // A character known to be acting through another part then
+                // is not this part's.
+                let elsewhere = named.iter().any(|(other, &name)| {
+                    name == character
+                        && self.parts[other].span().is_some_and(|(first, last)| {
+                            *at_us >= first && *at_us <= last + MAX_SKILL_AGE_US
+                        })
+                });
+                if !elsewhere {
+                    *tally.entry(character).or_default() += 1;
+                }
+            }
+            if let Some((character, hits)) = clear_winner(&tally) {
+                owners.insert(
+                    id,
+                    Owner {
+                        character: character.to_owned(),
+                        hits: Some(hits),
+                    },
+                );
+            }
+        }
+        owners
+    }
+
+    /// The section `hit`'s attacker started last before the hit was
+    /// reported, by what is known now. [`HitTracker::offer`] fills this in
+    /// with what was known when the hit arrived; asking again after more
+    /// of the session can find one for hits that came too early, or correct
+    /// one.
+    pub fn skill_of(&self, hit: &Hit) -> Option<SkillRef> {
+        self.skill_with(&self.owners(), hit)
+    }
+
+    /// [`HitTracker::skill_of`] for many hits: `owners` is worked out once.
+    pub fn skill_with(&self, owners: &HashMap<u32, Owner>, hit: &Hit) -> Option<SkillRef> {
+        let Unit::Character { id } = &hit.attacker else {
+            return None;
+        };
+        let reported = hit.reported_at_us?;
+        owners
+            .iter()
+            .filter(|(_, owner)| owner.character == *id)
+            .filter_map(|(part, _)| self.parts.get(part)?.latest(reported))
+            .max_by_key(|skill| skill.at_us)
+            .filter(|skill| reported - skill.at_us <= MAX_SKILL_AGE_US)
+            .cloned()
+    }
+
+    /// The server named `character` on `channel`.
+    fn name(&mut self, at_us: i64, channel: u32, character: String, naming: Naming) {
+        let names = self.names.entry(channel).or_default();
+        if names.len() >= MAX_USES {
+            names.drain(..MAX_USES / 2);
+        }
+        names.push(Named {
+            at_us,
+            character,
+            naming,
+        });
+    }
+
+    /// A hit by `character` was reported: note it on the part whose skill
+    /// call came last, if that was just before.
+    fn vote(&mut self, character: &str, reported_at_us: i64) {
+        let recent = self
+            .parts
+            .iter()
+            .filter_map(|(&id, part)| Some((id, part.latest(reported_at_us)?.at_us)))
+            .filter(|&(_, at_us)| reported_at_us - at_us <= VOTE_WINDOW_US)
+            .max_by_key(|&(id, at_us)| (at_us, std::cmp::Reverse(id)));
+        if let Some(part) = recent.and_then(|(id, _)| self.parts.get_mut(&id)) {
+            if part.close_hits.len() >= MAX_USES {
+                part.close_hits.drain(..MAX_USES / 2);
+            }
+            part.close_hits.push((reported_at_us, character.to_owned()));
+        }
     }
 
     /// Offer one UDP payload of the game channel, sent by `sender`. Payloads
@@ -101,14 +358,37 @@ impl HitTracker {
         };
         let mut hits = Vec::new();
         for message in &messages {
+            for used in skills::read(message) {
+                self.counts.skill_uses += 1;
+                let part = self.parts.entry(used.part).or_default();
+                part.channel = message.channel;
+                if part.uses.len() >= MAX_USES {
+                    part.uses.drain(..MAX_USES / 2);
+                }
+                part.uses.push(SkillRef {
+                    section: used.section,
+                    animation: used.animation,
+                    at_us: ts_us,
+                });
+            }
+            for (character, naming) in skills::named_characters(message) {
+                self.name(ts_us, message.channel, character, naming);
+            }
             for found in read(message) {
                 match found {
-                    HitMessage::Report(report) => self.remember(report),
+                    HitMessage::Report(report) => self.remember(report, ts_us),
                     HitMessage::Answer(answer) => {
                         self.counts.answers += 1;
+                        let report = self.pending.remove(&answer.request);
+                        let reported_at_us = report.as_ref().map(|(_, at_us)| *at_us);
+                        if let (Unit::Character { id }, Some(reported)) =
+                            (&answer.attacker, reported_at_us)
+                        {
+                            self.vote(id, reported);
+                        }
                         // The report lists its hits in the answer's order.
-                        let claims = match self.pending.remove(&answer.request) {
-                            Some(report) if report.claims.len() == answer.hits.len() => {
+                        let claims = match report {
+                            Some((report, _)) if report.claims.len() == answer.hits.len() => {
                                 Some(report.claims)
                             }
                             Some(_) => {
@@ -126,7 +406,7 @@ impl HitTracker {
                                 continue;
                             };
                             let claim = claims.as_ref().map(|claims| claims[index]);
-                            hits.push(Hit {
+                            let mut hit = Hit {
                                 at_us: ts_us,
                                 request: answer.request,
                                 attacker: answer.attacker.clone(),
@@ -147,7 +427,11 @@ impl HitTracker {
                                     .map(|change| change.value)
                                     .collect(),
                                 server_seconds: answer.server_seconds,
-                            });
+                                reported_at_us,
+                                skill: None,
+                            };
+                            hit.skill = self.skill_of(&hit);
+                            hits.push(hit);
                         }
                     }
                 }
@@ -156,14 +440,11 @@ impl HitTracker {
         hits
     }
 
-    fn remember(&mut self, report: HitReport) {
+    fn remember(&mut self, report: HitReport, at_us: i64) {
         self.counts.reports += 1;
-        if self
-            .pending
-            .insert(report.request, report.clone())
-            .is_none()
-        {
-            self.order.push_back(report.request);
+        let request = report.request;
+        if self.pending.insert(request, (report, at_us)).is_none() {
+            self.order.push_back(request);
         }
         while self.order.len() > MAX_PENDING {
             if let Some(oldest) = self.order.pop_front() {
@@ -183,6 +464,24 @@ pub struct HitList {
     pub origin_us: Option<i64>,
     pub hits: Vec<Hit>,
     pub counts: HitCounts,
+    /// How well each character that landed a hit could be told apart in
+    /// the skill calls.
+    pub characters: Vec<CharacterSkills>,
+}
+
+/// What links a character to its skill calls.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterSkills {
+    pub character: String,
+    /// Parts learned to be this character's; none means its hits could not
+    /// be given a skill.
+    pub parts: u32,
+    /// The server named the character for at least one of them.
+    pub named: bool,
+    /// For the parts it did not name: hits that followed a skill call for
+    /// them closely.
+    pub votes: u32,
 }
 
 /// Read a capture file and list its hits, oldest first.
@@ -193,6 +492,7 @@ pub fn read_hits(path: &Path) -> Result<HitList, EngineError> {
         origin_us: packets.first().map(|packet| packet.ts_us),
         hits: Vec::new(),
         counts: HitCounts::default(),
+        characters: Vec::new(),
     };
     let Some(ends) = busiest_flow(&packets) else {
         return Ok(list);
@@ -213,6 +513,34 @@ pub fn read_hits(path: &Path) -> Result<HitList, EngineError> {
         list.hits
             .extend(tracker.offer(packet.ts_us, sender, &packet.payload));
     }
+    // With the whole file read, every character's part is as well known
+    // as it will be: link again the hits that came before it was.
+    let owners = tracker.owners();
+    for hit in &mut list.hits {
+        hit.skill = tracker.skill_with(&owners, hit);
+    }
+    list.characters = list
+        .hits
+        .iter()
+        .filter_map(|hit| match &hit.attacker {
+            Unit::Character { id } => Some(id.clone()),
+            Unit::Entity { .. } => None,
+        })
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .map(|character| {
+            let own: Vec<&Owner> = owners
+                .values()
+                .filter(|owner| owner.character == character)
+                .collect();
+            CharacterSkills {
+                parts: own.len() as u32,
+                named: own.iter().any(|owner| owner.hits.is_none()),
+                votes: own.iter().filter_map(|owner| owner.hits).sum(),
+                character,
+            }
+        })
+        .collect();
     list.counts = tracker.counts();
     Ok(list)
 }
@@ -222,7 +550,8 @@ mod tests {
     use nte_protocol::hits::{
         synth_answer, synth_report, Change, Claim, HitAnswer, HitRecord, HEALTH_KEY,
     };
-    use nte_protocol::unreal::{synth_call_block, synth_packet, SynthBunch};
+    use nte_protocol::skills::{synth_skill_use, CONTINUE_CALL, START_CALL};
+    use nte_protocol::unreal::{synth_call_block, synth_packet, synth_part_call_block, SynthBunch};
 
     use super::*;
 
@@ -230,6 +559,7 @@ mod tests {
     struct Session {
         sequence: [u16; 2],
         reliable: [u16; 2],
+        request: u32,
     }
 
     impl Session {
@@ -237,6 +567,7 @@ mod tests {
             Self {
                 sequence: [0; 2],
                 reliable: [0; 2],
+                request: 100,
             }
         }
 
@@ -244,15 +575,48 @@ mod tests {
             let end = usize::from(sender == Sender::Server);
             self.sequence[end] += 1;
             self.reliable[end] += 1;
-            let (data, data_bits) = synth_call_block(256, &[(call, &arguments.0, arguments.1)]);
+            let block = synth_call_block(256, &[(call, &arguments.0, arguments.1)]);
+            self.send(sender, 3, block)
+        }
+
+        fn send(&mut self, sender: Sender, channel: u32, block: (Vec<u8>, usize)) -> Vec<u8> {
+            let end = usize::from(sender == Sender::Server);
+            let (data, data_bits) = block;
             let bunch = SynthBunch {
-                channel: 3,
+                channel,
                 reliable: Some(self.reliable[end]),
                 data,
                 data_bits,
                 ..SynthBunch::default()
             };
             synth_packet(sender, self.sequence[end], 0, &[bunch])
+        }
+
+        /// A character on `channel` starts `section`.
+        fn skill(&mut self, channel: u32, call: u32, section: &str) -> Vec<u8> {
+            let (arguments, bits) = synth_skill_use(channel * 1000, Some(section));
+            let block = synth_part_call_block(channel + 400, 100, &[(call, &arguments, bits)]);
+            self.send(Sender::Client, channel, block)
+        }
+
+        /// One hit by `attacker`, reported at `at_us` and answered 50 ms later.
+        fn hit(&mut self, tracker: &mut HitTracker, at_us: i64, attacker: &str) -> Hit {
+            self.request += 1;
+            let report = HitReport {
+                request: self.request,
+                claims: vec![claim(10.0, 100.0)],
+            };
+            let sent = self.packet(Sender::Client, 101, synth_report(&report));
+            assert!(tracker.offer(at_us, Sender::Client, &sent).is_empty());
+            let answered = answer(
+                self.request,
+                character(attacker),
+                vec![record(monster(0), 50.0, 0, Some(-10))],
+            );
+            let received = self.packet(Sender::Server, 150, synth_answer(&answered));
+            let mut hits = tracker.offer(at_us + 50_000, Sender::Server, &received);
+            assert_eq!(hits.len(), 1);
+            hits.remove(0)
         }
     }
 
@@ -348,6 +712,8 @@ mod tests {
                 max_health: Some(1000.0),
                 other_changes: vec![4],
                 server_seconds: 100.0,
+                reported_at_us: Some(1),
+                skill: None,
             }
         );
         assert_eq!(
@@ -362,6 +728,171 @@ mod tests {
                 ..HitCounts::default()
             }
         );
+    }
+
+    const SECOND: i64 = 1_000_000;
+
+    fn section(hit: &Hit) -> Option<&str> {
+        hit.skill.as_ref()?.section.as_deref()
+    }
+
+    /// The parts that belong to `character`, each with the hits that say so.
+    fn parts_of(tracker: &HitTracker, character: &str) -> Vec<(u32, Option<u32>)> {
+        let mut parts: Vec<_> = tracker
+            .owners()
+            .into_iter()
+            .filter(|(_, owner)| owner.character == character)
+            .map(|(part, owner)| (part, owner.hits))
+            .collect();
+        parts.sort_unstable();
+        parts
+    }
+
+    #[test]
+    fn a_name_from_the_server_outweighs_the_hits() {
+        let mut session = Session::new();
+        let mut tracker = HitTracker::new();
+        // Two characters appear; the server names each on its channel.
+        tracker.name(SECOND, 15, "1076".to_owned(), Naming::Blueprint);
+        tracker.name(SECOND, 19, "1090".to_owned(), Naming::Blueprint);
+
+        // Shinku attacks, but most hits right after her calls are Elyms's,
+        // from an effect left on the field.
+        let call = session.skill(15, START_CALL, "Melee1");
+        tracker.offer(10 * SECOND, Sender::Client, &call);
+        let hers = session.hit(&mut tracker, 10 * SECOND + 100_000, "1076");
+        let lingering = [
+            session.hit(&mut tracker, 10 * SECOND + 200_000, "1090"),
+            session.hit(&mut tracker, 10 * SECOND + 300_000, "1090"),
+        ];
+        assert_eq!(parts_of(&tracker, "1076"), vec![(415, None)]);
+        assert_eq!(section(&hers), Some("Melee1"));
+        // Elyms has started nothing yet, so her hits have no skill.
+        assert_eq!(
+            lingering.iter().map(section).collect::<Vec<_>>(),
+            [None, None]
+        );
+
+        let call = session.skill(19, START_CALL, "Skill1");
+        tracker.offer(11 * SECOND, Sender::Client, &call);
+        let later = session.hit(&mut tracker, 11 * SECOND + 100_000, "1090");
+        assert_eq!(section(&later), Some("Skill1"));
+
+        // The channel is used again for a character the server does not
+        // name anew: the old name does not carry over, the hits decide.
+        let call = session.skill(15, START_CALL, "Appear");
+        tracker.offer(100 * SECOND, Sender::Client, &call);
+        let _ = session.hit(&mut tracker, 100 * SECOND + 100_000, "1036");
+        // (same channel, another part)
+        let (arguments, bits) = synth_skill_use(1, Some("Melee1"));
+        let block = synth_part_call_block(999, 100, &[(START_CALL, &arguments, bits)]);
+        let call = session.send(Sender::Client, 15, block);
+        tracker.offer(200 * SECOND, Sender::Client, &call);
+        let other = session.hit(&mut tracker, 200 * SECOND + 100_000, "1036");
+        assert_eq!(parts_of(&tracker, "1036"), vec![(999, Some(1))]);
+        assert_eq!(section(&other), Some("Melee1"));
+
+        // An animation named while a part is in use names that part.
+        tracker.name(
+            200 * SECOND + 500_000,
+            15,
+            "1042".to_owned(),
+            Naming::Animation,
+        );
+        assert_eq!(parts_of(&tracker, "1042"), vec![(999, None)]);
+        assert!(parts_of(&tracker, "1036").is_empty());
+    }
+
+    #[test]
+    fn a_hit_gets_the_section_its_attacker_started_last() {
+        let mut session = Session::new();
+        let mut tracker = HitTracker::new();
+        let mut hits = Vec::new();
+
+        // Zankou, on channel 8, attacks; his hits follow his calls closely.
+        let call = session.skill(8, START_CALL, "Melee1");
+        tracker.offer(10 * SECOND, Sender::Client, &call);
+        hits.push(session.hit(&mut tracker, 10 * SECOND + 200_000, "1036"));
+        let call = session.skill(8, CONTINUE_CALL, "Melee2");
+        tracker.offer(11 * SECOND, Sender::Client, &call);
+        hits.push(session.hit(&mut tracker, 11 * SECOND + 100_000, "1036"));
+        hits.push(session.hit(&mut tracker, 11 * SECOND + 300_000, "1036"));
+
+        // Nitsa comes in on channel 5 while an effect of Zankou's still hits.
+        let call = session.skill(5, START_CALL, "Appear");
+        tracker.offer(12 * SECOND, Sender::Client, &call);
+        hits.push(session.hit(&mut tracker, 12 * SECOND + 100_000, "1036"));
+        hits.push(session.hit(&mut tracker, 12 * SECOND + 200_000, "1078"));
+        let call = session.skill(5, START_CALL, "Skill1");
+        tracker.offer(13 * SECOND, Sender::Client, &call);
+        hits.push(session.hit(&mut tracker, 13 * SECOND + 100_000, "1078"));
+        hits.push(session.hit(&mut tracker, 13 * SECOND + 200_000, "1078"));
+        // Much later, with nothing started since: too old to link.
+        hits.push(session.hit(&mut tracker, 40 * SECOND, "1078"));
+
+        assert_eq!(parts_of(&tracker, "1036"), vec![(408, Some(3))]);
+        assert_eq!(parts_of(&tracker, "1078"), vec![(405, Some(3))]);
+        assert!(parts_of(&tracker, "1090").is_empty());
+        assert_eq!(tracker.counts().skill_uses, 4);
+
+        // As they arrived: when Zankou's lingering hit came, Nitsa's part
+        // had no hit but his, and her own first hit then made it a tie.
+        let live: Vec<_> = hits.iter().map(section).collect();
+        // Asked again with everything known.
+        let settled: Vec<_> = hits.iter().map(|hit| tracker.skill_of(hit)).collect();
+        let settled: Vec<_> = settled
+            .iter()
+            .map(|skill| skill.as_ref()?.section.as_deref())
+            .collect();
+        let expected = vec![
+            Some("Melee1"),
+            Some("Melee2"),
+            Some("Melee2"),
+            // Zankou's lingering hit stays under what Zankou did last.
+            Some("Melee2"),
+            Some("Appear"),
+            Some("Skill1"),
+            Some("Skill1"),
+            None,
+        ];
+        assert_eq!(settled, expected);
+        let mut expected_live = expected;
+        expected_live[3] = Some("Appear");
+        expected_live[4] = None;
+        assert_eq!(live, expected_live);
+        assert_eq!(
+            hits[1].skill.as_ref().map(|skill| skill.at_us),
+            Some(11 * SECOND)
+        );
+    }
+
+    #[test]
+    fn a_part_two_characters_seem_to_share_is_nobodys() {
+        let mut session = Session::new();
+        let mut tracker = HitTracker::new();
+        let call = session.skill(5, START_CALL, "Melee1");
+        tracker.offer(SECOND, Sender::Client, &call);
+        let first = session.hit(&mut tracker, SECOND + 100_000, "1036");
+        let second = session.hit(&mut tracker, SECOND + 200_000, "1078");
+        assert!(parts_of(&tracker, "1036").is_empty());
+        assert_eq!(tracker.skill_of(&first), None);
+        assert_eq!(second.skill, None);
+        // The game makes Zankou anew, with a new part: both are his.
+        let call = session.skill(9, START_CALL, "Skill1");
+        tracker.offer(60 * SECOND, Sender::Client, &call);
+        let _ = session.hit(&mut tracker, 60 * SECOND + 100_000, "1090");
+        let call = session.skill(11, START_CALL, "Skill2");
+        tracker.offer(90 * SECOND, Sender::Client, &call);
+        let later = session.hit(&mut tracker, 90 * SECOND + 100_000, "1090");
+        assert_eq!(
+            parts_of(&tracker, "1090"),
+            vec![(409, Some(1)), (411, Some(1))]
+        );
+        assert_eq!(section(&later), Some("Skill2"));
+        // A monster's hit is never linked.
+        let mut by_monster = first.clone();
+        by_monster.attacker = monster(1);
+        assert_eq!(tracker.skill_of(&by_monster), None);
     }
 
     #[test]

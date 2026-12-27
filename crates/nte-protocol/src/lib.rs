@@ -23,6 +23,7 @@ pub mod instance;
 pub mod known;
 pub mod pulls;
 pub mod scan;
+pub mod skills;
 pub mod unreal;
 
 use serde::Serialize;
