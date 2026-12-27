@@ -720,10 +720,8 @@ keyboard is the default.
 | Keyboard: left hand    | the left-hand block: 1 to 4, Q W E R T, A S D F G, Shift and Space, movement keys included; keys not read are faint |
 | Keyboard: with actions | the used keys in place with what each does under it (Switch, Ult, Skill, Dodge, Attack)                             |
 
-With a keyboard layout the default places change: the keyboard stays in
-the corner and the status line and meter stand to its right, since a
-taller column would push the meter into the loot list. Compared on
-simulated data over recorded frames only; none was seen on the game yet.
+The default places are the same column for every layout (see "Where it
+shows"); a keyboard only makes it taller.
 
 #### Look
 
@@ -763,12 +761,16 @@ game itself.
 - **Not on the login menu or loading screens.** Those have no chat bubble,
   so the overlay first shows when the bubble is first found at the current
   window size, and not before. Holding Alt shows it anyway.
-- **Default places.** A column in the bottom-left corner, stacked upward
-  from just above the game's chat pill: keys, then the status line, then
-  the meter, which grows upward. At 16:9 this is the one area the game's
-  own interface leaves free in the open world, the console instances and
-  Beyond the Rails alike (the loot list ends above it at 0.65 of the
-  height, the objectives list at 0.52).
+- **Default places.** One column in the bottom-left corner, left edges in
+  line, stacked upward from just above the game's chat pill: the status
+  line, then the keys, then the meter on the keys, which grows upward. The
+  two that are always drawn never move when a fight starts. At 16:9 this
+  is the one area the game's own interface leaves free in the open world,
+  the console instances and Beyond the Rails alike (the loot list ends
+  above it at 0.65 of the height, the objectives list at 0.52). With the
+  left-hand keyboard and a full meter (four characters, four actions, an
+  earlier fight) the column reaches to about 0.62, so its top then lies
+  over the last lines of a long loot list.
 - **What it is.** A window of this app that never takes a click or the
   keyboard. Nothing is drawn inside the game, so it shows over borderless
   or windowed mode, not exclusive full screen.

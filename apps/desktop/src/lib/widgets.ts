@@ -122,14 +122,20 @@ export type Layout = Partial<Record<WidgetId, Anchor>>;
 export type Sizes = Partial<Record<WidgetId, Size>>;
 
 /**
- * Where widgets sit until they are moved: one above the other in the
- * bottom-left block of the window, which is the part of the left side the
- * game's own interface leaves free in a 16:9 window. Above it are the map,
- * an instance's objectives (down to 0.52 of the height) and the list of
- * items picked up in the open world (down to 0.65); below it the chat
- * button (from 0.92). The rest is taken: boss bars and timer top centre,
- * menu icons top right, team portraits on the right, skill buttons bottom
- * right, health bar bottom centre.
+ * Where widgets sit until they are moved: one above the other, left edges
+ * in line, in the bottom-left block of the window. That is the part of the
+ * left side the game's own interface leaves free in a 16:9 window. Above it
+ * are the map, an instance's objectives (down to 0.52 of the height) and
+ * the list of items picked up in the open world (down to 0.65); below it
+ * the chat button (from 0.92). The rest is taken: boss bars and timer top
+ * centre, menu icons top right, team portraits on the right, skill buttons
+ * bottom right, health bar bottom centre.
+ *
+ * The status line is lowest, the keys on it and the meter on the keys, so
+ * the two that are always there never move and the meter grows upwards.
+ * With keys drawn as a keyboard and a full meter the column reaches to
+ * about 0.62 of the height: its top then lies over the last lines of a long
+ * list of items picked up.
  */
 export const DEFAULT_COLUMN = {
   /** The widgets' left edge, as a fraction of the window's width. */
@@ -139,46 +145,24 @@ export const DEFAULT_COLUMN = {
   /** Between two widgets, in pixels of a window `REFERENCE_HEIGHT` tall. */
   gap: 4,
   /** From the bottom up, so that each grows upwards without moving the ones below it. */
-  stack: ["keys", "status", "combat"],
+  stack: ["status", "keys", "combat"],
 } as const satisfies { x: number; bottom: number; gap: number; stack: readonly WidgetId[] };
 
-/**
- * How the default places are arranged. "column" is the stack above: right
- * for keys drawn as one row. Keys drawn as a keyboard are several rows
- * tall, and under the others they would push the meter up into the list of
- * items picked up. "keysBeside" keeps them in the corner and stands the
- * other widgets to their right instead, on the same bottom line: a keyboard
- * is always as wide, so nothing moves when a fight starts or ends.
- */
-export type Arrangement = "column" | "keysBeside";
-
 /** Where a widget that was never moved goes; null for one that is not drawn. */
-export function defaultPlace(
-  id: WidgetId,
-  sizes: Sizes,
-  viewport: Size,
-  arrangement: Arrangement = "column",
-): Point | null {
+export function defaultPlace(id: WidgetId, sizes: Sizes, viewport: Size): Point | null {
   const size = sizes[id];
   if (!size) return null;
   const gap = DEFAULT_COLUMN.gap * hudScale(viewport);
-  const beside = arrangement === "keysBeside";
-  let left = DEFAULT_COLUMN.x * viewport.width;
   let bottom = DEFAULT_COLUMN.bottom * viewport.height;
-  if (beside && id !== "keys") {
-    const keys = sizes.keys?.width ?? 0;
-    if (keys > 0) left += keys + gap;
-  }
   for (const below of DEFAULT_COLUMN.stack) {
-    if (below === id || (beside && id === "keys")) break;
-    if (beside && below === "keys") continue;
+    if (below === id) break;
     // A widget keeps its room in the column after it has been moved away,
     // so that moving one does not make the others jump.
     const taken = sizes[below]?.height ?? 0;
     if (taken > 0) bottom -= taken + gap;
   }
   return clampToWindow(
-    { x: Math.round(left), y: Math.round(bottom - size.height) },
+    { x: Math.round(DEFAULT_COLUMN.x * viewport.width), y: Math.round(bottom - size.height) },
     size,
     viewport,
   );
@@ -190,12 +174,11 @@ export function placeWidget(
   layout: Layout,
   sizes: Sizes,
   viewport: Size,
-  arrangement: Arrangement = "column",
 ): Point | null {
   const size = sizes[id];
   if (!size) return null;
   const anchor = layout[id];
-  return anchor ? place(anchor, size, viewport) : defaultPlace(id, sizes, viewport, arrangement);
+  return anchor ? place(anchor, size, viewport) : defaultPlace(id, sizes, viewport);
 }
 
 /** A widget being dragged: where it was grabbed, plus how far the cursor has moved. */
