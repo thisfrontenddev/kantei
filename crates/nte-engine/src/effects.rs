@@ -149,6 +149,58 @@ fn kit_labels() -> &'static HashMap<String, String> {
     })
 }
 
+/// The characters whose abilities carry each name: `blackbird` for the
+/// character with `GA_BlackBird_Skill`. A trial copy of a character has
+/// the same abilities under an id of its own, so a name can have several.
+fn kit_owners() -> &'static HashMap<String, Vec<&'static str>> {
+    static OWNERS: OnceLock<HashMap<String, Vec<&'static str>>> = OnceLock::new();
+    OWNERS.get_or_init(|| {
+        let kits = Kits::builtin();
+        let mut owners: HashMap<String, Vec<&'static str>> = HashMap::new();
+        for character in kits.characters() {
+            let abilities = kits
+                .get(character)
+                .into_iter()
+                .flat_map(|kit| &kit.abilities);
+            for name in abilities.filter_map(|ability| kit_name(&ability.id, "GA_")) {
+                let ids = owners.entry(name).or_default();
+                if !ids.contains(&character) {
+                    ids.push(character);
+                }
+            }
+        }
+        owners
+    })
+}
+
+/// The character's name in an ability's or an effect's: `blackbird` in
+/// `GA_BlackBird_Skill`.
+fn kit_name(name: &str, prefix: &str) -> Option<String> {
+    let name = name.strip_prefix(prefix)?.split('_').next()?;
+    (!name.is_empty()).then(|| name.to_ascii_lowercase())
+}
+
+/// The character an effect's damage counts for when the game reports it
+/// under `attacker`, another of the player's characters: the one whose
+/// kit the effect belongs to (`GE_Player_BlackBird_SkillAssist_Damage` is
+/// Blackbird's). `None` when the effect is the attacker's own, is nobody's
+/// in particular, or could be more than one character's.
+pub fn owner(number: u32, attacker: &str) -> Option<&'static str> {
+    let effect = effect(number)?;
+    let name = kit_name(&effect.name, "GE_Player_")
+        .or_else(|| kit_name(effect.ability.as_deref()?, "GA_"))?;
+    let owners = kit_owners().get(&name)?;
+    if owners.contains(&attacker) {
+        return None;
+    }
+    // A trial copy's id is not a number.
+    let mut own = owners
+        .iter()
+        .filter(|id| id.bytes().all(|byte| byte.is_ascii_digit()));
+    let first = own.next()?;
+    own.next().is_none().then_some(*first)
+}
+
 /// An effect's name without what every such name has, and without what
 /// only tells the hits of one attack apart: `UltraSkill` for
 /// `GE_Player_Nitsa_UltraSkill_Damage`, `Melee1` for
@@ -315,5 +367,17 @@ mod tests {
         assert_eq!(label(749), "Break damage");
         assert_eq!(effect(749).and_then(Effect::kind), None);
         assert_eq!(label(4_000_000), "effect 4000000");
+    }
+
+    #[test]
+    fn an_effect_counts_for_the_character_whose_kit_it_is() {
+        // 6114 is Blackbird's (1042) assist, reported under Nitsa (1078).
+        assert_eq!(owner(6114, "1078"), Some("1042"));
+        // Her own.
+        assert_eq!(owner(6114, "1042"), None);
+        // Shared by every character, and a boss's.
+        assert_eq!(owner(749, "1078"), None);
+        assert_eq!(owner(3741, "1078"), None);
+        assert_eq!(owner(4_000_000, "1078"), None);
     }
 }

@@ -173,7 +173,11 @@ pub struct Hit {
     pub at_us: i64,
     /// The request number the client and the server used for this exchange.
     pub request: u32,
+    /// Who the damage counts for: the attacker the game reported, or for
+    /// an effect of another character's kit, that character.
     pub attacker: Unit,
+    /// The attacker the game reported, when the hit counts for another.
+    pub reported_by: Option<Unit>,
     pub target: Unit,
     /// Health taken from the target: the number the game shows. Negative
     /// when the target gained health.
@@ -201,6 +205,27 @@ pub struct Hit {
     /// What the attacker started last before the report. See the module
     /// documentation for how far this can be trusted.
     pub skill: Option<SkillRef>,
+}
+
+/// Who a hit counts for, and who the game reported when that is another.
+///
+/// The game reports what a character off the field does (Blackbird's
+/// "Forsaken Bird: Coordinated Attack") under the character on the field.
+/// The effect says whose kit it is, and the hit counts for that character.
+fn credited(attacker: &Unit, effect: Option<u32>) -> (Unit, Option<Unit>) {
+    let owner = match attacker {
+        Unit::Character { id } => effect.and_then(|number| crate::effects::owner(number, id)),
+        _ => None,
+    };
+    match owner {
+        Some(owner) => (
+            Unit::Character {
+                id: owner.to_owned(),
+            },
+            Some(attacker.clone()),
+        ),
+        None => (attacker.clone(), None),
+    }
 }
 
 impl Hit {
@@ -533,10 +558,13 @@ impl HitTracker {
                                 continue;
                             };
                             let claim = claims.as_ref().map(|claims| claims[index]);
+                            let (attacker, reported_by) =
+                                credited(&answer.attacker, effects[index]);
                             let mut hit = Hit {
                                 at_us: ts_us,
                                 request: answer.request,
-                                attacker: answer.attacker.clone(),
+                                attacker,
+                                reported_by,
                                 target: record.target.clone(),
                                 damage: -i64::from(change),
                                 health_left: if record.defeated() {
@@ -838,6 +866,7 @@ mod tests {
                 at_us: 2,
                 request: 5,
                 attacker: character("1036"),
+                reported_by: None,
                 target: monster(0),
                 damage: 494,
                 health_left: 506.0,
@@ -1011,6 +1040,25 @@ mod tests {
             label(&mut tracker),
             (Some("GA_Nitsa_Melee".to_owned()), "Melee2".to_owned())
         );
+    }
+
+    #[test]
+    fn a_hit_counts_for_the_character_whose_effect_dealt_it() {
+        // Blackbird's assist, reported under Nitsa.
+        assert_eq!(
+            credited(&character("1078"), Some(6114)),
+            (character("1042"), Some(character("1078")))
+        );
+        // Nitsa's own effect, no effect, and a monster's hit stay as reported.
+        assert_eq!(
+            credited(&character("1078"), Some(6848)),
+            (character("1078"), None)
+        );
+        assert_eq!(
+            credited(&character("1078"), None),
+            (character("1078"), None)
+        );
+        assert_eq!(credited(&monster(0), Some(6114)), (monster(0), None));
     }
 
     #[test]

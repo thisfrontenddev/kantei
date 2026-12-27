@@ -168,7 +168,12 @@ pub enum What {
     /// The server confirmed a hit.
     #[serde(rename_all = "camelCase")]
     Hit {
+        /// Who the damage counts for.
         attacker: String,
+        /// The attacker the game reported, when the hit counts for another
+        /// character: the one whose kit the effect belongs to.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reported_by: Option<String>,
         target: String,
         damage: i64,
         /// The gameplay effect that dealt it, as the game's files name it,
@@ -507,10 +512,12 @@ impl CombatLog {
         let by_player = matches!(hit.attacker, Unit::Character { .. }) && !hit.by_itself();
         let attacker = self.label(&hit.attacker, hit.attacker_name.as_deref());
         let target = self.label(&hit.target, hit.target_name.as_deref());
+        let reported_by = hit.reported_by.as_ref().map(|unit| self.label(unit, None));
         let entry = Entry {
             at_us,
             what: What::Hit {
                 attacker: attacker.clone(),
+                reported_by,
                 target,
                 damage: hit.damage,
                 effect: hit.effect.map(|number| {
@@ -788,6 +795,7 @@ mod tests {
             at_us: at + 50_000,
             request: 1,
             attacker,
+            reported_by: None,
             target,
             damage,
             health_left: 100.0,
