@@ -47,6 +47,11 @@ pub const TICK: Duration = Duration::from_millis(4);
 /// How often the game's interface is looked for on screen.
 pub const HUD_EVERY: Duration = Duration::from_millis(66);
 
+/// The interface counts as hidden at the third look that misses it, so it
+/// went away about two looks earlier: twice the wait above and the screen
+/// read, which takes a frame.
+const HIDE_LAG_US: i64 = 170_000;
+
 /// How often the game's window is looked for among all windows, which is
 /// the costly part; where a known window is, is asked every tick.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -94,6 +99,8 @@ pub struct OverlayState {
     pointer: Pointer,
     hud: HudWatch,
     hud_shown: bool,
+    /// The interface was there and is hidden; see `HudWatch::gone`.
+    hud_gone: bool,
 }
 
 impl OverlayState {
@@ -108,7 +115,8 @@ impl OverlayState {
             regions: Vec::new(),
             pointer: Pointer::default(),
             hud: HudWatch::default(),
-            hud_shown: true,
+            hud_shown: false,
+            hud_gone: false,
         }
     }
 
@@ -401,7 +409,7 @@ pub fn tick(app: &AppHandle, engine: &Engine, state: &Mutex<OverlayState>) {
 /// One look at whether the game is drawing its own interface, so the
 /// overlay can hide with it. Reads a small rectangle of the screen where
 /// the game's chat bubble is; see `nte_engine::chat_icon_shows`.
-pub fn watch_hud(app: &AppHandle, state: &Mutex<OverlayState>) {
+pub fn watch_hud(app: &AppHandle, engine: &Engine, state: &Mutex<OverlayState>) {
     let own = app
         .get_webview_window(OVERLAY_WINDOW)
         .and_then(|overlay| window_id(&overlay));
@@ -410,7 +418,13 @@ pub fn watch_hud(app: &AppHandle, state: &Mutex<OverlayState>) {
         let Some((game, picture)) = state.game else {
             return;
         };
-        (game, picture, state.regions.clone())
+        // While the overlay is hidden none of its widgets is drawn.
+        let regions = if state.shown() {
+            state.regions.clone()
+        } else {
+            Vec::new()
+        };
+        (game, picture, regions)
     };
     let found = chat_icon_area(&picture).and_then(|area| {
         // A widget of the overlay, or another window, is drawn there: what
@@ -434,12 +448,25 @@ pub fn watch_hud(app: &AppHandle, state: &Mutex<OverlayState>) {
         }
         screen::pixels(area).map(|pixels| chat_icon_shows(&picture, &pixels))
     });
-    let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
-    let shown = state.hud.look(&picture, found);
-    if shown != state.hud_shown {
-        state.hud_shown = shown;
-        tracing::debug!(shown, "the game's interface");
-    }
+    let gone = {
+        let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+        let shown = state.hud.look(&picture, found);
+        if shown != state.hud_shown {
+            state.hud_shown = shown;
+            tracing::debug!(shown, "the game's interface");
+        }
+        let gone = state.hud.gone();
+        if gone == state.hud_gone {
+            return;
+        }
+        state.hud_gone = gone;
+        gone
+    };
+    // For the fight in progress: a cinematic does not count for damage per
+    // second. A hide is noticed a few looks after it happened.
+    let now = nte_engine::now_us();
+    let at = if gone { now - HIDE_LAG_US } else { now };
+    engine.offer_interface(at, !gone);
 }
 
 #[cfg(test)]

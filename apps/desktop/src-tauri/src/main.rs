@@ -140,7 +140,7 @@ fn main() {
                 .name("nte-hud".to_owned())
                 .spawn(move || loop {
                     if let Some(state) = handle.try_state::<AppState>() {
-                        overlay::watch_hud(&handle, &state.overlay);
+                        overlay::watch_hud(&handle, &state.engine, &state.overlay);
                     }
                     std::thread::sleep(overlay::HUD_EVERY);
                 })?;

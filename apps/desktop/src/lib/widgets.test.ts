@@ -108,8 +108,54 @@ describe("default places", () => {
     expect(Math.abs(box("status", noKeys, FULL).bottom - 0.905 * 1440)).toBeLessThanOrEqual(1);
   });
 
+  it("stand the others beside keys drawn as a keyboard, on the same bottom line", () => {
+    for (const viewport of [FULL, GAME, { width: 1280, height: 720 }]) {
+      const scale = hudScale(viewport);
+      // The tallest keyboard, in the widest look.
+      const sizes = { ...scaled(viewport), keys: { width: 290 * scale, height: 128 * scale } };
+      const at = (id: WidgetId) => {
+        const size = sizes[id];
+        const point = defaultPlace(id, sizes, viewport, "keysBeside");
+        if (!size || !point) throw new Error(`${id} has no place`);
+        return {
+          top: point.y,
+          bottom: point.y + size.height,
+          left: point.x,
+          right: point.x + size.width,
+        };
+      };
+      const keys = at("keys");
+      const status = at("status");
+      const combat = at("combat");
+      // The keyboard where the row of keys was; the meter no higher than in a column.
+      expect(keys.left).toBe(box("keys", sizes, viewport).left);
+      expect(Math.abs(keys.bottom - 0.905 * viewport.height)).toBeLessThanOrEqual(1);
+      expect(Math.abs(status.bottom - keys.bottom)).toBeLessThanOrEqual(1);
+      expect(status.left).toBeGreaterThan(keys.right);
+      expect(combat.left).toBe(status.left);
+      expect(combat.bottom).toBeLessThan(status.top);
+      expect(combat.top).toBeGreaterThan(box("combat", scaled(viewport), viewport).top);
+      for (const one of [keys, status, combat]) {
+        expect(one.top).toBeGreaterThanOrEqual(0.66 * viewport.height);
+        // Left of the health bar, which starts past a third of the width.
+        expect(one.right).toBeLessThanOrEqual(0.33 * viewport.width);
+      }
+    }
+  });
+
+  it("stay in the corner beside a keyboard that is not drawn", () => {
+    const { keys: _, ...noKeys } = full;
+    expect(defaultPlace("status", noKeys, FULL, "keysBeside")).toEqual(
+      defaultPlace("status", noKeys, FULL),
+    );
+    expect(defaultPlace("keys", noKeys, FULL, "keysBeside")).toBeNull();
+  });
+
   it("are used until the user moves the widget", () => {
     expect(placeWidget("combat", {}, full, FULL)).toEqual(defaultPlace("combat", full, FULL));
+    expect(placeWidget("status", {}, full, FULL, "keysBeside")).toEqual(
+      defaultPlace("status", full, FULL, "keysBeside"),
+    );
     const moved: Anchor = { h: "right", v: "top", dx: 24, dy: 80 };
     expect(placeWidget("combat", { combat: moved }, full, FULL)).toEqual({
       x: 2560 - 304 - 24,

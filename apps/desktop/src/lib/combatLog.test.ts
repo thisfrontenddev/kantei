@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   actionLine,
+  activeUs,
   amount,
   clock,
   earlierLine,
@@ -46,6 +47,21 @@ describe("a fight's length and rate", () => {
   it("gives damage per second, and no wild rate in the first second", () => {
     expect(perSecond(fight({ endedAtUs: 20 * SECOND, damage: 412_300 }), 0)).toBe(41_230);
     expect(perSecond(fight({ damage: 2_179 }), 10.1 * SECOND)).toBe(2_179);
+  });
+
+  it("leaves the time the game hid its interface out of the rate", () => {
+    // Ten seconds, four of them in cinematics.
+    const ended = fight({ endedAtUs: 20 * SECOND, damage: 60_000, pausedUs: 4 * SECOND });
+    expect(activeUs(ended, 0)).toBe(6 * SECOND);
+    expect(perSecond(ended, 0)).toBe(10_000);
+    // The timer still counts the whole fight.
+    expect(lastedUs(ended, 0)).toBe(10 * SECOND);
+    // A cinematic is playing: the rate holds still while it does.
+    const hidden = fight({ damage: 30_000, pausedUs: SECOND, pausedSinceUs: 14 * SECOND });
+    expect(perSecond(hidden, 15 * SECOND)).toBe(10_000);
+    expect(perSecond(hidden, 17 * SECOND)).toBe(10_000);
+    // A fight that was all cinematic does not divide by nothing.
+    expect(perSecond(fight({ damage: 500, pausedSinceUs: 10 * SECOND }), 13 * SECOND)).toBe(500);
   });
 });
 

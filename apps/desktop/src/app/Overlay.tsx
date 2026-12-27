@@ -1,4 +1,11 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { backend } from "../lib/backend";
 import {
   actionLine,
@@ -10,8 +17,17 @@ import {
   perSecond,
 } from "../lib/combatLog";
 import { loadStyle } from "../lib/hudStyle";
+import {
+  BOARDS,
+  type Board,
+  boardColumns,
+  downKeys,
+  type KeyLayout,
+  loadKeyLayout,
+  rowKeys,
+} from "../lib/keyLayout";
 import { overlayView } from "../lib/overlay";
-import type { FightView, OverlayState } from "../lib/types";
+import type { FightView, KeyView, OverlayState } from "../lib/types";
 import {
   anchorAt,
   dragged,
@@ -55,10 +71,15 @@ const STYLE_EVERY_MS = 1000;
 export function Overlay() {
   const [state, setState] = useState<OverlayState | null>(null);
   const [style, setStyle] = useState(loadStyle);
+  const [keyLayout, setKeyLayout] = useState(loadKeyLayout);
   const [layout, setLayout] = useState<Layout>(loadLayout);
-  // The look is chosen in the main window, which shares this page's storage.
+  // The look and the keys' layout are chosen in the main window, which
+  // shares this page's storage.
   useEffect(() => {
-    const read = () => setStyle(loadStyle());
+    const read = () => {
+      setStyle(loadStyle());
+      setKeyLayout(loadKeyLayout());
+    };
     window.addEventListener("storage", read);
     const timer = window.setInterval(read, STYLE_EVERY_MS);
     return () => {
@@ -127,6 +148,8 @@ export function Overlay() {
   const drag = movable ? (state?.drag ?? null) : null;
   const dragId = drag ? WIDGETS[drag.widget] : undefined;
 
+  // Keys drawn as a keyboard are tall: the other widgets stand beside them.
+  const arrangement = keyLayout === "row" ? "column" : "keysBeside";
   // Only what is drawn has a place, and takes room in the default column.
   const drawn: Sizes = {};
   for (const id of WIDGETS) {
@@ -135,7 +158,7 @@ export function Overlay() {
   }
   const positions: Partial<Record<WidgetId, Point>> = {};
   for (const id of WIDGETS) {
-    const at = placeWidget(id, layout, drawn, viewport);
+    const at = placeWidget(id, layout, drawn, viewport, arrangement);
     if (at) positions[id] = at;
   }
 
@@ -210,7 +233,7 @@ export function Overlay() {
     <div className="hud" data-style={style} data-shown={shown ? "" : undefined}>
       {frame("status", <StatusLine state={state} />)}
       {frame("combat", <DamageMeter state={state} movable={movable} />)}
-      {frame("keys", <Keys state={state} />)}
+      {frame("keys", <Keys state={state} layout={keyLayout} />)}
     </div>
   );
 }
@@ -339,17 +362,80 @@ function Meter({ fight, nowUs }: { fight: FightView; nowUs: number }) {
   );
 }
 
-/** The watched keys in one row, each lit while it is down. */
-function Keys({ state }: { state: OverlayState | null }) {
+/**
+ * The watched keys, each lit while it is down: the ones with an action in a
+ * row, or drawn where a keyboard has them (lib/keyLayout.ts).
+ */
+function Keys({ state, layout }: { state: OverlayState | null; layout: KeyLayout }) {
   const keys = state?.log.keys ?? [];
   if (keys.length === 0) return null;
+  if (layout !== "row") return <KeyBoard layout={layout} board={BOARDS[layout]} keys={keys} />;
   return (
-    <ul className="hud-keys">
-      {keys.map((key) => (
+    <ul className="hud-keys" data-keys="row">
+      {rowKeys(keys).map((key) => (
         <li key={key.name} className="hud-key" data-down={key.down ? "" : undefined}>
           {key.name}
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Where on the keyboard something sits, in key widths, for styles.css to turn into lengths. */
+function span(x: number, w: number): CSSProperties {
+  return { "--x": x, "--w": w } as CSSProperties;
+}
+
+/**
+ * Part of a keyboard with the mouse beside it. A key the app does not read
+ * is drawn faint and never lights up.
+ */
+function KeyBoard({ layout, board, keys }: { layout: string; board: Board; keys: KeyView[] }) {
+  const down = downKeys(keys);
+  const read = new Set(keys.map((key) => key.name));
+  const lit = (name: string) => (down.has(name) ? "" : undefined);
+  return (
+    <div className="hud-keys" data-keys={layout} data-board="">
+      <div className="hud-board" style={{ "--cols": boardColumns(board) } as CSSProperties}>
+        {board.rows.map((row) => (
+          <div key={row.caps.map((cap) => cap.name).join()} className="hud-board-row">
+            {row.caps.map((cap) => (
+              <span
+                key={cap.name}
+                className="hud-key"
+                style={span(cap.x, cap.w)}
+                data-down={lit(cap.name)}
+                data-faint={read.has(cap.name) ? undefined : ""}
+              >
+                {cap.name}
+              </span>
+            ))}
+            {row.captions.map((caption) => (
+              <span
+                key={caption.text + caption.x}
+                className="hud-key-caption"
+                style={span(caption.x, caption.w)}
+              >
+                {caption.text}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="hud-mouse">
+        <span className="hud-key" data-down={lit("LMB")}>
+          L
+        </span>
+        <span className="hud-key" data-down={lit("RMB")}>
+          R
+        </span>
+        {board.mouse?.map((text) => (
+          <span key={text} className="hud-mouse-caption">
+            {text}
+          </span>
+        ))}
+        <span aria-hidden="true" className="hud-mouse-body" />
+      </div>
+    </div>
   );
 }

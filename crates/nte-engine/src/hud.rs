@@ -13,9 +13,15 @@
 //!
 //! Positions were measured on recordings at 2560×1440 and are scaled by
 //! the height of the game's picture, measured from its bottom-left corner.
-//! Where the interface is laid out differently the bubble is never found,
-//! so [`HudWatch`] only reports the interface as hidden once it has seen
-//! it at the current size.
+//!
+//! The login menu and the loading screens have no bubble, so the interface
+//! counts as shown only from the first time the bubble is found at the
+//! current size: the overlay stays away until the game proper is on
+//! screen. Where the interface is laid out differently the bubble is never
+//! found, and the overlay then only shows while Alt is held.
+//!
+//! [`HudWatch::gone`] is the narrower fact: the interface was there and is
+//! not now, which during a fight is a cinematic or a full-screen menu.
 
 use nte_capture::window::ScreenRect;
 
@@ -139,10 +145,16 @@ impl HudWatch {
         self.shown()
     }
 
-    /// Whether the interface counts as shown. It does until the bubble,
-    /// seen before at this size, has been missing for three looks in a row.
+    /// Whether the interface counts as shown: the bubble was found at this
+    /// size, and has not been missing for three looks in a row since.
     pub fn shown(&self) -> bool {
-        !(self.seen && self.misses >= MISSES_TO_HIDE)
+        self.seen && self.misses < MISSES_TO_HIDE
+    }
+
+    /// The interface was there at this size and is hidden now. Not true
+    /// before the bubble was first found: a login menu is not a cinematic.
+    pub fn gone(&self) -> bool {
+        self.seen && self.misses >= MISSES_TO_HIDE
     }
 }
 
@@ -266,20 +278,26 @@ mod tests {
     }
 
     #[test]
-    fn the_interface_counts_as_hidden_only_once_it_was_seen() {
+    fn the_interface_counts_as_shown_from_the_first_sighting() {
         let mut watch = HudWatch::default();
-        // Never found: a layout this cannot read, so nothing is hidden.
-        assert!(watch.look(&QHD, Some(false)));
-        assert!(watch.look(&QHD, Some(false)));
-        assert!(watch.look(&QHD, Some(false)));
+        // Never found: the login menu or a loading screen. Not shown, and
+        // not "gone" either: nothing was there to go.
+        assert!(!watch.look(&QHD, Some(false)));
+        assert!(!watch.look(&QHD, None));
+        assert!(!watch.look(&QHD, Some(false)));
+        assert!(!watch.look(&QHD, Some(false)));
+        assert!(!watch.gone());
         // Found, then gone: two misses are not enough, three are.
         assert!(watch.look(&QHD, Some(true)));
         assert!(watch.look(&QHD, Some(false)));
         assert!(watch.look(&QHD, Some(false)));
+        assert!(!watch.gone());
         assert!(!watch.look(&QHD, Some(false)));
         assert!(!watch.look(&QHD, Some(false)));
+        assert!(watch.gone());
         // Back at once.
         assert!(watch.look(&QHD, Some(true)));
+        assert!(!watch.gone());
         // A look that could not be judged counts as shown.
         assert!(watch.look(&QHD, Some(false)));
         assert!(watch.look(&QHD, None));
@@ -292,7 +310,8 @@ mod tests {
             height: 1080,
             ..QHD
         };
-        assert!(watch.look(&smaller, Some(false)));
-        assert!(watch.look(&smaller, Some(false)));
+        assert!(!watch.look(&smaller, Some(false)));
+        assert!(!watch.gone());
+        assert!(watch.look(&smaller, Some(true)));
     }
 }

@@ -3,6 +3,13 @@ import { Button, Panel, Switch } from "../components/ui";
 import { autoCaptureLine, automationGap, autostartLine, recorderLine } from "../lib/automation";
 import { backend, isTauri } from "../lib/backend";
 import { HUD_STYLE_NAMES, HUD_STYLES, type HudStyle, loadStyle, saveStyle } from "../lib/hudStyle";
+import {
+  KEY_LAYOUT_NAMES,
+  KEY_LAYOUTS,
+  type KeyLayout,
+  loadKeyLayout,
+  saveKeyLayout,
+} from "../lib/keyLayout";
 import { useStore } from "../state/store";
 
 function Setting({
@@ -28,6 +35,39 @@ function Setting({
   );
 }
 
+/** One choice out of a few, as a dropdown. The label is read out; the caller shows it as text. */
+function Choice<T extends string>({
+  label,
+  value,
+  options,
+  names,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: readonly T[];
+  names: Record<T, string>;
+  onChange(value: T): void;
+}) {
+  return (
+    <select
+      aria-label={label}
+      className="h-7 rounded border border-line bg-raised px-2 text-xs font-medium text-ink hover:border-axis"
+      value={value}
+      onChange={(event) => {
+        const chosen = options.find((option) => option === event.target.value);
+        if (chosen) onChange(chosen);
+      }}
+    >
+      {options.map((option) => (
+        <option key={option} value={option}>
+          {names[option]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function SettingsPage() {
   const info = useStore((state) => state.info);
   const busy = useStore((state) => state.busy);
@@ -39,6 +79,11 @@ export function SettingsPage() {
   const chooseStyle = (style: HudStyle) => {
     saveStyle(style);
     setHudStyle(style);
+  };
+  const [keyLayout, setKeyLayout] = useState<KeyLayout>(loadKeyLayout);
+  const chooseKeyLayout = (layout: KeyLayout) => {
+    saveKeyLayout(layout);
+    setKeyLayout(layout);
   };
 
   if (!info) return null;
@@ -120,19 +165,34 @@ export function SettingsPage() {
           }
           status={`${HUD_STYLE_NAMES[hudStyle]} is in use.`}
           control={
-            <div className="flex gap-1">
-              {HUD_STYLES.map((style) => (
-                <Button
-                  key={style}
-                  className="h-6"
-                  aria-pressed={style === hudStyle}
-                  variant={style === hudStyle ? "primary" : undefined}
-                  onClick={() => chooseStyle(style)}
-                >
-                  {HUD_STYLE_NAMES[style]}
-                </Button>
-              ))}
-            </div>
+            <Choice
+              label="Look"
+              value={hudStyle}
+              options={HUD_STYLES}
+              names={HUD_STYLE_NAMES}
+              onChange={chooseStyle}
+            />
+          }
+        />
+        <Setting
+          title="Keys"
+          about={
+            <>
+              How the keys you press are drawn: the ones with an action in a row, or where they sit
+              on a keyboard with the mouse beside it. “Left hand” also shows the movement keys.
+              Drawn as a keyboard, the keys stay in the corner and the other widgets stand to their
+              right, unless you have moved them.
+            </>
+          }
+          status={`${KEY_LAYOUT_NAMES[keyLayout]} is in use.`}
+          control={
+            <Choice
+              label="Keys"
+              value={keyLayout}
+              options={KEY_LAYOUTS}
+              names={KEY_LAYOUT_NAMES}
+              onChange={chooseKeyLayout}
+            />
           }
         />
       </Panel>

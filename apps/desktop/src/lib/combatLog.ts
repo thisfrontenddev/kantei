@@ -21,11 +21,22 @@ export function lastedUs(fight: FightView, nowUs: number): number {
 }
 
 /**
- * Damage per second over the fight. A fight shorter than a second counts as
- * one: its first hit is not a rate.
+ * The part of a fight during which the game showed its interface. An
+ * ultimate's cinematic hides it and nothing is dealt meanwhile, so that time
+ * is left out.
+ */
+export function activeUs(fight: FightView, nowUs: number): number {
+  const end = fight.endedAtUs ?? nowUs;
+  const hiddenNow = fight.pausedSinceUs == null ? 0 : Math.max(0, end - fight.pausedSinceUs);
+  return Math.max(0, lastedUs(fight, nowUs) - (fight.pausedUs ?? 0) - hiddenNow);
+}
+
+/**
+ * Damage per second over the fight's active time. Less than a second counts
+ * as one: a first hit is not a rate.
  */
 export function perSecond(fight: FightView, nowUs: number): number {
-  return fight.damage / Math.max(1, lastedUs(fight, nowUs) / 1_000_000);
+  return fight.damage / Math.max(1, activeUs(fight, nowUs) / 1_000_000);
 }
 
 export interface MeterRow {

@@ -16,8 +16,25 @@ const ROUND_US = 20 * SECOND;
 const FIGHT_FROM_US = 2 * SECOND;
 const FIGHT_US = 12 * SECOND;
 
-/** The keys the app shows, in its order. */
-const KEYS = ["LMB", "RMB", "Shift", "E", "Q", "1", "2", "3", "4"];
+/** The keys the app reads, in its order. */
+const KEYS = [
+  "LMB",
+  "RMB",
+  "Shift",
+  "E",
+  "Q",
+  "1",
+  "2",
+  "3",
+  "4",
+  "Space",
+  "T",
+  "G",
+  "W",
+  "A",
+  "S",
+  "D",
+];
 
 type Step =
   | { at: number; kind: "key"; key: string; held: number }
@@ -66,6 +83,8 @@ const SCRIPT: Step[] = [
   { at: 8.9, kind: "key", key: "E", held: 0.2 },
   { at: 8.95, kind: "skill", character: "Nitsa", section: "Skill3" },
   { at: 10.2, kind: "hit", damage: 128_678 },
+  { at: 10.3, kind: "key", key: "W", held: 1.1 },
+  { at: 10.5, kind: "key", key: "LMB", held: 0.25 },
   { at: 10.6, kind: "key", key: "Q", held: 0.3 },
   { at: 10.7, kind: "skill", character: "Nitsa", section: "UltraSkill" },
   { at: 11.5, kind: "hit", damage: 96_240 },
