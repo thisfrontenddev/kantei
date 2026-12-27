@@ -787,8 +787,9 @@ Checked on 27 December 2026 with the installed app and the game running:
   `MagicMelee4` with their hit counts). Q was pressed at 8.4 s and
   14.2 s (`UltraskillMagic`, `UltraSkillForce`). In frames half a
   second apart the game's HUD is gone from 8.7 to 10.7 s and from 14.7 to
-  16.7 s, and the overlay is gone in exactly those frames. It is back one
-  frame after the HUD both times, so it returns up to half a second late.
+  16.7 s, and the overlay is gone in those frames too. Both times it is
+  still missing in the first frame with the HUD back and there in the
+  next, so it returns up to half a second late.
 - **Other hides.** The app also logged "overlay hidden: the game hides its
   interface" a dozen times outside fights in that session, some for over a
   minute. What was on screen then was not observed.
