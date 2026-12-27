@@ -215,8 +215,9 @@ export function dragged(
 }
 
 // v2: offsets are in reference pixels and the default places changed, so
-// positions stored by v1 are not read.
-const STORAGE_KEY = "nte.overlay.layout.v2";
+// positions stored by v1 are not read. v3: keys can be drawn as a keyboard,
+// which sits where a widget moved under v2 may have been left.
+const STORAGE_KEY = "nte.overlay.layout.v3";
 
 function isAnchor(value: unknown): value is Anchor {
   if (typeof value !== "object" || value === null) return false;
@@ -251,6 +252,25 @@ export function loadLayout(): Layout {
     return parseLayout(window.localStorage.getItem(STORAGE_KEY));
   } catch {
     return {};
+  }
+}
+
+/** Whether two layouts put every widget in the same place. */
+export function sameLayout(a: Layout, b: Layout): boolean {
+  return WIDGETS.every((id) => JSON.stringify(a[id] ?? null) === JSON.stringify(b[id] ?? null));
+}
+
+/** How many widgets were moved from their default place. */
+export function movedCount(layout: Layout): number {
+  return WIDGETS.filter((id) => layout[id]).length;
+}
+
+/** Forget where widgets were moved to: all go back to their default places. */
+export function resetLayout(): void {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // No storage: nothing was kept.
   }
 }
 
