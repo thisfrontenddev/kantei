@@ -101,6 +101,23 @@ enum Command {
     Sessions,
     /// Write synthetic traffic to a pcap file, for trying the tools without the game.
     Sample { out: PathBuf },
+    /// For developers: rebuild the built-in name tables from the game's
+    /// data files. Run it from the repository root after updating
+    /// repos/NTE_Assets, then rebuild the app.
+    Tables {
+        /// The extracted game data.
+        #[arg(long, value_name = "DIR", default_value = "repos/NTE_Assets")]
+        assets: PathBuf,
+        /// Where the tables are written, and where names.fallback.json is read.
+        #[arg(long, value_name = "DIR", default_value = "crates/nte-engine/data")]
+        out: PathBuf,
+        /// Which of the game's languages to take names from.
+        #[arg(long, default_value = "en")]
+        language: String,
+        /// Write nothing; fail if the tables on disk are out of date.
+        #[arg(long)]
+        check: bool,
+    },
 }
 
 fn main() -> Result<()> {
@@ -160,6 +177,12 @@ fn main() -> Result<()> {
         Command::Record { out, seconds } => record(&out, seconds),
         Command::RecordFights { switch } => record_fights(open_engine(cli.data_dir)?, switch),
         Command::Sessions => sessions(open_engine(cli.data_dir)?),
+        Command::Tables {
+            assets,
+            out,
+            language,
+            check,
+        } => tables(&assets, &out, &language, check),
         Command::Sample { out } => {
             let count = nte_engine::sample::write_pcap(&out)
                 .with_context(|| format!("could not write {}", out.display()))?;
@@ -711,6 +734,104 @@ fn record(out: &Path, seconds: u64) -> Result<()> {
         .context("could not record")?;
     let size = std::fs::metadata(out).map(|meta| meta.len()).unwrap_or(0);
     println!("Wrote {} ({size} bytes)", out.display());
+    Ok(())
+}
+
+/// At most this many ids are listed per line of the tables report.
+const REPORT_IDS: usize = 12;
+
+fn id_list(ids: &[String]) -> String {
+    let more = ids.len().saturating_sub(REPORT_IDS);
+    let mut list = ids[..ids.len() - more].join(", ");
+    if more > 0 {
+        list.push_str(&format!(", and {more} more"));
+    }
+    list
+}
+
+fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> {
+    let fallback_path = out.join(nte_gamedata::FALLBACK_FILE);
+    let fallback = match std::fs::read_to_string(&fallback_path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            return Err(error).with_context(|| format!("reading {}", fallback_path.display()))
+        }
+    };
+    let tables = nte_gamedata::generate(assets, language, fallback.as_deref())
+        .with_context(|| format!("reading the game data in {}", assets.display()))?;
+    let report = &tables.report;
+
+    println!(
+        "Game data      : {} (version {}, language {})",
+        assets.display(),
+        report.version.as_deref().unwrap_or("not stated"),
+        report.language
+    );
+    println!(
+        "Names          : {} ({} characters, {} arcs, {} items, {} boards, {} from the fallback file)",
+        tables.names.len(),
+        report.characters,
+        report.arcs,
+        report.items,
+        report.boards,
+        report.fallbacks_used.len()
+    );
+    println!("Instances      : {}", tables.instances.len());
+    if !report.unnamed.is_empty() {
+        println!(
+            "No name        : {} (shown by id; add them to {} if you know them)",
+            id_list(&report.unnamed),
+            nte_gamedata::FALLBACK_FILE
+        );
+    }
+    if report.unnamed_items > 0 {
+        println!(
+            "               : and {} items without a name in this language",
+            report.unnamed_items
+        );
+    }
+    for (id, ours, theirs) in &report.fallbacks_redundant {
+        let verdict = if ours == theirs {
+            "the same name".to_owned()
+        } else {
+            format!("\"{theirs}\", where the fallback says \"{ours}\"")
+        };
+        println!("Fallback unused: {id} is now in the game data ({verdict}); delete it from the fallback file");
+    }
+    if !report.collisions.is_empty() {
+        println!(
+            "Skipped        : {} (same id as another entry in different letter case)",
+            id_list(&report.collisions)
+        );
+    }
+
+    let files = tables.render();
+    let mut stale = Vec::new();
+    for (name, text) in files.each() {
+        let path = out.join(name);
+        let current = std::fs::read_to_string(&path).unwrap_or_default();
+        if current.replace("\r\n", "\n") == text {
+            continue;
+        }
+        stale.push(name);
+        if !check {
+            std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
+        }
+    }
+    match (stale.is_empty(), check) {
+        (true, _) => println!("Tables         : up to date in {}", out.display()),
+        (false, false) => println!(
+            "Tables         : wrote {} in {}. Rebuild the app to use them.",
+            stale.join(", "),
+            out.display()
+        ),
+        (false, true) => bail!(
+            "{} in {} are out of date with the game data; run `nte tables`",
+            stale.join(", "),
+            out.display()
+        ),
+    }
     Ok(())
 }
 

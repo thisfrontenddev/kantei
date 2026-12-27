@@ -609,7 +609,7 @@ mod tests {
         let instance = Place::Instance {
             id: "DLC_equipment_001".to_owned(),
             name: Some("Clock Tricks".to_owned()),
-            category: Some("Equipment".to_owned()),
+            category: Some("Console".to_owned()),
             level: 6,
         };
         // Not known yet.
