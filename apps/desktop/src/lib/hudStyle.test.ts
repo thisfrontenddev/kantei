@@ -3,8 +3,8 @@ import { HUD_STYLE_NAMES, HUD_STYLES, pickStyle } from "./hudStyle";
 
 describe("pickStyle", () => {
   it("is the default until one is chosen", () => {
-    expect(pickStyle("", null)).toBe("a");
-    expect(pickStyle("?window=overlay", null)).toBe("a");
+    expect(pickStyle("", null)).toBe("d");
+    expect(pickStyle("?window=overlay", null)).toBe("d");
   });
 
   it("uses the stored choice", () => {
@@ -17,8 +17,8 @@ describe("pickStyle", () => {
 
   it("ignores a style that does not exist", () => {
     expect(pickStyle("?style=z", "d")).toBe("d");
-    expect(pickStyle("?style=z", "glass")).toBe("a");
-    expect(pickStyle("?style=", null)).toBe("a");
+    expect(pickStyle("?style=z", "glass")).toBe("d");
+    expect(pickStyle("?style=", null)).toBe("d");
   });
 
   it("names every style", () => {

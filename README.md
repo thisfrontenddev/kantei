@@ -674,8 +674,9 @@ characters only.
 
 #### Look
 
-Five looks, chosen in Settings → Overlay → Look. The overlay follows the
-choice within a second, so they can be compared on the game itself.
+Five looks, chosen in Settings → Overlay → Look; Banner is the default. The
+overlay follows the choice within a second, so they can be compared on the
+game itself.
 
 | Look     | What it is                                                                         |
 | -------- | ---------------------------------------------------------------------------------- |
@@ -779,6 +780,18 @@ Checked on 27 December 2026 with the installed app and the game running:
   started while the game was covered, so the bubble had not been seen yet.
   That is the rule above at work, and it means the overlay does not hide
   for a menu opened before the first look at the HUD.
+- **A real fight, with two ultimates.** The recording of a 44-second boss
+  fight (15:13 UTC, Zankou and Nitsa, 76 hits for 1,839,336) shows the
+  meter filling live in the Floating look: "Fight 1 0:05", 684,452 and
+  133,197/s, Zankou's bar, and the four latest actions (`MagicMelee1` to
+  `MagicMelee4` with their hit counts). Q was pressed at 8.4 s and
+  14.2 s (`UltraskillMagic`, `UltraSkillForce`). In frames half a
+  second apart the game's HUD is gone from 8.7 to 10.7 s and from 14.7 to
+  16.7 s, and the overlay is gone in exactly those frames. It is back one
+  frame after the HUD both times, so it returns up to half a second late.
+- **Other hides.** The app also logged "overlay hidden: the game hides its
+  interface" a dozen times outside fights in that session, some for over a
+  minute. What was on screen then was not observed.
 - **Screen read.** A read of the bubble's place from outside the app
   returned its white (253, 250, 251).
 
@@ -793,11 +806,12 @@ December, 20 s, open world, Zankou alone) wrote 53 key presses, 27 skill
 calls and 105 hits to its `.log.json`, 99 of them dealt by the player
 for 737,697 damage.
 
-Not checked on the real game: the overlay hiding during an ultimate (the
-check was only run over recordings), dragging a widget with Alt, a fight on
-the new meter, switching looks from Settings, what the overlay and the
-screen reads cost in frame rate, and whether the game's anti-cheat minds
-the key-state and screen reads.
+Not checked on the real game: dragging a widget with Alt, switching looks
+from Settings, the Banner look (the fight above was drawn in Floating, the
+default at the time), what the overlay and the screen reads cost in frame
+rate, and whether the game's anti-cheat minds the key-state and screen
+reads. That fight's place read "Open world" although the game showed an
+exit button as in an instance: its stage was not recognised.
 
 What that log shows when read with Zankou's kit (`nte kit Zankou`):
 

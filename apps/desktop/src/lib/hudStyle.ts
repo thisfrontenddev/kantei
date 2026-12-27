@@ -17,7 +17,7 @@ export const HUD_STYLE_NAMES: Record<HudStyle, string> = {
   e: "Minimal",
 };
 
-export const DEFAULT_HUD_STYLE: HudStyle = "a";
+export const DEFAULT_HUD_STYLE: HudStyle = "d";
 
 const STORAGE_KEY = "nte.overlay.style";
 
