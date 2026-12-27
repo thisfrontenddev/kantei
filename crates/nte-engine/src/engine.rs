@@ -17,7 +17,8 @@ use nte_store::{SessionRow, Store, StoreError};
 
 use crate::auto::{Action, Auto, AutoCaptureStatus, Look};
 use crate::clock;
-use crate::combat_log::{CombatLog, CombatLogView, LogFiles};
+use crate::combat_log::{CombatLog, CombatLogView};
+use crate::fights::{self, FightDetail, FightList, RereadReport};
 use crate::location;
 use crate::model::{Mode, PacketDetail, PollResult, Status};
 use crate::names::Names;
@@ -76,6 +77,8 @@ pub enum EngineError {
     Busy,
     #[error("no capture session with id {0}")]
     UnknownSession(i64),
+    #[error("no stored fight with id {0}")]
+    UnknownFight(i64),
     #[error(transparent)]
     Capture(#[from] CaptureError),
     #[error(transparent)]
@@ -126,6 +129,9 @@ pub struct Engine {
     /// The record of fights the overlay shows: fed by the capture thread,
     /// and with key presses by whoever reads the keyboard.
     combat_log: Arc<Mutex<CombatLog>>,
+    /// The fight logs of older builds were taken in, by this engine. Held
+    /// while that is done, so it is done once.
+    fight_logs_read: Mutex<bool>,
 }
 
 impl Engine {
@@ -140,13 +146,7 @@ impl Engine {
         // A names file that cannot be read is reported where names matter
         // most, on the Pulls page; the overlay makes do with the built-in ones.
         let names = Names::load(&config.data_dir).unwrap_or_else(|_| Names::builtin());
-        let combat_log = CombatLog::new(
-            names,
-            Some(LogFiles {
-                enabled: Arc::clone(&record_fights),
-                directory: config.data_dir.join("recordings"),
-            }),
-        );
+        let combat_log = CombatLog::new(names);
         Ok(Self {
             config,
             store: Arc::new(store),
@@ -156,6 +156,7 @@ impl Engine {
             pulls_skipped: Mutex::new(HashSet::new()),
             record_fights,
             combat_log: Arc::new(Mutex::new(combat_log)),
+            fight_logs_read: Mutex::new(false),
         })
     }
 
@@ -219,6 +220,53 @@ impl Engine {
     /// What the overlay shows of the fights: keys, and the latest fights.
     pub fn combat_log(&self) -> CombatLogView {
         self.lock_combat_log().view()
+    }
+
+    /// Take in the fight logs older builds wrote to the recordings folder,
+    /// once.
+    fn import_fight_logs(&self) -> Result<(), EngineError> {
+        let mut read = self
+            .fight_logs_read
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if !*read {
+            let added = fights::import(&self.store, &self.recordings_dir())?;
+            if added > 0 {
+                tracing::info!(added, "fight logs of an older build taken in");
+            }
+            *read = true;
+        }
+        Ok(())
+    }
+
+    /// The latest `limit` stored fights, newest first, or `None` when
+    /// nothing changed since the list whose revision is `known`. A fight is
+    /// stored a few seconds after its end.
+    pub fn fights(
+        &self,
+        limit: usize,
+        known: Option<&str>,
+    ) -> Result<Option<FightList>, EngineError> {
+        self.import_fight_logs()?;
+        fights::list(&self.store, limit, known)
+    }
+
+    /// One stored fight with its whole timeline.
+    pub fn fight(&self, id: i64) -> Result<FightDetail, EngineError> {
+        fights::detail(&self.store, &self.recordings_dir(), id)
+    }
+
+    /// The video a stored fight is on, when there is one.
+    pub fn fight_video(&self, id: i64) -> Result<Option<PathBuf>, EngineError> {
+        fights::video(&self.store, &self.recordings_dir(), id)
+    }
+
+    /// Read a stored fight's hits and skill calls again from its capture, or
+    /// every fight's with `None`; see [`crate::fights`].
+    pub fn reread_fights(&self, id: Option<i64>) -> Result<RereadReport, EngineError> {
+        self.import_fight_logs()?;
+        let names = Names::load(&self.config.data_dir)?;
+        fights::reread(&self.store, &names, id)
     }
 
     /// The game's window, or `None` while the game has none. Found by
@@ -363,6 +411,7 @@ impl Engine {
                 );
                 let readers = crate::worker::Readers {
                     store,
+                    session_id,
                     recorder,
                     carried,
                     log: Arc::clone(&self.combat_log),
@@ -707,7 +756,9 @@ impl Drop for Engine {
 
 /// Guess which address is "this machine" in a recorded capture: the one that
 /// takes part in the most packets. Ties go to non-public addresses.
-fn infer_local_ip(pairs: impl Iterator<Item = (Ipv4Addr, Ipv4Addr)>) -> Option<Ipv4Addr> {
+pub(crate) fn infer_local_ip(
+    pairs: impl Iterator<Item = (Ipv4Addr, Ipv4Addr)>,
+) -> Option<Ipv4Addr> {
     let mut counts: HashMap<Ipv4Addr, usize> = HashMap::new();
     for (src, dst) in pairs {
         *counts.entry(src).or_default() += 1;

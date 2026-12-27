@@ -9,8 +9,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use nte_engine::{
-    diagnose, AutoCaptureStatus, CombatLogView, Diagnostics, Engine, LiveOptions, OverlaySettings,
-    PacketDetail, PollResult, PullReport, RecorderStatus, SessionRow, Status,
+    diagnose, AutoCaptureStatus, CombatLogView, Diagnostics, Engine, FightDetail, FightList,
+    LiveOptions, OverlaySettings, PacketDetail, PollResult, PullReport, RecorderStatus,
+    RereadReport, SessionRow, Status,
 };
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -171,6 +172,49 @@ pub fn open_capture_file(state: State<'_, AppState>, path: String) -> CommandRes
 #[tauri::command(async)]
 pub fn pull_report(state: State<'_, AppState>, session: Option<i64>) -> CommandResult<PullReport> {
     state.engine.pull_report(session).map_err(message)
+}
+
+/// The latest stored fights, newest first; null when nothing changed since
+/// the list whose revision is `known`.
+#[tauri::command(async)]
+pub fn fights(
+    state: State<'_, AppState>,
+    limit: usize,
+    known: Option<String>,
+) -> CommandResult<Option<FightList>> {
+    state
+        .engine
+        .fights(limit, known.as_deref())
+        .map_err(message)
+}
+
+/// One stored fight with its whole timeline.
+#[tauri::command(async)]
+pub fn fight(state: State<'_, AppState>, id: i64) -> CommandResult<FightDetail> {
+    state.engine.fight(id).map_err(message)
+}
+
+/// Read a stored fight's hits again from its capture, or every fight's.
+#[tauri::command(async)]
+pub fn reread_fights(state: State<'_, AppState>, id: Option<i64>) -> CommandResult<RereadReport> {
+    state.engine.reread_fights(id).map_err(message)
+}
+
+/// Open a fight's video in the program Windows opens such files with.
+#[tauri::command(async)]
+pub fn open_fight_video(state: State<'_, AppState>, id: i64) -> CommandResult<()> {
+    let video = state
+        .engine
+        .fight_video(id)
+        .map_err(message)?
+        .ok_or("this fight's video is not in the recordings folder any more")?;
+    // Asking Explorer, not the player: the app runs as administrator, and a
+    // player it started itself would too.
+    std::process::Command::new("explorer.exe")
+        .arg(video)
+        .spawn()
+        .map(drop)
+        .map_err(|error| format!("could not open the video: {error}"))
 }
 
 #[tauri::command(async)]
