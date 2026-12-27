@@ -30,28 +30,28 @@ Captures contain your account's traffic. They stay on this machine, and
 
 ## What works today
 
-| Area                                                             | State                                          |
-| ---------------------------------------------------------------- | ---------------------------------------------- |
-| Live capture of the game's UDP/TCP traffic (IPv4)                | Built; needs administrator rights              |
-| Game-only filtering (by the ports `HTGame.exe` owns)             | Built                                          |
-| Capture files (`.pcap`, opens in Wireshark) and session history  | Built                                          |
-| Packet table, hex view, bit-shifted string finder, traffic chart | Built                                          |
-| Overlay over the game: in combat or not, and where you are       | Built, on by default; see "Overlay" for what was checked |
-| Location: open world, or which instance and difficulty (`nte fights`, overlay, fight log) | Works live for a Console instance (Clock Tricks, Sculpture Gallery); a "Beyond the Rails" stage was read live on entering, but no fight there has been seen live yet |
-| Pull-history request recognizer                                  | Matched 80 of 80 pages in a real capture       |
-| Pull-history decoder (`nte pulls`)                               | Decodes 80 of 80 real pages; see caveats below |
-| Pull-history page count (how many pages the game lists)          | Confirmed: 475 announced, 475 pages paged      |
-| Stored pull history, merged across captures, updated live        | Built; stored 475 pages live in a real capture |
-| Pulls page: history, pity and Points Gift counters               | Built; shows the stored history                |
-| Automatic capture while the game runs (Settings)                 | Run with the game: starts on launch, ends on exit |
-| Start with Windows, notification-area icon, single copy          | Built; the sign-in task is **untested**        |
-| The game's own board counters (pity, Points Gift, roll totals)   | Decoded and shown on Pulls; read from 2 logins, no roll between |
-| Mystery Box request recognizer                                   | From community notes, **unverified**           |
-| Game channel framing: packets, messages, remote calls (`nte calls`) | Built; 11,072 of 11,076 real packets split exactly |
-| In combat or not (`nte fights`, header indicator during a capture) | Works live: the running app saw real fights start and end as they happened. In one instance fight the game sent no enter call, and the fight was noticed at its first hit instead |
-| Record fights (debug setting: a screen recording per fight, plus a fight log) | Works: the installed app recorded a real fight from its first hit to 3 s after its end |
-| Combat: skill use, hit reports, damage and health values         | Found in the traffic, **not decoded in the app** |
-| Damage meter, HUD, build simulation                              | Not started                                    |
+| Area                                                                                      | State                                                                                                                                                                             |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Live capture of the game's UDP/TCP traffic (IPv4)                                         | Built; needs administrator rights                                                                                                                                                 |
+| Game-only filtering (by the ports `HTGame.exe` owns)                                      | Built                                                                                                                                                                             |
+| Capture files (`.pcap`, opens in Wireshark) and session history                           | Built                                                                                                                                                                             |
+| Packet table, hex view, bit-shifted string finder, traffic chart                          | Built                                                                                                                                                                             |
+| Overlay over the game: in combat or not, and where you are                                | Built, on by default; see "Overlay" for what was checked                                                                                                                          |
+| Location: open world, or which instance and difficulty (`nte fights`, overlay, fight log) | Works live for a Console instance (Clock Tricks, Sculpture Gallery); a "Beyond the Rails" stage was read live on entering, but no fight there has been seen live yet              |
+| Pull-history request recognizer                                                           | Matched 80 of 80 pages in a real capture                                                                                                                                          |
+| Pull-history decoder (`nte pulls`)                                                        | Decodes 80 of 80 real pages; see caveats below                                                                                                                                    |
+| Pull-history page count (how many pages the game lists)                                   | Confirmed: 475 announced, 475 pages paged                                                                                                                                         |
+| Stored pull history, merged across captures, updated live                                 | Built; stored 475 pages live in a real capture                                                                                                                                    |
+| Pulls page: history, pity and Points Gift counters                                        | Built; shows the stored history                                                                                                                                                   |
+| Automatic capture while the game runs (Settings)                                          | Run with the game: starts on launch, ends on exit                                                                                                                                 |
+| Start with Windows, notification-area icon, single copy                                   | Built; the sign-in task is **untested**                                                                                                                                           |
+| The game's own board counters (pity, Points Gift, roll totals)                            | Decoded and shown on Pulls; read from 2 logins, no roll between                                                                                                                   |
+| Mystery Box request recognizer                                                            | From community notes, **unverified**                                                                                                                                              |
+| Game channel framing: packets, messages, remote calls (`nte calls`)                       | Built; 11,072 of 11,076 real packets split exactly                                                                                                                                |
+| In combat or not (`nte fights`, header indicator during a capture)                        | Works live: the running app saw real fights start and end as they happened. In one instance fight the game sent no enter call, and the fight was noticed at its first hit instead |
+| Record fights (debug setting: a screen recording per fight, plus a fight log)             | Works: the installed app recorded a real fight from its first hit to 3 s after its end                                                                                            |
+| Combat: skill use, hit reports, damage and health values                                  | Found in the traffic, **not decoded in the app**                                                                                                                                  |
+| Damage meter, HUD, build simulation                                                       | Not started                                                                                                                                                                       |
 
 "Load sample" in the app, and `nte sample`, produce **synthetic** traffic for
 trying the interface. It is not game data.
@@ -534,7 +534,7 @@ number has to be found again after a game update that changes that class.
 ### Where you are
 
 The game calls its instanced challenges (the "Anomalous Realm" screens)
-*clones*. The server keeps the player's save data as named entries and sends
+_clones_. The server keeps the player's save data as named entries and sends
 an entry when it changes, and all of them at login. The entry
 `CurCloneSaveData` holds the instance the player is in:
 
@@ -558,14 +558,14 @@ position of a server message, so it does not depend on call numbers
 
 What was checked, on the captures of 27 December 2026:
 
-| Capture | What the app reads |
-| --- | --- |
-| First session (fight at a farming spot) | `DLC_equipment_001`, 6: entered 5 s before the fight |
-| Session with the "Anomalous Realm" recording | `DLC_equipment_001`, 6, entered 8 s before the fight; "None" 4 s after it |
-| Session that starts with a login, 13 fights in the city | "None" from the login data: every fight is "open world" |
-| Two sessions that start mid-game, 7 fights | nothing: "not known" |
-| Live, in the running app: "Sculpture Gallery" entered and left | `DLC_equipment_002`, 6, logged as it happened; "open world" 10 s later, with the game's own exit message |
-| Live: a "Beyond the Rails" stage, two fights of 81 s and 64 s | missed by the app that was running (it did not accept a numbered id); the fixed reader gives `Abyss_16`, 12 for both fights |
+| Capture                                                        | What the app reads                                                                                                          |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| First session (fight at a farming spot)                        | `DLC_equipment_001`, 6: entered 5 s before the fight                                                                        |
+| Session with the "Anomalous Realm" recording                   | `DLC_equipment_001`, 6, entered 8 s before the fight; "None" 4 s after it                                                   |
+| Session that starts with a login, 13 fights in the city        | "None" from the login data: every fight is "open world"                                                                     |
+| Two sessions that start mid-game, 7 fights                     | nothing: "not known"                                                                                                        |
+| Live, in the running app: "Sculpture Gallery" entered and left | `DLC_equipment_002`, 6, logged as it happened; "open world" 10 s later, with the game's own exit message                    |
+| Live: a "Beyond the Rails" stage, two fights of 81 s and 64 s  | missed by the app that was running (it did not accept a numbered id); the fixed reader gives `Abyss_16`, 12 for both fights |
 
 So three ids have been seen: two equipment instances and one "Beyond the
 Rails" stage. EXP, gold, talent and boss instances have not been recorded
@@ -692,13 +692,13 @@ for the numbers, not yet by a decoder in the app.
 One fight of about 15 seconds with Zankou (`1036`) against three monsters, in
 the first capture. Call numbers are as seen in that session.
 
-| Who | Channel, call | Count | What it carries |
-| --- | --- | --- | --- |
-| Client | 5, #79 | 108 | Skill use, by animation section name: `MeleePre`, `Branch1`, `PowerSkill1`, `MagicMelee2`, `FrontEvade`. Buffs applied, by asset name |
-| Server | 5 (properties) | | The same skills echoed back (`Zankou_PowerSkill1`), cooldown tags (`CoolDown.Player.Skill.ShortPress`) |
-| Client | 3, #101 | 48 | Hit reports: one to three hits per call, each about 2,780 bits, naming `FCharacterForNet` and the attacker's id |
-| Server | 3, #150 | 48 | One answer per hit report, 635 bits per hit: the health change and the target's health afterwards |
-| Server | 4, #501 | 32 | Attribute changes by name: `UnbalCurrent` on every hit; `MaxHP`, `Atk`, `UnbalMax`, shield values when a monster appears |
+| Who    | Channel, call  | Count | What it carries                                                                                                                       |
+| ------ | -------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Client | 5, #79         | 108   | Skill use, by animation section name: `MeleePre`, `Branch1`, `PowerSkill1`, `MagicMelee2`, `FrontEvade`. Buffs applied, by asset name |
+| Server | 5 (properties) |       | The same skills echoed back (`Zankou_PowerSkill1`), cooldown tags (`CoolDown.Player.Skill.ShortPress`)                                |
+| Client | 3, #101        | 48    | Hit reports: one to three hits per call, each about 2,780 bits, naming `FCharacterForNet` and the attacker's id                       |
+| Server | 3, #150        | 48    | One answer per hit report, 635 bits per hit: the health change and the target's health afterwards                                     |
+| Server | 4, #501        | 32    | Attribute changes by name: `UnbalCurrent` on every hit; `MaxHP`, `Atk`, `UnbalMax`, shield values when a monster appears              |
 
 The client reports its own hits and the server answers, so both damage dealt
 and the target's remaining health are on the wire. In the answers, the change
@@ -737,24 +737,24 @@ project [Waifus-Grace/NTE_Assets](https://github.com/Waifus-Grace/NTE_Assets)
 extracts after each patch. It is vendored at `repos/NTE_Assets` as a git
 subtree, without its history (one squashed commit per update).
 
-| Folder | Holds | Size on 27 Dec 2026 |
-| --- | --- | --- |
-| `Localization/<language>/game.json` | every text the game shows, by table and key | 152 MB |
-| `DataTable`, `DataTable_4N` | the game's data tables as JSON | 307 MB |
-| `Text` | dialogue and interface text | 12 MB |
-| `UI_Icon` | item, skill and character icons | 565 MB |
-| `UI` | interface images | 3.1 GB |
+| Folder                              | Holds                                       | Size on 27 Dec 2026 |
+| ----------------------------------- | ------------------------------------------- | ------------------- |
+| `Localization/<language>/game.json` | every text the game shows, by table and key | 152 MB              |
+| `DataTable`, `DataTable_4N`         | the game's data tables as JSON              | 307 MB              |
+| `Text`                              | dialogue and interface text                 | 12 MB               |
+| `UI_Icon`                           | item, skill and character icons             | 565 MB              |
+| `UI`                                | interface images                            | 3.1 GB              |
 
 ### Tables generated from it
 
 `nte tables` (crate `nte-gamedata`) reads the folder and writes the tables
 the app embeds, in `crates/nte-engine/data`:
 
-| File | Holds | From |
-| --- | --- | --- |
-| `names.json` | name and rank of characters, arcs, items and boards | `Character/DT_Character`, `Fork/DT_ForkItemData`, `Inventory/DT_ItemConfig`, `Inventory/DT_ItemQuality`, `Monopoly/DT_MonopolyCellDataTable` |
-| `instances.json` | name and kind of instances | `CloneSystem/CloneSystemDataTable`, `CloneSystem/DT_CloneOverviewRow`, text table `ST_AbyssBattle` |
-| `source.json` | game version and language the two were made from | the folder's README |
+| File             | Holds                                               | From                                                                                                                                         |
+| ---------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `names.json`     | name and rank of characters, arcs, items and boards | `Character/DT_Character`, `Fork/DT_ForkItemData`, `Inventory/DT_ItemConfig`, `Inventory/DT_ItemQuality`, `Monopoly/DT_MonopolyCellDataTable` |
+| `instances.json` | name and kind of instances                          | `CloneSystem/CloneSystemDataTable`, `CloneSystem/DT_CloneOverviewRow`, text table `ST_AbyssBattle`                                           |
+| `source.json`    | game version and language the two were made from    | the folder's README                                                                                                                          |
 
 Every name is resolved through `Localization/en/game.json`
 (`--language` picks another). The files are written one id per line in a
@@ -809,6 +809,10 @@ Things to know:
   itself sits in a deep folder, they pass Windows' 260-character limit; this
   repository sets `core.longpaths`, but other tools may not cope.
 - Pushing to the `nte-assets` remote is disabled.
+- **It is off context for everything else.** CI does not check `repos/` out
+  and does not run for changes inside it; the linter and search tools skip
+  it (`biome.json`, `.ignore`). Only `nte tables` and
+  `scripts/update-assets.ps1` touch it.
 
 ## Credits
 
