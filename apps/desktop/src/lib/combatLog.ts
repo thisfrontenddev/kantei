@@ -20,23 +20,87 @@ export function lastedUs(fight: FightView, nowUs: number): number {
   return Math.max(0, (fight.endedAtUs ?? nowUs) - fight.startedAtUs);
 }
 
+/** What the rate reads of a fight: one the overlay is given, or a saved log. */
+export type RatedFight = Pick<
+  FightView,
+  | "startedAtUs"
+  | "endedAtUs"
+  | "damage"
+  | "pausedUs"
+  | "pausedSinceUs"
+  | "firstHitUs"
+  | "pausedBeforeHitUs"
+> & {
+  /** A saved log's lines, oldest first. */
+  entries?: readonly { atUs: number; kind: string; byPlayer?: boolean; shown?: boolean }[];
+  /** How many lines a very long log lost from its front. */
+  dropped?: number;
+};
+
+/** Where the clock of the rate starts, and the hidden time that came before. */
+interface RateStart {
+  /** The first hit the player's characters dealt, or null before it. */
+  atUs: number | null;
+  hiddenBeforeUs: number;
+}
+
+function rateStart(fight: RatedFight): RateStart {
+  if (fight.firstHitUs !== undefined) {
+    return { atUs: fight.firstHitUs, hiddenBeforeUs: fight.pausedBeforeHitUs ?? 0 };
+  }
+  // Saved before the first hit was kept: look for it in the log's lines.
+  // Without them, or with the first of them lost, count the whole fight.
+  if (!fight.entries || fight.dropped) return { atUs: fight.startedAtUs, hiddenBeforeUs: 0 };
+  const first = fight.entries.find((entry) => entry.kind === "hit" && entry.byPlayer);
+  if (!first) return { atUs: null, hiddenBeforeUs: 0 };
+  const atUs = Math.max(first.atUs, fight.startedAtUs);
+  const changes = fight.entries.filter((entry) => entry.kind === "interface");
+  // A fight that began with the interface hidden has no line for that hide:
+  // its first change is the return, or there is none at all.
+  const hiddenAtStart = changes[0] ? changes[0].shown === true : (fight.pausedUs ?? 0) > 0;
+  let hiddenSinceUs = hiddenAtStart ? fight.startedAtUs : null;
+  let hiddenBeforeUs = 0;
+  for (const change of changes) {
+    if (change.atUs >= atUs) break;
+    if (!change.shown) hiddenSinceUs ??= change.atUs;
+    else if (hiddenSinceUs !== null) {
+      hiddenBeforeUs += change.atUs - hiddenSinceUs;
+      hiddenSinceUs = null;
+    }
+  }
+  if (hiddenSinceUs !== null) hiddenBeforeUs += atUs - hiddenSinceUs;
+  return { atUs, hiddenBeforeUs };
+}
+
 /**
- * The part of a fight during which the game showed its interface. An
- * ultimate's cinematic hides it and nothing is dealt meanwhile, so that time
- * is left out.
+ * The part of a fight its rate counts: from the first hit the player's
+ * characters dealt, as the game can declare a fight long before it, and only
+ * while the game showed its interface. An ultimate's cinematic hides that and
+ * nothing is dealt meanwhile. Nothing before the first hit.
  */
-export function activeUs(fight: FightView, nowUs: number): number {
+export function activeUs(fight: RatedFight, nowUs: number): number {
+  const { atUs, hiddenBeforeUs } = rateStart(fight);
+  if (atUs === null) return 0;
   const end = fight.endedAtUs ?? nowUs;
-  const hiddenNow = fight.pausedSinceUs == null ? 0 : Math.max(0, end - fight.pausedSinceUs);
-  return Math.max(0, lastedUs(fight, nowUs) - (fight.pausedUs ?? 0) - hiddenNow);
+  const hiddenUs = Math.max(0, (fight.pausedUs ?? 0) - hiddenBeforeUs);
+  const hiddenNow =
+    fight.pausedSinceUs == null ? 0 : Math.max(0, end - Math.max(fight.pausedSinceUs, atUs));
+  return Math.max(0, end - atUs - hiddenUs - hiddenNow);
 }
 
 /**
  * Damage per second over the fight's active time. Less than a second counts
- * as one: a first hit is not a rate.
+ * as one: a first hit is not a rate. Before that hit there is none, and this
+ * is 0.
  */
-export function perSecond(fight: FightView, nowUs: number): number {
+export function perSecond(fight: RatedFight, nowUs: number): number {
   return fight.damage / Math.max(1, activeUs(fight, nowUs) / 1_000_000);
+}
+
+/** The rate as the meter writes it: `46,456/s`, or a dash before the first hit. */
+export function rateText(fight: RatedFight, nowUs: number): string {
+  if (rateStart(fight).atUs === null) return "–/s";
+  return `${amount(perSecond(fight, nowUs))}/s`;
 }
 
 export interface MeterRow {

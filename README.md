@@ -693,14 +693,21 @@ characters only.
 
 #### Damage per second
 
-The rate is the fight's damage over its active time: the time the game
-showed its interface. While the game hides it during a fight (an
-ultimate's cinematic, mostly; a full-screen menu too) the clock of the
-rate stands still. The fight's timer still counts everything, so it
-matches the video.
+The rate is the fight's damage over its active time: from the first hit one
+of your characters deals to something else, and only while the game shows its
+interface. While the game hides it during a fight (an ultimate's cinematic,
+mostly; a full-screen menu too) the clock of the rate stands still. Before
+the first hit there is no rate, and the meter draws a dash. The fight's timer
+still counts everything from the game's fight call, so it matches the video.
 
-- **Why.** Nothing is dealt during an ultimate's cinematic. In the fight
-  recorded at 15:13 UTC, Zankou's two ultimates were called at 21.19 s and
+- **Why from the first hit.** The game can declare a fight long before the
+  first blow. In the Coinicles fight of 19:36 UTC the call came 19.7 s before
+  it: with the hidden time taken off, 12.7 s still counted, and the meter
+  read 9,740 per second for hits that all landed within 2 s. From the first
+  hit it is 46,549. An enemy's hit does not start the clock: in the fight of
+  19:59 UTC one landed 3.5 s before the player's first.
+- **Why without the hidden time.** Nothing is dealt during an ultimate's
+  cinematic. In the fight recorded at 15:13 UTC, Zankou's two ultimates were called at 21.19 s and
   26.94 s; the next hits came 2.97 s and 3.15 s later, and not even his
   lingering damage ticked in between. That is two ultimates of one
   character.
@@ -708,10 +715,21 @@ matches the video.
   back. A hide is noticed about 0.17 s late and is dated back by that
   much. The HUD was hidden for about 2 s of each of those 3-second gaps,
   so the rate still counts the rest of the wind-up.
-- **In the log.** Each fight's `.log.json` has `pausedUs` and an
-  `interface` entry at every hide and return.
-- **Not checked live**: this was built after the recorded fights; the
-  figures above come from their logs and videos.
+- **In the log.** Each fight's `.log.json` has `pausedUs`, an `interface`
+  entry at every hide and return, `firstHitUs`, and `pausedBeforeHitUs`: the
+  part of `pausedUs` from before that hit, which is not taken off the rate.
+  Logs saved before those last two were kept get them from their entries, so
+  `perSecond` in `apps/desktop/src/lib/combatLog.ts` rates any saved fight.
+- **The end of the clock** is still the end of the fight, so the wait for
+  the game's "leave" call counts. It comes about 2.0 s after the last hit in
+  the open world, 0.2 to 0.7 s after it in instances, 6.7 and 7.0 s in two of the boss fights, 8 s when a
+  fight ends for want of hits, and once (Black Tome, 14:05 UTC) 165 s. That
+  weighs on short fights: the one of 14:43 UTC reads 28,962 per second, and
+  65,188 if its clock stopped at the last hit.
+- **`nte hits`** knows nothing of the interface: its "per second" runs from
+  the first hit your characters dealt to the last hit, hidden time included.
+- **Not checked live**: the figures above come from the recorded fights'
+  logs and videos.
 
 #### Keys
 
