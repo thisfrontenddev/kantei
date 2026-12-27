@@ -79,31 +79,17 @@ function Controls() {
   const elevated = useStore((state) => state.info?.diagnostics.elevated ?? false);
   const startCapture = useStore((state) => state.startCapture);
   const stopCapture = useStore((state) => state.stopCapture);
-  // On, and click-through, until the user says otherwise.
+  // On until the user says otherwise.
   const overlayVisible = useStore((state) => state.info?.overlay.enabled ?? true);
-  const clickThrough = useStore((state) => state.info?.overlay.clickThrough ?? true);
   const setOverlay = useStore((state) => state.setOverlay);
   const [captureAll, setCaptureAll] = useState(false);
 
   return (
     <div className="flex items-center gap-3">
-      {overlayVisible && (
-        <label
-          className="flex items-center gap-1.5 text-[11px] text-dim"
-          title="When on, clicks pass through the overlay to the game. Turn off to drag it; it stays where you leave it."
-        >
-          <input
-            type="checkbox"
-            checked={clickThrough}
-            onChange={(event) => void setOverlay(true, event.target.checked)}
-          />
-          Click-through
-        </label>
-      )}
       <Button
         aria-pressed={overlayVisible}
-        onClick={() => void setOverlay(!overlayVisible, clickThrough)}
-        title="A small always-on-top strip with combat state and location. It shows while the game is running (borderless or windowed mode)."
+        onClick={() => void setOverlay(!overlayVisible)}
+        title="Combat state, location, the fight log and your key presses, drawn over the game's window while it is in front (borderless or windowed mode). Hold Alt in the game to drag a widget."
       >
         {overlayVisible ? "Hide overlay" : "Show overlay"}
       </Button>

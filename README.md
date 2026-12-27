@@ -17,7 +17,10 @@ The app is **passive by design**:
 - the overlay is a separate always-on-top window, not something drawn inside
   the game, so it needs the game in borderless or windowed mode;
 - the optional fight recording grabs the desktop from outside, the way
-  streaming software does.
+  streaming software does;
+- to show your inputs next to the traffic, it asks Windows which of a dozen
+  keys are down (`GetAsyncKeyState`, no keyboard or mouse hook), and only
+  while the game's window is in front. It never sends a key or a click.
 
 The game ships with a kernel anti-cheat (ACE). Passive capture from outside the
 process is the least intrusive approach available, but whether the publisher
@@ -52,6 +55,8 @@ Captures contain your account's traffic. They stay on this machine, and
 | Record fights (debug setting: a screen recording per fight, plus a fight log)                    | Works: the installed app recorded a real fight from its first hit to 3 s after its end                                                                                                                                   |
 | Hits: who hit whom, damage, health left, max health (`nte hits`)                                 | Decoded from capture files: all 1,251 server answers in six captures read to the last bit, and six numbers read off a fight video match. Not in the running app yet                                                      |
 | Skill behind a hit: the animation section the attacker started last (`nte hits`, "after" column) | Decoded from capture files and linked to hits by time. Every player hit in five captures gets one, 90% in the eight-character one. It is the game's section name (`Skill2`, `PowerSkill1`), not the skill's display name |
+| Overlay combat log: one section per fight with key presses and hold times, skill calls and hits | Works live: see "Overlay" |
+| Character kits: the game's ability texts and damage ratios (`nte kit`) | Generated from the game data for 35 characters; Nitsa and one other have no English text in it yet |
 | Combat: critical hits, element, attribute changes                                                | Found in the traffic or not looked for, **not decoded**                                                                                                                                                                  |
 | Damage meter, HUD, build simulation                                                              | Not started                                                                                                                                                                                                              |
 
@@ -69,7 +74,8 @@ crates/
   nte-store      SQLite store with append-only migrations
   nte-engine     ties the above together: capture thread, packet ring,
                  statistics, sessions. The UI and CLI both sit on this
-  nte-gamedata   builds the name tables from repos/NTE_Assets (`nte tables`)
+  nte-gamedata   builds the name tables and character kits from
+                 repos/NTE_Assets (`nte tables`)
   nte-cli        `nte` command-line tool
 apps/desktop
   src-tauri      Tauri 2 shell: thin commands over nte-engine
@@ -122,6 +128,7 @@ cargo run -p nte-cli -- calls <file.pcap> --from 185 --to 215   # remote calls i
 cargo run -p nte-cli -- fights <file.pcap>    # when each fight started and ended
 cargo run -p nte-cli -- hits <file.pcap>      # every hit, fight by fight, with totals per character
 cargo run -p nte-cli -- hits <file.pcap> --fight 2 --limit 0 --csv exports/hits.csv
+cargo run -p nte-cli -- kit Zankou            # what the game says a character's abilities do
 cargo run -p nte-cli -- record-fights on      # the debug setting; `off`, or nothing to show it
 cargo run -p nte-cli -- record <out.mkv>      # 4 s test video of the game's monitor
 cargo run -p nte-cli -- pulls                 # stored pull history and what is missing
@@ -613,27 +620,88 @@ line of the fight log (`place`), and in the last column of `nte fights`.
 
 ### Overlay
 
-A small strip over the game with two lines: whether a fight is on (and for
-how long), and where you are. "REC" appears while a fight is being recorded.
+Three small panels drawn over the game, so that a fight recording shows what
+the app read from the network next to what happened on screen:
 
-- **On by default.** It shows while the game has a window and hides when
-  the game is gone. "Hide overlay" in the main window switches it off; the
-  choice is kept.
-- **Where.** Top centre of the monitor the game is on. With "Click-through"
-  off it can be dragged, and it stays where it was left.
+- **Status**: whether a fight is on (and for how long), and where you are.
+  "REC" appears while a fight is being recorded.
+- **Combat**: one section per fight. Leaving combat closes the section; the
+  next fight opens a new one. The newest section lists its events as they
+  arrive, each with its time since the fight started; the two before it stay
+  as one-line totals (duration, hits, damage).
+- **Inputs**: the watched keys, lit while they are down, and the latest
+  presses with how long each was held.
+
+A line of the combat log is one of three things, told apart by the bar on
+its left:
+
+| Bar | Line | Where it comes from |
+| --- | --- | --- |
+| grey | a key press, with its hold time | this machine's keyboard and mouse |
+| orange | a skill call: character and animation section | the game client's message to the server |
+| blue | a hit: attacker, target, damage, and the section it is filed under | the server's answer |
+
+A fight's section also takes the key presses and skill calls of the 2
+seconds before the fight started, since the first hit follows the input
+that caused it, and hits up to 2 seconds after its end. Its totals count
+hits dealt by your characters only.
+
+#### Inputs
+
+| Key | Shown as |
+| --- | --- |
+| Left mouse button | Basic attack; "held" from 0.3 s, which is the branch attack |
+| Right mouse button, Left Shift | Dodge |
+| E | Skill (the game's Redirect Skill) |
+| R | Ultimate |
+| 1 to 4 | Switch |
+| Q, Space | no label |
+
+- These are the game's default bindings as its player described them. A
+  press is logged whatever the game does with it: the log shows the key, and
+  the skill call that follows shows what the game made of it. The same key
+  starts different sections depending on the character and its form.
+- Hold times are measured by asking for the key state every 4 ms, so they
+  are good to a few milliseconds, on the capture's clock.
+- The 0.3 s that separates a press from a hold is this app's choice, not a
+  value read from the game.
+- Keys are read only while the game's window is in front. Reading them next
+  to the elevated game needs the app elevated too, as capture does.
+
+#### Where it shows and moving the panels
+
+- **Only over the game.** The overlay is one transparent window laid exactly
+  over the game window's picture. It shows while the game's window is in
+  front and hides when another window is, when the game is minimised or
+  gone. "Hide overlay" in the main window switches it off; the choice is
+  kept.
+- **Hold Alt to move a panel.** While Alt is down the panels get a dashed
+  outline and can be dragged. Without Alt every click goes through to the
+  game.
+- **Panels stay inside the game window**, whole, with a 10-pixel margin to
+  each edge, also when the window is resized. Positions are remembered
+  relative to the nearest edges or the centre.
 - **What it is.** An always-on-top window of this app that cannot take the
   keyboard focus. Nothing is drawn inside the game, so it shows over
   borderless or windowed mode, not exclusive full screen.
 - It needs a running capture: without one it says "Not capturing".
 
-Checked on 27 December 2026: the installed app showed the overlay by itself
-as it started with the game running, and a screen grab shows it over the
-game at the top centre, reading "Out of combat" and "Location not known
-yet" (the app had just been restarted in the middle of a game session).
-After a later restart of the app it read "Open world" at once: the location
-kept from before the restart. Not checked: dragging it, the "REC" mark, a
-fight or an instance shown on it, and whether showing it ever takes the
-focus from the game.
+Checked on 27 December 2026 with the installed app and the game running:
+
+- the app logged "the game is in front: overlay shown" a second after it
+  started, and a screen grab shows the three panels inside the game window:
+  status at the top centre ("Out of combat", "Open world"), combat on the
+  left ("No fight yet in this capture"), inputs at the bottom centre;
+- the inputs panel listed real presses with their hold times (Space 0.15 s,
+  L Shift 2.14 s shown as held, LMB 0.11 s).
+
+Checked in a browser on simulated data only: dragging with Alt (a panel
+dragged into a corner stops 10 px from both edges; without Alt a drag moves
+nothing), and the positions surviving a reload.
+
+Not checked: dragging over the real game, the overlay hiding when another
+window comes to the front, what it costs in frame rate, and whether the
+game's anti-cheat minds the key-state reading.
 
 ### Recording fights
 
@@ -649,6 +717,12 @@ A debug setting, off by default: Settings → Debugging → "Record fights", or
 - each fight adds one line to `fights.jsonl`: when it started and ended (UTC,
   in microseconds), what started and ended it, how many hit reports it had,
   and the name of its video.
+
+- each fight also gets `fight-<UTC date>-<time>.log.json`: everything the
+  overlay's combat section held for it (key presses with hold times, skill
+  calls, hits, totals per character), with times in microseconds on the
+  capture's clock. The name is the fight's start, which is the video's name
+  when the video started with that fight.
 
 Videos (`fight-<UTC date>-<time>.mkv`) and the log go to `recordings` in the
 data folder. Nothing deletes them; a minute of 2560×1440 takes roughly 80 MB.
@@ -908,8 +982,10 @@ use). Attribute changes are not.
    animation section the attacker started last, checked against one fight's
    video. Next: display names for sections from the game data, the damage
    events inside an animation, then attribute changes.
-3. **Combat log.** Hits in the running app: stored per fight, damage history
-   and per-skill breakdowns, then the HUD.
+3. **Combat log.** The running app keeps a log per fight (key presses, skill
+   calls, hits) and shows it on the overlay; with "Record fights" on it is
+   written to a file per fight. Next: storing fights in the database, damage
+   history and per-skill breakdowns, kit texts on the HUD.
 4. **Pull tracker.** History, pity counters and the stored, merged history are
    built, capture can start with the game, and the game's own counters from
    the login data are shown beside the counted ones. Next: a login after a
@@ -945,6 +1021,7 @@ the app embeds, in `crates/nte-engine/data`:
 | `names.json`     | name and rank of characters, arcs, items and boards | `Character/DT_Character`, `Fork/DT_ForkItemData`, `Inventory/DT_ItemConfig`, `Inventory/DT_ItemQuality`, `Monopoly/DT_MonopolyCellDataTable` |
 | `instances.json` | name and kind of instances                          | `CloneSystem/CloneSystemDataTable`, `CloneSystem/DT_CloneOverviewRow`, text table `ST_AbyssBattle`                                           |
 | `source.json`    | game version and language the two were made from    | the folder's README                                                                                                                          |
+| `kits.json` | what each character's abilities do, their damage ratios, the glossary terms they use, and the Esper Cycle reactions | `Character/DT_CharacterAbilityConfig`, `Skill/DT_GameplayAbilityTipsData`, `NounsExplanation/DT_NounsExplanation`, `Character/DT_Character`, `Reaction/DT_ReactionElementTypeData`, `Reaction/DT_ReactionDetailUIData` |
 
 Every name is resolved through `Localization/en/game.json`
 (`--language` picks another). The files are written one id per line in a
@@ -956,6 +1033,58 @@ says which ids are still unnamed (as of 1.6.6: `1044`, `1999`,
 `Lottery_Huili`, `fork_ellie`, `fork_nitsa`, and 148 minor items), and
 which fallbacks the game data has caught up with and can be deleted.
 
+### Character kits
+
+A capture names an attack by its animation section (`Skill2`, `Branch1`).
+What that attack is meant to do is in the character's kit, so the kit is
+read first:
+
+```powershell
+cargo run -p nte-cli -- kit                   # the characters that have one
+cargo run -p nte-cli -- kit Zankou --active   # without passives and traits
+```
+
+It prints, in the game's own words with the markup removed:
+
+- each ability's parts with their titles ("Redirect Skill: Sanguine Dash",
+  "Redirect Skill: Soulcross": two forms of the same key);
+- its damage ratios, with how the figures add up (`{0}% *4 + {1}%`) and the
+  gameplay effects that carry them. Those effect names contain the section
+  names of the wire: `GE_Player_Zankou_Branch1_Damage` belongs to "Flickering
+  Shadow", the held basic attack, which a capture shows as `Branch1`;
+- the glossary terms the texts use (Heartwrench: "Deals 1 instance of
+  Incantation DMG to the target per second for 30s, up to 10 stacks");
+- the character's element and the Esper Cycle reactions it takes part in.
+
+On Esper Cycle: switching to a character whose element reacts with the
+outgoing one's while the Cycle gauge is full triggers the reaction, and the
+incoming character casts its Support Skill (ability `GA_<name>_QTE`). The
+eight reactions and their element pairs are in the file.
+
+Limits:
+
+- The ratios' figures per level are not in the file, only how they combine
+  and which effects carry them.
+- The match between effect names and wire sections is by name and has been
+  looked at for one character, not checked hit by hit.
+- Characters newer than the extraction's English text (Nitsa, `1044`) have
+  their abilities listed without text; `nte tables` says which.
+- Kits are printed by the command-line tool. The overlay does not show them.
+
+### Looking around the game data
+
+To find where a value lives without opening the folder by hand:
+
+```powershell
+cargo run -p nte-cli -- tables --find reaction            # data tables by name
+cargo run -p nte-cli -- tables --describe Reaction/DT_ReactionData
+cargo run -p nte-cli -- tables --describe Skill/DT_GameplayAbilityTipsData --row GA_Zankou_Skill
+cargo run -p nte-cli -- tables --text "support skill"     # the game's texts
+```
+
+`--describe` lists a table's columns with a sample of each; with `--row` it
+prints one row with its text fields resolved.
+
 ### When a game update drops
 
 ```powershell
@@ -966,7 +1095,7 @@ The script (the working tree must be clean):
 
 1. fetches the newest snapshot from the remote `nte-assets` and merges it
    into the subtree as one commit, when there is one;
-2. runs `nte tables`, which rewrites the three files;
+2. runs `nte tables`, which rewrites the generated files;
 3. lists what changed in them.
 
 Then look at the diff, rebuild and install the app

@@ -1,8 +1,9 @@
 //! Where a process shows its window.
 //!
-//! Used to point the fight recorder at the monitor the game is on. This asks
-//! Windows about windows, by process id; it opens nothing in the game's
-//! process.
+//! Used to point the fight recorder at the monitor the game is on, and to
+//! keep the overlay on the game's window. This asks Windows about windows,
+//! by process id; it opens nothing in the game's process and changes
+//! nothing about its window.
 
 /// A rectangle of the desktop, in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,14 +14,35 @@ pub struct ScreenRect {
     pub height: u32,
 }
 
-/// The monitor that shows the visible window of class `class` owned by one of
-/// the processes `pids`, or `None` when there is no such window.
+impl ScreenRect {
+    /// Whether the point is inside.
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        x >= self.x
+            && y >= self.y
+            && x < self.x + self.width as i32
+            && y < self.y + self.height as i32
+    }
+}
+
+/// A window, as Windows names it. Not a pointer to anything in this process.
+pub type WindowId = isize;
+
+/// Where a window is and whether the user is looking at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowPlace {
+    /// The part of the window the game draws in, without title bar or
+    /// borders.
+    pub client: ScreenRect,
+    /// It is the window the user works in.
+    pub foreground: bool,
+    pub minimized: bool,
+}
+
+/// The visible window of class `class` owned by one of the processes
+/// `pids`, or `None` when there is no such window.
 #[cfg(windows)]
-pub fn monitor_of_window(pids: &[u32], class: &str) -> Option<ScreenRect> {
-    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
-    use windows_sys::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-    };
+pub fn find_window(pids: &[u32], class: &str) -> Option<WindowId> {
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible,
     };
@@ -52,6 +74,9 @@ pub fn monitor_of_window(pids: &[u32], class: &str) -> Option<ScreenRect> {
         1
     }
 
+    if pids.is_empty() {
+        return None;
+    }
     let mut search = Search {
         pids,
         class: class.encode_utf16().collect(),
@@ -61,8 +86,62 @@ pub fn monitor_of_window(pids: &[u32], class: &str) -> Option<ScreenRect> {
     // EnumWindows returns. Its result is not an error here: stopping the
     // enumeration early makes it report failure.
     unsafe { EnumWindows(Some(visit), &mut search as *mut Search<'_> as LPARAM) };
-    let window = search.found?;
+    search.found.map(|window| window as WindowId)
+}
 
+/// Where `window` is now, or `None` when it is gone. The window counts as
+/// in front when it, or one of `also_front`, is the foreground window: an
+/// overlay drawn over it is not somewhere else.
+#[cfg(windows)]
+pub fn window_place(window: WindowId, also_front: &[WindowId]) -> Option<WindowPlace> {
+    use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClientRect, GetForegroundWindow, IsIconic, IsWindow, IsWindowVisible,
+    };
+
+    let handle = window as HWND;
+    // SAFETY: these take a window handle and report about it; a stale handle
+    // makes them fail, which is checked.
+    unsafe {
+        if IsWindow(handle) == 0 || IsWindowVisible(handle) == 0 {
+            return None;
+        }
+        let minimized = IsIconic(handle) != 0;
+        let mut area = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        let mut corner = POINT { x: 0, y: 0 };
+        if GetClientRect(handle, &mut area) == 0 || ClientToScreen(handle, &mut corner) == 0 {
+            return None;
+        }
+        let front = GetForegroundWindow() as WindowId;
+        Some(WindowPlace {
+            client: ScreenRect {
+                x: corner.x,
+                y: corner.y,
+                width: (area.right - area.left).max(0) as u32,
+                height: (area.bottom - area.top).max(0) as u32,
+            },
+            foreground: front == window || also_front.contains(&front),
+            minimized,
+        })
+    }
+}
+
+/// The monitor that shows the visible window of class `class` owned by one of
+/// the processes `pids`, or `None` when there is no such window.
+#[cfg(windows)]
+pub fn monitor_of_window(pids: &[u32], class: &str) -> Option<ScreenRect> {
+    use windows_sys::Win32::Foundation::{HWND, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+
+    let window = find_window(pids, class)? as HWND;
     let mut info = MONITORINFO {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,
         rcMonitor: RECT {
@@ -96,21 +175,52 @@ pub fn monitor_of_window(pids: &[u32], class: &str) -> Option<ScreenRect> {
 
 /// Not available on this platform.
 #[cfg(not(windows))]
+pub fn find_window(_pids: &[u32], _class: &str) -> Option<WindowId> {
+    None
+}
+
+/// Not available on this platform.
+#[cfg(not(windows))]
+pub fn window_place(_window: WindowId, _also_front: &[WindowId]) -> Option<WindowPlace> {
+    None
+}
+
+/// Not available on this platform.
+#[cfg(not(windows))]
 pub fn monitor_of_window(_pids: &[u32], _class: &str) -> Option<ScreenRect> {
     None
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn a_rectangle_holds_its_left_and_top_edges_only() {
+        let area = ScreenRect {
+            x: 100,
+            y: 50,
+            width: 20,
+            height: 10,
+        };
+        assert!(area.contains(100, 50));
+        assert!(area.contains(119, 59));
+        assert!(!area.contains(120, 59));
+        assert!(!area.contains(119, 60));
+        assert!(!area.contains(99, 55));
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn no_window_means_no_monitor() {
         assert_eq!(monitor_of_window(&[], "UnrealWindow"), None);
+        assert_eq!(find_window(&[], "UnrealWindow"), None);
         // This test process has no window of that class.
         assert_eq!(
             monitor_of_window(&[std::process::id()], "NoSuchWindowClass"),
             None
         );
+        // Not a window.
+        assert_eq!(window_place(0, &[]), None);
     }
 }

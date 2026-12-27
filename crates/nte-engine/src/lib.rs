@@ -9,9 +9,11 @@ mod auto;
 mod calls;
 mod clock;
 mod combat;
+mod combat_log;
 mod diagnostics;
 mod engine;
 mod hits;
+mod kits;
 mod location;
 mod model;
 mod names;
@@ -32,8 +34,13 @@ use std::path::PathBuf;
 
 pub use auto::{AutoCaptureStatus, AutoState};
 pub use calls::{read_calls, CallGroup, CallKind, CallReport};
+pub use clock::now_us;
 pub use combat::{
     read_fights, CombatEvent, CombatStatus, CombatTracker, Fight, FightEnd, FightReport, FightStart,
+};
+pub use combat_log::{
+    CombatLog, CombatLogView, Dealt, Entry, FightLog, KeyView, LogFiles, WatchedKey, What, HOLD_US,
+    LEAD_US, VIEW_ENTRIES, VIEW_FIGHTS, WATCHED_KEYS,
 };
 pub use diagnostics::{diagnose, Diagnostics};
 pub use engine::{Engine, EngineConfig, EngineError, LiveOptions, PullReport};
@@ -41,12 +48,14 @@ pub use hits::{
     read_hits, CharacterSkills, Hit, HitCounts, HitList, HitTracker, Owner, SkillRef, Unit,
     MAX_SKILL_AGE_US,
 };
+pub use kits::{Kit, KitAbility, KitPart, KitRatio, KitTerm, Kits, Reaction};
 pub use location::{instance_category, instance_name, Location, LocationTracker, Place};
 pub use model::{
     FlowStat, Mode, PacketDetail, PacketSummary, PollResult, RateBucket, Stats, Status,
 };
 pub use names::{NameInfo, Names, RewardKind, NAMES_FILE};
-pub use nte_capture::window::ScreenRect;
+pub use nte_capture::input;
+pub use nte_capture::window::{window_place, ScreenRect, WindowId, WindowPlace};
 pub use nte_capture::{Direction, Transport};
 pub use nte_protocol::scan::FoundString;
 pub use nte_protocol::unreal::Sender;

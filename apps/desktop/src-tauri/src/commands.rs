@@ -9,15 +9,15 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use nte_engine::{
-    diagnose, AutoCaptureStatus, Diagnostics, Engine, LiveOptions, OverlaySettings, PacketDetail,
-    PollResult, PullReport, RecorderStatus, SessionRow, Status,
+    diagnose, AutoCaptureStatus, CombatLogView, Diagnostics, Engine, LiveOptions, OverlaySettings,
+    PacketDetail, PollResult, PullReport, RecorderStatus, SessionRow, Status,
 };
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::autostart::{self, AutostartStatus};
 use crate::elevation;
-use crate::overlay::{self, OverlayState};
+use crate::overlay::OverlayState;
 
 /// Most packets returned by one `poll` call.
 const MAX_POLL_PACKETS: usize = 5_000;
@@ -30,16 +30,17 @@ pub struct AppState {
     pub engine: Engine,
     /// The last look at the startup task, and when it was taken.
     pub autostart: Mutex<Option<(Instant, AutostartStatus)>>,
-    /// What was last done with the overlay window.
+    /// What the overlay loop knows: see `overlay::tick`.
     pub overlay: Mutex<OverlayState>,
 }
 
 impl AppState {
     pub fn new(engine: Engine) -> Self {
+        let overlay = OverlayState::new(engine.overlay_settings().enabled);
         Self {
             engine,
             autostart: Mutex::new(None),
-            overlay: Mutex::new(OverlayState::default()),
+            overlay: Mutex::new(overlay),
         }
     }
 
@@ -177,25 +178,68 @@ pub fn load_sample(state: State<'_, AppState>) -> CommandResult<Status> {
     state.engine.load_sample().map_err(message)
 }
 
-/// Switch the overlay on or off. It shows while it is on and the game has a
-/// window. When `click_through` is set, the mouse passes straight through it
-/// to the game. The choice is kept for the next time the app starts.
+/// Switch the overlay on or off. While on, it shows over the game's window
+/// whenever that window is in front. The choice is kept for the next time
+/// the app starts.
 #[tauri::command(async)]
-pub fn set_overlay(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    visible: bool,
-    click_through: bool,
-) -> CommandResult<AppInfo> {
-    let mut settings = state.engine.overlay_settings();
-    settings.enabled = visible;
-    settings.click_through = click_through;
+pub fn set_overlay(state: State<'_, AppState>, visible: bool) -> CommandResult<AppInfo> {
     state
         .engine
-        .set_overlay_settings(settings)
+        .set_overlay_settings(OverlaySettings { enabled: visible })
         .map_err(message)?;
-    overlay::sync(&app, &state.engine, &state.overlay);
+    state
+        .overlay
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .enabled = visible;
     Ok(state.info())
+}
+
+/// Everything the overlay page draws.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayView {
+    status: Status,
+    log: CombatLogView,
+    /// The overlay is over the game right now.
+    shown: bool,
+    /// Alt is held over the game: widgets can be dragged.
+    movable: bool,
+    /// Now, on the clock the log's times are on.
+    now_us: i64,
+}
+
+/// What the overlay page draws, asked many times a second.
+#[tauri::command(async)]
+pub fn overlay_state(state: State<'_, AppState>) -> CommandResult<OverlayView> {
+    let (shown, movable) = {
+        let overlay = state.overlay.lock().unwrap_or_else(|e| e.into_inner());
+        (overlay.shown(), overlay.movable())
+    };
+    Ok(OverlayView {
+        status: state.engine.status(),
+        log: state.engine.combat_log(),
+        shown,
+        movable,
+        now_us: nte_engine::now_us(),
+    })
+}
+
+/// The overlay page says where its widgets are, so the overlay takes the
+/// mouse only on them: rectangles `[x, y, width, height]` in the page's own
+/// pixels, each `scale` physical pixels.
+#[tauri::command(async)]
+pub fn set_overlay_regions(
+    state: State<'_, AppState>,
+    regions: Vec<[f64; 4]>,
+    scale: f64,
+) -> CommandResult<()> {
+    state
+        .overlay
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_regions(&regions, scale);
+    Ok(())
 }
 
 /// Leave the app for good. The window's close button only hides it while

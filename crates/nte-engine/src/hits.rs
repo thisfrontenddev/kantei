@@ -201,6 +201,8 @@ pub struct HitTracker {
     parts: HashMap<u32, Part>,
     /// The characters the server named, per channel, oldest first.
     names: HashMap<u32, Vec<Named>>,
+    /// Skill calls read since they were last taken, with their part.
+    fresh: Vec<(u32, SkillRef)>,
 }
 
 impl HitTracker {
@@ -210,6 +212,13 @@ impl HitTracker {
 
     pub fn counts(&self) -> HitCounts {
         self.counts
+    }
+
+    /// The skill calls read since the last time this was asked, each with
+    /// the part of a character it was for, oldest first. For a live view;
+    /// [`HitTracker::owners`] says whose each part is.
+    pub fn take_skill_uses(&mut self) -> Vec<(u32, SkillRef)> {
+        std::mem::take(&mut self.fresh)
     }
 
     /// The character the server named for a part, if it did.
@@ -365,11 +374,17 @@ impl HitTracker {
                 if part.uses.len() >= MAX_USES {
                     part.uses.drain(..MAX_USES / 2);
                 }
-                part.uses.push(SkillRef {
+                let skill = SkillRef {
                     section: used.section,
                     animation: used.animation,
                     at_us: ts_us,
-                });
+                };
+                // Nobody may be taking them: keep the latest only.
+                if self.fresh.len() >= MAX_USES {
+                    self.fresh.drain(..MAX_USES / 2);
+                }
+                self.fresh.push((used.part, skill.clone()));
+                part.uses.push(skill);
             }
             for (character, naming) in skills::named_characters(message) {
                 self.name(ts_us, message.channel, character, naming);
