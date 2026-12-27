@@ -12,6 +12,9 @@
 //! - `source.json`: which game version and language the two came from.
 //! - `kits.json`: what the game says each character's abilities do; see
 //!   [`kits`].
+//! - `effects.json`: the gameplay effects hit reports name by number; see
+//!   [`effects`].
+//! - `monsters.json`: what names the target of a hit; see [`monsters`].
 //!
 //! Where each value comes from:
 //!
@@ -43,6 +46,7 @@
 
 pub mod effects;
 pub mod kits;
+pub mod monsters;
 pub mod survey;
 mod text;
 

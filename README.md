@@ -62,6 +62,7 @@ Captures contain your account's traffic. They stay on this machine, and
 | Hits: who hit whom, damage, health left, max health (`nte hits`)                                                                                                                | Decoded from capture files: all 1,251 server answers in six captures read to the last bit, and six numbers read off a fight video match. Not in the running app yet                                                                                                 |
 | What dealt a hit: the game's damage effect, named in the hit report (`nte hits`, overlay, fight log)                                                                            | Decoded: all 843 hits by characters in five captures carry the effect's number, and the game data names every one. Shown by the kit's word for it ("Flickering Shadow") where the kit has English text, else by the effect's own name                               |
 | Overlay damage meter per fight (with what each enemy took from an action) and keys held; the full record of presses, skill calls and hits goes to `recordings/fight-*.log.json` | Works live: see "Overlay". The per-enemy lines are new and not seen on the game yet                                                                                                                                                                                 |
+| Enemy names: which monster a hit's target is (`nte hits`, overlay, fight log)                                                                                                   | From the spawner, the instance stage or the boss arena: every target named in five captures (open world, Sculpture Gallery, "Beyond the Rails", Nestbound Bird), 10 of 39 in two others. Not seen live yet                                                          |
 | Character kits: the game's ability texts and damage ratios (`nte kit`)                                                                                                          | Generated from the game data for 35 characters; Nitsa and one other have no English text in it yet                                                                                                                                                                  |
 | Combat: critical hits, element, attribute changes                                                                                                                               | Found in the traffic or not looked for, **not decoded**                                                                                                                                                                                                             |
 | Damage meter, HUD, build simulation                                                                                                                                             | Not started                                                                                                                                                                                                                                                         |
@@ -1095,8 +1096,8 @@ Not decoded, and so not shown:
 - The flag, the two `1055` changes (the first is 0 in most hits, up to 31 in
   "Beyond the Rails"), the effect list (seen once, with a character and
   22,360) and the name some answers end with (a character id).
-- Which monster a target is: targets are numbered in the order a capture
-  first shows them.
+- A monster's level, and which monster a target is when nothing names its
+  spawner (see Which monster).
 
 The running app reads hits live: the overlay's meter shows them and the fight
 log lists each one.
@@ -1162,6 +1163,60 @@ Hits by monsters carry no effect number that is read.
   field (30,544 once): the boss losing health through its own mechanic.
 - **One effect per report is assumed** when a report lists fewer effects
   than hits.
+
+### Which monster
+
+A hit names its target by the spawner that made it (the unit's four
+numbers), a group and a member, not by what it is. Three things turn that
+into the name the game shows ([`monsters.rs`](crates/nte-engine/src/monsters.rs),
+with the wire side in [`monsters.rs`](crates/nte-protocol/src/monsters.rs)
+and the table `monsters.json` from `nte tables`):
+
+1. **Its spawner**, in the open world. The game's handbook lists the
+   spawners of each monster, and many spawners are named after theirs
+   (`Monster_mon_015_004_001_Event`): 363 spawners of 28 monsters.
+2. **The stage the server announces**, in an instance: a call with the
+   stage's spawner and its row in the game data (`EquipmentCloneMonster_001`,
+   `Abyss_16_12_0`). For a Console instance the row lists what each group
+   of monsters is; for "Beyond the Rails" the stage's monsters, used when
+   there is only one kind. The two halves of a run share one spawner, and
+   the second entry is what makes the same target "Serenetti" after
+   "Mammon".
+3. **The arena**, for a world boss, whose spawner is in no table: in the
+   arena of `WorldBoss_Boss33` a monster nothing else names is taken to be
+   the Nestbound Bird. An assumption, right in the three fights recorded.
+
+What a monster summons (the Nestbound Bird's cage, which has health of its
+own) is named for its class: the client tells the server the class of each
+summon and its number (`Boss_33_Summon`), shown as "Nestbound Bird summon".
+The game has no name of its own for it.
+
+Enemies of one name are numbered from the second: "Haunted Record Player",
+"Haunted Record Player 2". One that nothing names stays "enemy 1".
+
+| Capture                             | Targets named | Hits on them |
+| ----------------------------------- | ------------- | ------------ |
+| Two Nestbound Bird fights           | 3 of 3        | 146 of 146   |
+| A Nestbound Bird fight              | 1 of 1        | 59 of 59     |
+| Open world, four kinds of monsters  | 14 of 14      | 159 of 159   |
+| Sculpture Gallery                   | 6 of 6        | 46 of 46     |
+| "Beyond the Rails", both halves     | 1 of 1        | 602 of 602   |
+| A session from its login, 16 fights | 8 of 27       | 117 of 437   |
+| A session with the Black Tome       | 2 of 12       | 36 of 151    |
+
+- **A spawner is named, not a monster.** Everything one spawner makes gets
+  one name. In one open-world group six targets share a spawner, five with
+  71,347 health and one with 329,069: all six read "The Vishnus", and one
+  of them probably is something else.
+- **Open-world coverage is partial**: the last two rows are monsters whose
+  spawner is in neither table.
+- **The group is taken to be the stage's spawn entry** from one Sculpture
+  Gallery run (three, one and two monsters, as the row lists them).
+- **A stage with several kinds** of monsters in "Beyond the Rails" names
+  none; matching by maximum health could.
+- **A capture that starts inside an instance** has missed the stage call.
+- No names were checked against the game's own on screen except the
+  Nestbound Bird's.
 
 ### Skill use
 
@@ -1345,6 +1400,7 @@ the app embeds, in `crates/nte-engine/data`:
 | `names.json`     | name and rank of characters, arcs, items and boards                                                                               | `Character/DT_Character`, `Fork/DT_ForkItemData`, `Inventory/DT_ItemConfig`, `Inventory/DT_ItemQuality`, `Monopoly/DT_MonopolyCellDataTable`                                                                           |
 | `instances.json` | name and kind of instances and of world boss arenas                                                                               | `CloneSystem/CloneSystemDataTable`, `CloneSystem/DT_CloneOverviewRow`, `DT_GameplayEntrance`, text tables `ST_AbyssBattle`, `ST_ActorName`, `ST_Output`                                                                |
 | `effects.json`   | each gameplay effect by its number, with the ability it belongs to, the kind of damage and the element for those that deal damage | `Skill/DT_GameplayEffectMappingData`, `Skill/DT_SkillDamageData`                                                                                                                                                       |
+| `monsters.json`  | what names a hit's target: monster names, the spawners and instance stages of each monster                                        | `DT_MonsterManualConfig`, `DT_AISpawnerRefreshConfigCollect`, `CloneSystem/DT_CloneMonsterConfig`, `PackData/DT_MonsterPackData`, text table `ST_ActorName`                                                            |
 | `source.json`    | game version and language the two were made from                                                                                  | the folder's README                                                                                                                                                                                                    |
 | `kits.json`      | what each character's abilities do, their damage ratios, the glossary terms they use, and the Esper Cycle reactions               | `Character/DT_CharacterAbilityConfig`, `Skill/DT_GameplayAbilityTipsData`, `NounsExplanation/DT_NounsExplanation`, `Character/DT_Character`, `Reaction/DT_ReactionElementTypeData`, `Reaction/DT_ReactionDetailUIData` |
 

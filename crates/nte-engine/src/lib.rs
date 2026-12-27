@@ -18,6 +18,7 @@ mod hud;
 mod kits;
 mod location;
 mod model;
+mod monsters;
 mod names;
 mod overlay;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -57,6 +58,7 @@ pub use location::{instance_category, instance_name, Location, LocationTracker, 
 pub use model::{
     FlowStat, Mode, PacketDetail, PacketSummary, PollResult, RateBucket, Stats, Status,
 };
+pub use monsters::{EnemyLabels, MonsterNames};
 pub use names::{NameInfo, Names, RewardKind, NAMES_FILE};
 pub use nte_capture::input;
 pub use nte_capture::screen;

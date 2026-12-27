@@ -40,6 +40,8 @@ use std::path::Path;
 
 use nte_protocol::abilities;
 use nte_protocol::hits::{read, HitMessage, HitReport};
+use nte_protocol::instance::{self, GameplayUpdate};
+use nte_protocol::monsters;
 use nte_protocol::skills::{self, Naming};
 use nte_protocol::unreal::{parse_packet, Assembler, Message, Sender};
 use serde::Serialize;
@@ -48,6 +50,7 @@ pub use nte_protocol::hits::Unit;
 
 use crate::calls::{busiest_flow, find_server, read_udp, Captured};
 use crate::engine::EngineError;
+use crate::monsters::MonsterNames;
 
 /// Reports kept while waiting for their answer. The server answers within a
 /// fraction of a second; a report this far back was never answered.
@@ -187,6 +190,10 @@ pub struct Hit {
     pub server_seconds: f64,
     /// When the client's report was captured.
     pub reported_at_us: Option<i64>,
+    /// The monster the attacker or the target is, when something names it
+    /// (see [`crate::monsters`]).
+    pub attacker_name: Option<String>,
+    pub target_name: Option<String>,
     /// The gameplay effect that dealt the hit, by its number in the game
     /// data: read from the report, for hits by the player's characters.
     /// [`crate::effects`] names it.
@@ -251,6 +258,8 @@ pub struct HitTracker {
     abilities: HashMap<u32, String>,
     /// Handles skill calls have used.
     called: HashSet<u32>,
+    /// What names the monsters around.
+    monsters: MonsterNames,
 }
 
 impl HitTracker {
@@ -448,6 +457,21 @@ impl HitTracker {
         for message in &messages {
             if message.sender == Sender::Server {
                 self.learn_abilities(message);
+                if let Some(update) = instance::gameplay_update(message) {
+                    self.monsters.arena_changed(match update {
+                        GameplayUpdate::In { id } => Some(id),
+                        GameplayUpdate::Out => None,
+                    });
+                }
+                if let Some(entry) = monsters::stage_entry(message) {
+                    self.monsters.stage_entered(entry.spawner, entry.stage);
+                }
+            } else {
+                for summon in monsters::summons(message) {
+                    if let Some(unit) = summon.unit() {
+                        self.monsters.summoned(&unit, summon.class_name());
+                    }
+                }
             }
             for used in skills::read(message) {
                 self.counts.skill_uses += 1;
@@ -531,6 +555,8 @@ impl HitTracker {
                                     .collect(),
                                 server_seconds: answer.server_seconds,
                                 reported_at_us,
+                                attacker_name: self.monsters.name(&answer.attacker),
+                                target_name: self.monsters.name(&record.target),
                                 effect: effects[index],
                                 skill: None,
                             };
@@ -821,6 +847,8 @@ mod tests {
                 other_changes: vec![4],
                 server_seconds: 100.0,
                 reported_at_us: Some(1),
+                attacker_name: None,
+                target_name: None,
                 effect: None,
                 skill: None,
             }
