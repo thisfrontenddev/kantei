@@ -19,8 +19,12 @@ extracted game data and images). It is not part of this project's code:
 
 ## Reading combat traffic
 
-A capture names an attack by its animation section (`Skill2`, `Branch1`).
-What that attack is meant to do is in the character's kit, so:
+A capture names an attack twice: the skill call by its animation section
+(`Skill2`, `Branch1`), and each hit by the gameplay effect that dealt it
+(`GE_Player_Zankou_Branch1_Damage`, which `nte hits` lists by the kit's
+word for it, "Flickering Shadow"). Trust the effect over the section: the
+section is only the last thing the character started. What the attack is
+meant to do is in the character's kit, so:
 
 - Read the kit before reading a character's hits or skill calls:
   `nte kit <name>` prints the game's own ability texts, the damage ratios

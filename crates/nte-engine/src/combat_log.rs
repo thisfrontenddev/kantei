@@ -39,6 +39,7 @@ use crate::clock;
 use crate::combat::Fight;
 use crate::hits::{Hit, Owner, SkillRef, Unit};
 use crate::location::Place;
+use crate::monsters::EnemyLabels;
 use crate::names::Names;
 
 /// A key the app watches while the game is in front.
@@ -347,7 +348,7 @@ pub struct CombatLog {
     /// Whose part of a character is whose, as last told.
     owners: HashMap<u32, String>,
     /// Everything that is not a character, in the order it first showed.
-    others: Vec<Unit>,
+    others: EnemyLabels,
 }
 
 impl CombatLog {
@@ -362,7 +363,7 @@ impl CombatLog {
             fights_seen: 0,
             interface_shown: true,
             owners: HashMap::new(),
-            others: Vec::new(),
+            others: EnemyLabels::default(),
         }
     }
 
@@ -382,19 +383,10 @@ impl CombatLog {
             .map_or_else(|| id.to_owned(), |info| info.name.clone())
     }
 
-    fn label(&mut self, unit: &Unit) -> String {
+    fn label(&mut self, unit: &Unit, name: Option<&str>) -> String {
         match unit {
             Unit::Character { id } => self.character_name(id),
-            other => {
-                let number = match self.others.iter().position(|known| known == other) {
-                    Some(index) => index,
-                    None => {
-                        self.others.push(other.clone());
-                        self.others.len() - 1
-                    }
-                };
-                format!("enemy {}", number + 1)
-            }
+            other => self.others.label(other, name),
         }
     }
 
@@ -513,8 +505,8 @@ impl CombatLog {
     pub fn hit(&mut self, hit: &Hit) {
         let at_us = hit.reported_at_us.unwrap_or(hit.at_us);
         let by_player = matches!(hit.attacker, Unit::Character { .. }) && !hit.by_itself();
-        let attacker = self.label(&hit.attacker);
-        let target = self.label(&hit.target);
+        let attacker = self.label(&hit.attacker, hit.attacker_name.as_deref());
+        let target = self.label(&hit.target, hit.target_name.as_deref());
         let entry = Entry {
             at_us,
             what: What::Hit {
@@ -805,6 +797,8 @@ mod tests {
             other_changes: Vec::new(),
             server_seconds: 0.0,
             reported_at_us: Some(at),
+            attacker_name: None,
+            target_name: None,
             effect: None,
             skill: after.map(|section| SkillRef {
                 section: Some(section.to_owned()),

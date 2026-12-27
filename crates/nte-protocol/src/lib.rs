@@ -13,7 +13,9 @@
 //! - [`boards`]: the decoder for the board state sent at login,
 //! - [`unreal`]: the framing of the game channel, from packet down to remote
 //!   call,
-//! - [`combat`]: the messages that say a fight started or ended.
+//! - [`combat`]: the messages that say a fight started or ended,
+//! - [`monsters`]: the calls that say which spawner runs a stage and what
+//!   a unit summons.
 
 pub mod abilities;
 pub mod bits;
@@ -22,6 +24,7 @@ pub mod combat;
 pub mod hits;
 pub mod instance;
 pub mod known;
+pub mod monsters;
 pub mod pulls;
 pub mod scan;
 pub mod skills;

@@ -1041,13 +1041,44 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
         effects.with_damage
     );
 
+    let monsters = nte_gamedata::monsters::generate(assets, language)
+        .with_context(|| format!("reading the game data in {}", assets.display()))?;
+    println!(
+        "Monsters       : {} names, {} spawners ({} from the handbook, {} by their spawner's name), {} instance stages, {} Beyond the Rails stages",
+        monsters.names.len(),
+        monsters.spawners.len(),
+        monsters.from_manual,
+        monsters.from_refresh,
+        monsters.clones.len(),
+        monsters.stages.len()
+    );
+    if !monsters.disagreements.is_empty() {
+        println!(
+            "               : {} spawners are another monster's by their name; the handbook's is kept ({})",
+            monsters.disagreements.len(),
+            id_list(&monsters.disagreements)
+        );
+    }
+    if !monsters.unnamed.is_empty() {
+        println!(
+            "               : no {} name for {}",
+            report.language,
+            id_list(&monsters.unnamed)
+        );
+    }
+
     let files = tables.render();
     let kits_text = kits.render();
     let effects_text = effects.render();
+    let monsters_text = monsters.render();
     let mut stale = Vec::new();
     for (name, text) in files.each().into_iter().chain([
         (nte_gamedata::kits::KITS_FILE, kits_text.as_str()),
         (nte_gamedata::effects::EFFECTS_FILE, effects_text.as_str()),
+        (
+            nte_gamedata::monsters::MONSTERS_FILE,
+            monsters_text.as_str(),
+        ),
     ]) {
         let path = out.join(name);
         let current = std::fs::read_to_string(&path).unwrap_or_default();
@@ -1092,36 +1123,28 @@ fn grouped(value: i64) -> String {
 }
 
 /// Names for the two ends of a hit: characters by the game's name tables,
-/// everything else numbered in the order a capture first shows it.
+/// everything else by what names the monster, numbered in the order a
+/// capture first shows it.
 struct UnitLabels {
     names: nte_engine::Names,
-    enemies: Vec<nte_engine::Unit>,
+    enemies: nte_engine::EnemyLabels,
 }
 
 impl UnitLabels {
     fn new() -> Self {
         Self {
             names: nte_engine::Names::builtin(),
-            enemies: Vec::new(),
+            enemies: nte_engine::EnemyLabels::default(),
         }
     }
 
-    fn label(&mut self, unit: &nte_engine::Unit) -> String {
+    fn label(&mut self, unit: &nte_engine::Unit, name: Option<&str>) -> String {
         match unit {
             nte_engine::Unit::Character { id } => self
                 .names
                 .get(id)
                 .map_or_else(|| id.clone(), |info| info.name.clone()),
-            entity => {
-                let number = match self.enemies.iter().position(|known| known == entity) {
-                    Some(index) => index,
-                    None => {
-                        self.enemies.push(entity.clone());
-                        self.enemies.len() - 1
-                    }
-                };
-                format!("enemy {}", number + 1)
-            }
+            entity => self.enemies.label(entity, name),
         }
     }
 }
@@ -1238,7 +1261,7 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
             // A unit hitting itself is the game removing it, not damage.
             let counted = !hit.by_itself();
             if counted {
-                let attacker = labels.label(&hit.attacker);
+                let attacker = labels.label(&hit.attacker, hit.attacker_name.as_deref());
                 let row = match attackers.iter().position(|row| row.0 == attacker) {
                     Some(index) => &mut attackers[index],
                     None => {
@@ -1251,7 +1274,10 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 row.3 = row.3.max(hit.damage);
 
                 if matches!(hit.attacker, nte_engine::Unit::Character { .. }) {
-                    let key = (labels.label(&hit.attacker), skill_label(hit));
+                    let key = (
+                        labels.label(&hit.attacker, hit.attacker_name.as_deref()),
+                        skill_label(hit),
+                    );
                     let row = match skills.iter().position(|row| row.0 == key) {
                         Some(index) => &mut skills[index],
                         None => {
@@ -1265,7 +1291,7 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 }
             }
 
-            let target = labels.label(&hit.target);
+            let target = labels.label(&hit.target, hit.target_name.as_deref());
             let row = match targets.iter().position(|row| row.0 == target) {
                 Some(index) => &mut targets[index],
                 None => {
@@ -1359,14 +1385,14 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 if hit.by_itself() {
                     "(the game)".to_owned()
                 } else {
-                    labels.label(&hit.attacker)
+                    labels.label(&hit.attacker, hit.attacker_name.as_deref())
                 },
                 match &hit.attacker {
                     nte_engine::Unit::Character { .. } => skill_label(hit),
                     nte_engine::Unit::Entity { .. } | nte_engine::Unit::Part { .. } =>
                         String::new(),
                 },
-                labels.label(&hit.target),
+                labels.label(&hit.target, hit.target_name.as_deref()),
                 grouped(hit.damage),
                 left,
                 claimed,
@@ -1391,9 +1417,12 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
             .characters
             .iter()
             .map(|entry| {
-                let name = labels.label(&nte_engine::Unit::Character {
-                    id: entry.character.clone(),
-                });
+                let name = labels.label(
+                    &nte_engine::Unit::Character {
+                        id: entry.character.clone(),
+                    },
+                    None,
+                );
                 if entry.parts == 0 {
                     format!("{name} could not be told apart")
                 } else if entry.named {
@@ -1429,9 +1458,9 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 utc_clock(hit.at_us),
                 fight_of(hit).map_or_else(String::new, |index| (index + 1).to_string()),
                 hit.request,
-                labels.label(&hit.attacker),
+                labels.label(&hit.attacker, hit.attacker_name.as_deref()),
                 unit_key(&hit.attacker),
-                labels.label(&hit.target),
+                labels.label(&hit.target, hit.target_name.as_deref()),
                 unit_key(&hit.target),
                 hit.damage,
                 hit.health_left,

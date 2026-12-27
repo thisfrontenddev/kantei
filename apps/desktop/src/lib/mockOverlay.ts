@@ -80,9 +80,9 @@ const SCRIPT: Step[] = [
   { at: 7.45, kind: "skill", character: "Nitsa", label: "Skill2" },
   // One action on two enemies: the meter lists what each took.
   { at: 8.0, kind: "hit", damage: 19_060 },
-  { at: 8.05, kind: "hit", damage: 17_415, target: "enemy 2" },
+  { at: 8.05, kind: "hit", damage: 17_415, target: "Octowpus 2" },
   { at: 8.2, kind: "hit", damage: 19_060 },
-  { at: 8.25, kind: "hit", damage: 17_415, target: "enemy 2" },
+  { at: 8.25, kind: "hit", damage: 17_415, target: "Octowpus 2" },
   { at: 8.9, kind: "key", key: "E", held: 0.2 },
   { at: 8.95, kind: "skill", character: "Nitsa", label: "Skill3" },
   { at: 10.2, kind: "hit", damage: 128_678 },
@@ -127,7 +127,7 @@ function fightAt(index: number, startUs: number, nowUs: number, newest: boolean)
     if (step.kind !== "hit" || !action?.character) continue;
     action.hits += 1;
     action.damage += step.damage;
-    const name = step.target ?? "enemy 1";
+    const name = step.target ?? "Octowpus";
     const target = action.targets.find((known) => known.name === name);
     if (target) target.damage += step.damage;
     else action.targets.push({ name, damage: step.damage });
