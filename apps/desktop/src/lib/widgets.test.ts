@@ -73,6 +73,9 @@ describe("default places", () => {
     return { top: at.y, bottom: at.y + size.height, left: at.x, right: at.x + size.width };
   };
 
+  // The tallest keyboard, in the widest look.
+  const keyboard = { ...full, keys: { width: 290, height: 128 } };
+
   it("are a column in the bottom-left block the game's interface leaves free", () => {
     for (const viewport of [FULL, GAME, { width: 1280, height: 720 }]) {
       const sizes = scaled(viewport);
@@ -89,75 +92,51 @@ describe("default places", () => {
         expect(one.left).toBeGreaterThanOrEqual(0.01 * viewport.width);
         expect(one.right).toBeLessThanOrEqual(0.25 * viewport.width);
       }
-      // The keys lowest, the status line on them, the meter on top; none over another.
-      expect(Math.abs(keys.bottom - 0.905 * viewport.height)).toBeLessThanOrEqual(1);
-      expect(status.bottom).toBeLessThan(keys.top);
-      expect(combat.bottom).toBeLessThan(status.top);
+      // The status line lowest, the keys on it, the meter on top; none over
+      // another, and all left edges in line.
+      expect(Math.abs(status.bottom - 0.905 * viewport.height)).toBeLessThanOrEqual(1);
+      expect(keys.bottom).toBeLessThan(status.top);
+      expect(combat.bottom).toBeLessThan(keys.top);
+      expect(keys.left).toBe(status.left);
+      expect(combat.left).toBe(status.left);
     }
+  });
+
+  it("keep that order with keys drawn as a keyboard, which makes the column taller", () => {
+    const keys = box("keys", keyboard, FULL);
+    const status = box("status", keyboard, FULL);
+    const combat = box("combat", keyboard, FULL);
+    expect(status).toEqual(box("status", full, FULL));
+    expect(keys.bottom).toBeLessThan(status.top);
+    expect(combat.bottom).toBeLessThan(keys.top);
+    expect(combat.left).toBe(keys.left);
+    // A full meter then reaches over the end of a long list of items picked
+    // up (0.65), and stays clear of an instance's objectives (0.52).
+    expect(combat.top).toBeLessThan(0.65 * FULL.height);
+    expect(combat.top).toBeGreaterThan(0.6 * FULL.height);
   });
 
   it("grow upwards: a taller meter does not move what is below it", () => {
-    const short = { ...full, combat: { width: 304, height: 90 } };
-    expect(box("combat", short, FULL).bottom).toBe(box("combat", full, FULL).bottom);
-    expect(box("status", short, FULL)).toEqual(box("status", full, FULL));
+    const short = { ...keyboard, combat: { width: 304, height: 90 } };
+    expect(box("combat", short, FULL).bottom).toBe(box("combat", keyboard, FULL).bottom);
+    expect(box("status", short, FULL)).toEqual(box("status", keyboard, FULL));
+    expect(box("keys", short, FULL)).toEqual(box("keys", keyboard, FULL));
+  });
+
+  it("do not move when a fight starts: the meter is the one on top", () => {
+    const { combat: _, ...noFight } = keyboard;
+    expect(defaultPlace("combat", noFight, FULL)).toBeNull();
+    expect(box("status", noFight, FULL)).toEqual(box("status", keyboard, FULL));
+    expect(box("keys", noFight, FULL)).toEqual(box("keys", keyboard, FULL));
   });
 
   it("close up over a widget that is not drawn", () => {
-    const { combat: _, ...noFight } = full;
-    expect(defaultPlace("combat", noFight, FULL)).toBeNull();
-    expect(box("status", noFight, FULL)).toEqual(box("status", full, FULL));
-    const { keys: __, ...noKeys } = full;
-    expect(Math.abs(box("status", noKeys, FULL).bottom - 0.905 * 1440)).toBeLessThanOrEqual(1);
-  });
-
-  it("stand the others beside keys drawn as a keyboard, on the same bottom line", () => {
-    for (const viewport of [FULL, GAME, { width: 1280, height: 720 }]) {
-      const scale = hudScale(viewport);
-      // The tallest keyboard, in the widest look.
-      const sizes = { ...scaled(viewport), keys: { width: 290 * scale, height: 128 * scale } };
-      const at = (id: WidgetId) => {
-        const size = sizes[id];
-        const point = defaultPlace(id, sizes, viewport, "keysBeside");
-        if (!size || !point) throw new Error(`${id} has no place`);
-        return {
-          top: point.y,
-          bottom: point.y + size.height,
-          left: point.x,
-          right: point.x + size.width,
-        };
-      };
-      const keys = at("keys");
-      const status = at("status");
-      const combat = at("combat");
-      // The keyboard where the row of keys was; the meter no higher than in a column.
-      expect(keys.left).toBe(box("keys", sizes, viewport).left);
-      expect(Math.abs(keys.bottom - 0.905 * viewport.height)).toBeLessThanOrEqual(1);
-      expect(Math.abs(status.bottom - keys.bottom)).toBeLessThanOrEqual(1);
-      expect(status.left).toBeGreaterThan(keys.right);
-      expect(combat.left).toBe(status.left);
-      expect(combat.bottom).toBeLessThan(status.top);
-      expect(combat.top).toBeGreaterThan(box("combat", scaled(viewport), viewport).top);
-      for (const one of [keys, status, combat]) {
-        expect(one.top).toBeGreaterThanOrEqual(0.66 * viewport.height);
-        // Left of the health bar, which starts past a third of the width.
-        expect(one.right).toBeLessThanOrEqual(0.33 * viewport.width);
-      }
-    }
-  });
-
-  it("stay in the corner beside a keyboard that is not drawn", () => {
-    const { keys: _, ...noKeys } = full;
-    expect(defaultPlace("status", noKeys, FULL, "keysBeside")).toEqual(
-      defaultPlace("status", noKeys, FULL),
-    );
-    expect(defaultPlace("keys", noKeys, FULL, "keysBeside")).toBeNull();
+    const { status: _, ...noStatus } = full;
+    expect(Math.abs(box("keys", noStatus, FULL).bottom - 0.905 * 1440)).toBeLessThanOrEqual(1);
   });
 
   it("are used until the user moves the widget", () => {
     expect(placeWidget("combat", {}, full, FULL)).toEqual(defaultPlace("combat", full, FULL));
-    expect(placeWidget("status", {}, full, FULL, "keysBeside")).toEqual(
-      defaultPlace("status", full, FULL, "keysBeside"),
-    );
     const moved: Anchor = { h: "right", v: "top", dx: 24, dy: 80 };
     expect(placeWidget("combat", { combat: moved }, full, FULL)).toEqual({
       x: 2560 - 304 - 24,

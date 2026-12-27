@@ -151,8 +151,6 @@ export function Overlay() {
   const drag = movable ? (state?.drag ?? null) : null;
   const dragId = drag ? WIDGETS[drag.widget] : undefined;
 
-  // Keys drawn as a keyboard are tall: the other widgets stand beside them.
-  const arrangement = keyLayout === "row" ? "column" : "keysBeside";
   // Only what is drawn has a place, and takes room in the default column.
   const drawn: Sizes = {};
   for (const id of WIDGETS) {
@@ -161,7 +159,7 @@ export function Overlay() {
   }
   const positions: Partial<Record<WidgetId, Point>> = {};
   for (const id of WIDGETS) {
-    const at = placeWidget(id, layout, drawn, viewport, arrangement);
+    const at = placeWidget(id, layout, drawn, viewport);
     if (at) positions[id] = at;
   }
 

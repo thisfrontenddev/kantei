@@ -188,8 +188,6 @@ export function SettingsPage() {
             <>
               How the keys you press are drawn: the ones with an action in a row, or where they sit
               on a keyboard with the mouse beside it. “Left hand” also shows the movement keys.
-              Drawn as a keyboard, the keys stay in the corner and the other widgets stand to their
-              right, unless you have moved them.
             </>
           }
           status={`${KEY_LAYOUT_NAMES[keyLayout]} is in use.`}
@@ -209,7 +207,8 @@ export function SettingsPage() {
             <>
               Where the widgets sit over the game. Hold Alt over the game and drag one to move it; a
               moved widget stays where you left it, also when the keys' layout changes. Resetting
-              puts all three back in the bottom-left corner.
+              puts all three back in one column in the bottom-left corner: the meter on the keys,
+              the status line below them.
             </>
           }
           status={
