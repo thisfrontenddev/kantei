@@ -71,6 +71,8 @@ crates/
 apps/desktop
   src-tauri      Tauri 2 shell: thin commands over nte-engine
   src            React 19 + TypeScript + Tailwind 4 interface
+repos/NTE_Assets game data and images extracted by the community (git subtree)
+scripts          install and update helpers
 ```
 
 Everything that matters lives in the Rust crates and is testable without a
@@ -723,6 +725,44 @@ of these numbers has been compared with what the game shows on screen.
    happen (needs a capture that contains a roll), planning.
 5. **Simulation.** A stats/damage model checked against captured numbers, used
    to compare builds.
+
+## Game data: repos/NTE_Assets
+
+The network data names everything by internal id. Display names, and later
+stats and skill tables, come from the game's own files, which the community
+project [Waifus-Grace/NTE_Assets](https://github.com/Waifus-Grace/NTE_Assets)
+extracts after each patch. It is vendored at `repos/NTE_Assets` as a git
+subtree, without its history (one squashed commit per update).
+
+| Folder | Holds | Size on 27 Dec 2026 |
+| --- | --- | --- |
+| `Localization/<language>/game.json` | every text the game shows, by table and key | 152 MB |
+| `DataTable`, `DataTable_4N` | the game's data tables as JSON | 307 MB |
+| `Text` | dialogue and interface text | 12 MB |
+| `UI_Icon` | item, skill and character icons | 565 MB |
+| `UI` | interface images | 3.1 GB |
+
+To update it after a patch (the working tree must be clean):
+
+```powershell
+.\scripts\update-assets.ps1
+```
+
+That fetches what is new from the remote `nte-assets` and merges it into the
+subtree. Things to know:
+
+- **It is about 4.1 GB**, and git keeps a second, packed copy, so the project
+  takes roughly twice that on disk.
+- **No licence.** Upstream has no licence file and the content is the game
+  publisher's. Keep this folder out of anything you publish.
+- **Long paths.** Some image paths are over 100 characters. Where the project
+  itself sits in a deep folder, they pass Windows' 260-character limit; this
+  repository sets `core.longpaths`, but other tools may not cope.
+- **Nothing reads it yet.** The built-in name tables
+  (`crates/nte-engine/data/*.json`) were made by hand from the same files.
+  Generating them from this folder is the next step, so that a patch needs
+  only an update and a rebuild.
+- Pushing to the `nte-assets` remote is disabled.
 
 ## Credits
 
