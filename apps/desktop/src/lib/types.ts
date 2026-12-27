@@ -384,6 +384,14 @@ export interface FightView {
   pausedUs?: number;
   /** Since when it is hidden, while it is. */
   pausedSinceUs?: number | null;
+  /**
+   * The first hit one of the player's characters dealt, or null before it:
+   * damage per second counts from here. Logs saved before this was kept lack
+   * it.
+   */
+  firstHitUs?: number | null;
+  /** The part of `pausedUs` from before that hit. */
+  pausedBeforeHitUs?: number;
   /** Only the newest fight carries actions, and only its latest, oldest first. */
   actions: ActionView[];
 }

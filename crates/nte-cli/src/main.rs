@@ -1321,8 +1321,15 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 println!("Outside fights (objects that can be hit, or a fight the capture missed):")
             }
         }
-        // Damage per second is counted from the first hit to the last.
-        let span = seconds(last - first).max(1.0);
+        // Damage per second is counted from the first hit the player's
+        // characters dealt (any hit, when they dealt none) to the last.
+        let dealt_from = hits
+            .iter()
+            .find(|hit| {
+                matches!(hit.attacker, nte_engine::Unit::Character { .. }) && !hit.by_itself()
+            })
+            .map_or(first, |hit| hit.at_us);
+        let span = seconds(last - dealt_from).max(1.0);
 
         let mut attackers: Vec<(String, u32, i64, i64)> = Vec::new();
         let mut targets: Vec<(String, u32, i64, Option<f32>, bool)> = Vec::new();
