@@ -11,6 +11,7 @@ mod clock;
 mod combat;
 mod combat_log;
 mod diagnostics;
+mod effects;
 mod engine;
 mod hits;
 mod hud;
@@ -41,13 +42,14 @@ pub use combat::{
 };
 pub use combat_log::{
     ActionView, CombatLog, CombatLogView, Dealt, Entry, FightLog, FightView, KeyView, LogFiles,
-    WatchedKey, What, HOLD_US, LEAD_US, VIEW_ACTIONS, VIEW_FIGHTS, WATCHED_KEYS,
+    TargetView, WatchedKey, What, HOLD_US, LEAD_US, VIEW_ACTIONS, VIEW_FIGHTS, WATCHED_KEYS,
 };
 pub use diagnostics::{diagnose, Diagnostics};
+pub use effects::{effect, label as effect_label, Effect};
 pub use engine::{Engine, EngineConfig, EngineError, LiveOptions, PullReport};
 pub use hits::{
-    read_hits, CharacterSkills, Hit, HitCounts, HitList, HitTracker, Owner, SkillRef, Unit,
-    MAX_SKILL_AGE_US,
+    read_hits, skill_label, CharacterSkills, Hit, HitCounts, HitList, HitTracker, Owner, SkillRef,
+    Unit, MAX_SKILL_AGE_US,
 };
 pub use hud::{chat_icon_area, chat_icon_shows, HudWatch};
 pub use kits::{Kit, KitAbility, KitPart, KitRatio, KitTerm, Kits, Reaction};

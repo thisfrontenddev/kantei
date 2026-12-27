@@ -68,26 +68,70 @@ export function meterRows(fight: FightView): MeterRow[] {
     });
 }
 
+export interface TargetLine {
+  name: string;
+  damage: string;
+}
+
 export interface ActionLine {
   /** Stable enough for a list key. */
   id: string;
   /** Who acted; `?` until the game has said whose call it was. */
   who: string;
-  section: string;
-  /** `3 hits`, or nothing for an action that has not hit. */
-  hits: string;
-  /** The damage of those hits, or nothing. */
+  label: string;
+  /** Everything it dealt, or nothing for an action that has not hit. */
   damage: string;
+  /**
+   * What each target took, when it damaged more than one: with a single
+   * target the total says it all.
+   */
+  targets: TargetLine[];
+  /** `+2 more` when there are more targets than are listed, or nothing. */
+  more: string;
 }
 
+/** How many targets an action lists before it says how many more there are. */
+export const TARGET_LINES = 4;
+/**
+ * How many lines the meter spends on actions, their targets included. An
+ * action with its targets takes at most six.
+ */
+export const ACTION_LINES = 6;
+
 export function actionLine(action: ActionView): ActionLine {
+  const several = action.targets.length > 1;
+  const hidden = action.targets.length - TARGET_LINES;
   return {
-    id: `${action.atUs}${action.character ?? ""}${action.section}`,
+    id: `${action.atUs}${action.character ?? ""}${action.label}`,
     who: action.character ?? "?",
-    section: action.section,
-    hits: action.hits > 0 ? `${action.hits} hit${action.hits === 1 ? "" : "s"}` : "",
+    label: action.label,
     damage: action.hits > 0 ? amount(action.damage) : "",
+    targets: several
+      ? action.targets
+          .slice(0, TARGET_LINES)
+          .map((target) => ({ name: target.name, damage: amount(target.damage) }))
+      : [],
+    more: several && hidden > 0 ? `+${hidden} more` : "",
   };
+}
+
+/**
+ * The latest actions that fit the meter, oldest first. The newest is always
+ * there; an earlier one only while it and everything after it fit in
+ * [ACTION_LINES], so a hit on many targets pushes older actions out rather
+ * than making the meter taller.
+ */
+export function actionLines(actions: ActionView[]): ActionLine[] {
+  const lines: ActionLine[] = [];
+  let used = 0;
+  for (const action of [...actions].reverse()) {
+    const line = actionLine(action);
+    const takes = 1 + line.targets.length + (line.more ? 1 : 0);
+    if (lines.length > 0 && used + takes > ACTION_LINES) break;
+    lines.unshift(line);
+    used += takes;
+  }
+  return lines;
 }
 
 /** An earlier fight in one line: `Fight 2 · 0:12 · 412,300`. */

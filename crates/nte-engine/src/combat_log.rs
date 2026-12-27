@@ -127,6 +127,8 @@ const MAX_ENTRIES: usize = 20_000;
 const MAX_RECENT: usize = 64;
 /// Actions of the newest fight the overlay is given.
 pub const VIEW_ACTIONS: usize = 4;
+/// Hits of one character under one name this close together are one action.
+const ACTION_GAP_US: i64 = 3_000_000;
 /// Fights the overlay is given.
 pub const VIEW_FIGHTS: usize = 3;
 
@@ -158,7 +160,9 @@ pub enum What {
         /// The character's name, once it is known whose part that is.
         character: Option<String>,
         section: Option<String>,
-        animation: u32,
+        ability_id: u32,
+        /// The ability, as the game's files name it, when the capture says.
+        ability: Option<String>,
     },
     /// The server confirmed a hit.
     #[serde(rename_all = "camelCase")]
@@ -166,6 +170,11 @@ pub enum What {
         attacker: String,
         target: String,
         damage: i64,
+        /// The gameplay effect that dealt it, as the game's files name it,
+        /// when the report says.
+        effect: Option<String>,
+        /// What the game calls that damage, else the section in `after`.
+        dealt_by: Option<String>,
         /// The section the attacker started last, when one is linked.
         after: Option<String>,
         defeated: bool,
@@ -263,18 +272,28 @@ pub struct KeyView {
     pub down: bool,
 }
 
-/// One thing a character did in a fight and what it dealt: a skill call of
-/// the game client with the hits filed under it.
+/// What one target took from an action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetView {
+    pub name: String,
+    pub damage: i64,
+}
+
+/// One thing a character did in a fight and what it dealt: the hits of one
+/// kind of damage that landed close together.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActionView {
     pub at_us: i64,
-    /// Whose it is, once that is known.
     pub character: Option<String>,
-    /// The animation section, as the game names it.
-    pub section: String,
+    /// What dealt the damage: see [`Hit::dealt_by`].
+    pub label: String,
     pub hits: u32,
     pub damage: i64,
+    /// Each target it damaged with what that one took, in the order they
+    /// were first hit.
+    pub targets: Vec<TargetView>,
 }
 
 /// What the overlay shows of one fight.
@@ -484,7 +503,8 @@ impl CombatLog {
                 part,
                 character: None,
                 section: skill.section.clone(),
-                animation: skill.animation,
+                ability_id: skill.ability_id,
+                ability: skill.ability.clone(),
             },
         });
     }
@@ -501,6 +521,11 @@ impl CombatLog {
                 attacker: attacker.clone(),
                 target,
                 damage: hit.damage,
+                effect: hit.effect.map(|number| {
+                    crate::effects::effect(number)
+                        .map_or_else(|| format!("effect {number}"), |effect| effect.name.clone())
+                }),
+                dealt_by: hit.dealt_by(),
                 after: hit.skill.as_ref().map(SkillRef::label),
                 defeated: hit.defeated,
                 by_player,
@@ -595,58 +620,57 @@ impl CombatLog {
         self.fights.back().map(|fight| self.resolved(fight))
     }
 
-    /// What the characters did in a fight: each skill call with the hits
-    /// filed under its section. A hit whose call was not seen starts a line
-    /// of its own.
+    /// What the characters dealt in a fight, action by action: the hits of
+    /// one character that the game files under one name and that landed
+    /// within [`ACTION_GAP_US`] of each other, with what each target took.
     fn actions(&self, fight: &FightLog) -> Vec<ActionView> {
         let mut actions: Vec<ActionView> = Vec::new();
+        // When each action last hit.
+        let mut latest: Vec<i64> = Vec::new();
         for entry in &fight.entries {
-            match &entry.what {
-                What::Skill {
-                    part,
-                    section,
-                    animation,
-                    ..
-                } => actions.push(ActionView {
+            let What::Hit {
+                attacker,
+                target,
+                damage,
+                dealt_by,
+                by_player: true,
+                ..
+            } = &entry.what
+            else {
+                continue;
+            };
+            let label = dealt_by.as_deref().unwrap_or("other");
+            let known = (0..actions.len()).rev().find(|&index| {
+                actions[index].label == label
+                    && actions[index].character.as_deref() == Some(attacker.as_str())
+                    && entry.at_us - latest[index] <= ACTION_GAP_US
+            });
+            let index = known.unwrap_or_else(|| {
+                actions.push(ActionView {
                     at_us: entry.at_us,
-                    character: self.owners.get(part).cloned(),
-                    section: section
-                        .clone()
-                        .unwrap_or_else(|| format!("animation {animation}")),
+                    character: Some(attacker.clone()),
+                    label: label.to_owned(),
                     hits: 0,
                     damage: 0,
+                    targets: Vec::new(),
+                });
+                latest.push(entry.at_us);
+                actions.len() - 1
+            });
+            let action = &mut actions[index];
+            latest[index] = latest[index].max(entry.at_us);
+            action.hits += 1;
+            action.damage += damage;
+            match action
+                .targets
+                .iter_mut()
+                .find(|known| known.name == *target)
+            {
+                Some(known) => known.damage += damage,
+                None => action.targets.push(TargetView {
+                    name: target.clone(),
+                    damage: *damage,
                 }),
-                What::Hit {
-                    attacker,
-                    damage,
-                    after,
-                    by_player: true,
-                    ..
-                } => {
-                    let section = after.as_deref().unwrap_or("other");
-                    let known = actions.iter_mut().rev().find(|action| {
-                        action.section == section
-                            && action
-                                .character
-                                .as_ref()
-                                .is_none_or(|character| character == attacker)
-                    });
-                    match known {
-                        Some(action) => {
-                            action.character.get_or_insert_with(|| attacker.clone());
-                            action.hits += 1;
-                            action.damage += damage;
-                        }
-                        None => actions.push(ActionView {
-                            at_us: entry.at_us,
-                            character: Some(attacker.clone()),
-                            section: section.to_owned(),
-                            hits: 1,
-                            damage: *damage,
-                        }),
-                    }
-                }
-                _ => {}
             }
         }
         actions
@@ -781,9 +805,11 @@ mod tests {
             other_changes: Vec::new(),
             server_seconds: 0.0,
             reported_at_us: Some(at),
+            effect: None,
             skill: after.map(|section| SkillRef {
                 section: Some(section.to_owned()),
-                animation: 7,
+                ability_id: 7,
+                ability: None,
                 at_us: at - 100_000,
             }),
         }
@@ -798,7 +824,8 @@ mod tests {
     fn skill(at: i64, section: &str) -> SkillRef {
         SkillRef {
             section: Some(section.to_owned()),
-            animation: 7,
+            ability_id: 7,
+            ability: None,
             at_us: at,
         }
     }
@@ -1026,7 +1053,7 @@ mod tests {
             }
         }
         // A monster's hit and a key press are not actions; a tick that
-        // comes late goes to the action it is filed under.
+        // comes a little late goes to the action it is filed under.
         log.hit(&hit(5 * SECOND, monster(1), zankou(), 70, None));
         log.keys(5 * SECOND, LMB);
         log.hit(&hit(
@@ -1036,7 +1063,7 @@ mod tests {
             505,
             Some("PowerSkill1"),
         ));
-        // A hit without a call seen gets a line of its own.
+        // A hit under another name gets a line of its own.
         log.hit(&hit(6 * SECOND, zankou(), monster(1), 9, Some("Skill9")));
 
         let actions = &log.view().fights[0].actions;
@@ -1046,7 +1073,7 @@ mod tests {
             .map(|action| {
                 (
                     action.character.as_deref(),
-                    action.section.as_str(),
+                    action.label.as_str(),
                     action.hits,
                     action.damage,
                 )
@@ -1061,6 +1088,41 @@ mod tests {
                 (Some("Zankou"), "Skill9", 1, 9),
             ]
         );
+    }
+
+    #[test]
+    fn an_action_says_what_each_target_took() {
+        let mut log = CombatLog::new(Names::builtin(), None);
+        log.fight_started(&fight(0, None), None);
+        // 5253 is Zankou's held attack, "Flickering Shadow" in his kit: the
+        // effect names the damage, whatever section came last.
+        let mut swing = |at: i64, target: i32, damage: i64| {
+            let mut hit = hit(at, zankou(), monster(target), damage, Some("Melee1"));
+            hit.effect = Some(5253);
+            log.hit(&hit);
+        };
+        swing(0, 1, 1_000);
+        swing(100_000, 2, 1_100);
+        swing(200_000, 1, 1_200);
+        swing(300_000, 3, 900);
+        // Long after: the same attack again, a new action.
+        swing(300_000 + ACTION_GAP_US + 1, 2, 50);
+
+        let actions = &log.view().fights[0].actions;
+        assert_eq!(actions.len(), 2);
+        assert_eq!(actions[0].label, "Flickering Shadow");
+        assert_eq!((actions[0].hits, actions[0].damage), (4, 4_200));
+        let took: Vec<_> = actions[0]
+            .targets
+            .iter()
+            .map(|target| (target.name.as_str(), target.damage))
+            .collect();
+        assert_eq!(
+            took,
+            [("enemy 1", 2_200), ("enemy 2", 1_100), ("enemy 3", 900)]
+        );
+        assert_eq!(actions[1].targets.len(), 1);
+        assert_eq!(actions[1].damage, 50);
     }
 
     #[test]

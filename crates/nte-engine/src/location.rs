@@ -1,4 +1,5 @@
-//! Where the player is: in the open world, or in which instance.
+//! Where the player is: in the open world, in which instance, or in which
+//! marked part of the open world (a world boss's arena).
 //!
 //! The server says which instance the player is in whenever that changes,
 //! and in the login data (see [`nte_protocol::instance`]). Until one of
@@ -6,6 +7,13 @@
 //! in the middle of a session cannot tell. To cover the app being restarted
 //! while the game runs, the last location is kept in the database with the
 //! game's process id, and taken up again by a capture of that same process.
+//!
+//! A world boss's arena is not an instance to the game: it is part of the
+//! open world's map, and the server marks it with a separate entry (see
+//! [`nte_protocol::instance::gameplay_update`]). That entry is not in the
+//! login data, so a capture that starts inside an arena shows the open
+//! world until the player leaves and comes back. It is cleared about 5 s
+//! after the player takes the exit.
 //!
 //! Instance names and kinds (`data/instances.json`) are generated from the
 //! game's own data files, vendored at `repos/NTE_Assets`: run `nte tables`
@@ -18,7 +26,7 @@ use std::collections::HashMap;
 use std::net::SocketAddrV4;
 use std::sync::OnceLock;
 
-use nte_protocol::instance::{self, InstanceUpdate};
+use nte_protocol::instance::{self, GameplayUpdate, InstanceUpdate};
 use nte_protocol::unreal::{parse_packet, Assembler, Sender};
 use nte_store::Store;
 use serde::{Deserialize, Serialize};
@@ -93,6 +101,16 @@ pub enum Place {
         /// Believed to be the difficulty chosen.
         level: i32,
     },
+    /// A marked part of the open world: a world boss's arena.
+    Activity {
+        /// Its row in the game's `DT_GameplayEntrance` table, such as
+        /// `WorldBoss_Boss33`.
+        id: String,
+        /// For a world boss, the boss's name, when known.
+        name: Option<String>,
+        /// What the game calls the fight ("Anomaly Hunt"), when known.
+        category: Option<String>,
+    },
 }
 
 impl Place {
@@ -108,10 +126,25 @@ impl Place {
         }
     }
 
+    fn activity(id: String) -> Self {
+        Self::Activity {
+            name: instance_name(&id).map(str::to_owned),
+            category: instance_category(&id).map(str::to_owned),
+            id,
+        }
+    }
+
     /// One line for logs and the command-line tool.
     pub fn label(&self) -> String {
         match self {
             Self::OpenWorld => "open world".to_owned(),
+            Self::Activity { id, name, category } => {
+                let name = name.as_deref().unwrap_or(id);
+                match category {
+                    Some(category) => format!("{name} ({category})"),
+                    None => name.to_owned(),
+                }
+            }
             Self::Instance {
                 id,
                 name,
@@ -177,6 +210,11 @@ pub(crate) fn recall(store: &Store, pids: &[u32]) -> Option<Location> {
 pub struct LocationTracker {
     assemblers: HashMap<SocketAddrV4, Assembler>,
     current: Option<Location>,
+    /// The instance the player is in or the open world, once the server
+    /// has said.
+    base: Option<Place>,
+    /// The marked part of the open world the player is in, while in one.
+    activity: Option<Place>,
 }
 
 impl LocationTracker {
@@ -186,9 +224,26 @@ impl LocationTracker {
 
     /// A tracker that already knows where the player is.
     pub fn starting_at(location: Option<Location>) -> Self {
+        let place = location.as_ref().map(|location| location.place.clone());
+        let (base, activity) = match place {
+            Some(activity @ Place::Activity { .. }) => (Some(Place::OpenWorld), Some(activity)),
+            other => (other, None),
+        };
         Self {
             assemblers: HashMap::new(),
             current: location,
+            base,
+            activity,
+        }
+    }
+
+    /// Where that puts the player: in the instance when in one, else in
+    /// the marked part of the open world when in one.
+    fn place(&self) -> Option<Place> {
+        match (&self.base, &self.activity) {
+            (Some(instance @ Place::Instance { .. }), _) => Some(instance.clone()),
+            (_, Some(activity)) => Some(activity.clone()),
+            (base, None) => base.clone(),
         }
     }
 
@@ -209,10 +264,22 @@ impl LocationTracker {
         let assembler = self.assemblers.entry(remote).or_default();
         let messages = assembler.offer(payload, Sender::Server).ok()?;
         let mut changed = false;
-        for update in messages.iter().filter_map(instance::update) {
-            let place = Place::from_update(update);
-            if self.current.as_ref().map(|location| &location.place) != Some(&place) {
-                self.current = Some(Location {
+        for message in &messages {
+            if let Some(update) = instance::update(message) {
+                self.base = Some(Place::from_update(update));
+            } else if let Some(update) = instance::gameplay_update(message) {
+                self.activity = match update {
+                    GameplayUpdate::In { id } => Some(Place::activity(id)),
+                    GameplayUpdate::Out => None,
+                };
+                // The marked parts are parts of the open world's map.
+                self.base.get_or_insert(Place::OpenWorld);
+            } else {
+                continue;
+            }
+            let place = self.place();
+            if self.current.as_ref().map(|location| &location.place) != place.as_ref() {
+                self.current = place.map(|place| Location {
                     place,
                     since_us: ts_us,
                 });
@@ -252,6 +319,68 @@ mod tests {
                 data_bits: bits,
             }],
         )
+    }
+
+    fn gameplay_packet(sequence: u16, update: &GameplayUpdate) -> Vec<u8> {
+        let (data, bits) = nte_protocol::instance::synth_gameplay_update(update, 3);
+        synth_packet(
+            Sender::Server,
+            sequence,
+            0,
+            &[SynthBunch {
+                channel: 4,
+                reliable: Some(sequence),
+                fragment: None,
+                data,
+                data_bits: bits,
+            }],
+        )
+    }
+
+    #[test]
+    fn a_world_bosss_arena_is_a_place_of_its_own_in_the_open_world() {
+        let mut tracker = LocationTracker::new();
+        tracker.offer(1_000, SERVER, &packet(1, &InstanceUpdate::Out));
+        let arena = GameplayUpdate::In {
+            id: "WorldBoss_Boss33".to_owned(),
+        };
+        let seen = tracker
+            .offer(2_000, SERVER, &gameplay_packet(2, &arena))
+            .cloned()
+            .expect("entering changes the location");
+        assert_eq!(seen.since_us, 2_000);
+        assert_eq!(
+            seen.place,
+            Place::Activity {
+                id: "WorldBoss_Boss33".to_owned(),
+                name: Some("Nestbound Bird".to_owned()),
+                category: Some("Anomaly Hunt".to_owned()),
+            }
+        );
+        assert_eq!(seen.place.label(), "Nestbound Bird (Anomaly Hunt)");
+        // Leaving it is being back in the open world.
+        let seen = tracker
+            .offer(3_000, SERVER, &gameplay_packet(3, &GameplayUpdate::Out))
+            .cloned();
+        assert_eq!(
+            seen,
+            Some(Location {
+                place: Place::OpenWorld,
+                since_us: 3_000
+            })
+        );
+
+        // A capture that starts mid-session learns it from the arena alone,
+        // and an app restarted inside one takes it up again.
+        let mut late = LocationTracker::new();
+        assert!(late
+            .offer(5_000, SERVER, &gameplay_packet(1, &arena))
+            .is_some());
+        let mut restarted = LocationTracker::starting_at(late.current().cloned());
+        let seen = restarted
+            .offer(6_000, SERVER, &gameplay_packet(1, &GameplayUpdate::Out))
+            .cloned();
+        assert_eq!(seen.map(|location| location.place), Some(Place::OpenWorld));
     }
 
     fn clock_tricks() -> InstanceUpdate {

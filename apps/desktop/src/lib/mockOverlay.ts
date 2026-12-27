@@ -38,55 +38,58 @@ const KEYS = [
 
 type Step =
   | { at: number; kind: "key"; key: string; held: number }
-  | { at: number; kind: "skill"; character: string; section: string }
-  /** A hit by whoever started a section last. */
-  | { at: number; kind: "hit"; damage: number };
+  | { at: number; kind: "skill"; character: string; label: string }
+  /** A hit by whoever acted last, on the first enemy unless it names another. */
+  | { at: number; kind: "hit"; damage: number; target?: string };
 
 /** Seconds from the start of the fight. */
 const SCRIPT: Step[] = [
   { at: -0.4, kind: "key", key: "LMB", held: 0.15 },
-  { at: -0.35, kind: "skill", character: "Zankou", section: "Melee1" },
+  { at: -0.35, kind: "skill", character: "Zankou", label: "Melee1" },
   { at: 0, kind: "hit", damage: 2_179 },
   { at: 0.5, kind: "key", key: "LMB", held: 0.92 },
-  { at: 0.56, kind: "skill", character: "Zankou", section: "Branch1" },
+  { at: 0.56, kind: "skill", character: "Zankou", label: "Branch1" },
   { at: 1.1, kind: "hit", damage: 3_906 },
   { at: 1.25, kind: "hit", damage: 3_871 },
   { at: 1.4, kind: "hit", damage: 3_940 },
   { at: 2.2, kind: "key", key: "E", held: 0.2 },
-  { at: 2.26, kind: "skill", character: "Zankou", section: "PowerSkill1" },
+  { at: 2.26, kind: "skill", character: "Zankou", label: "PowerSkill1" },
   { at: 2.8, kind: "hit", damage: 14_004 },
   { at: 2.95, kind: "hit", damage: 13_870 },
   { at: 3.1, kind: "hit", damage: 14_122 },
   { at: 3.25, kind: "hit", damage: 13_991 },
   { at: 3.6, kind: "key", key: "2", held: 0.2 },
-  { at: 3.7, kind: "skill", character: "Nitsa", section: "AppearMelee" },
+  { at: 3.7, kind: "skill", character: "Nitsa", label: "AppearMelee" },
   { at: 4.1, kind: "hit", damage: 4_509 },
   { at: 4.3, kind: "key", key: "3", held: 0.2 },
-  { at: 4.35, kind: "skill", character: "Elyms", section: "AppearMelee" },
+  { at: 4.35, kind: "skill", character: "Elyms", label: "AppearMelee" },
   { at: 4.55, kind: "hit", damage: 6_120 },
   { at: 4.65, kind: "hit", damage: 6_480 },
   { at: 4.8, kind: "key", key: "4", held: 0.2 },
-  { at: 4.85, kind: "skill", character: "Shinku", section: "AppearMelee" },
+  { at: 4.85, kind: "skill", character: "Shinku", label: "AppearMelee" },
   { at: 5.05, kind: "hit", damage: 21_804 },
   { at: 5.2, kind: "key", key: "2", held: 0.2 },
-  { at: 5.25, kind: "skill", character: "Nitsa", section: "AppearMelee" },
+  { at: 5.25, kind: "skill", character: "Nitsa", label: "AppearMelee" },
   { at: 5.45, kind: "hit", damage: 4_655 },
   { at: 5.6, kind: "key", key: "Shift", held: 0.25 },
-  { at: 5.65, kind: "skill", character: "Nitsa", section: "FrontEvade" },
+  { at: 5.65, kind: "skill", character: "Nitsa", label: "FrontEvade" },
   { at: 6.0, kind: "key", key: "E", held: 0.2 },
-  { at: 6.05, kind: "skill", character: "Nitsa", section: "Skill1" },
+  { at: 6.05, kind: "skill", character: "Nitsa", label: "Skill1" },
   { at: 6.6, kind: "hit", damage: 43_933 },
   { at: 7.4, kind: "key", key: "E", held: 0.2 },
-  { at: 7.45, kind: "skill", character: "Nitsa", section: "Skill2" },
+  { at: 7.45, kind: "skill", character: "Nitsa", label: "Skill2" },
+  // One action on two enemies: the meter lists what each took.
   { at: 8.0, kind: "hit", damage: 19_060 },
+  { at: 8.05, kind: "hit", damage: 17_415, target: "enemy 2" },
   { at: 8.2, kind: "hit", damage: 19_060 },
+  { at: 8.25, kind: "hit", damage: 17_415, target: "enemy 2" },
   { at: 8.9, kind: "key", key: "E", held: 0.2 },
-  { at: 8.95, kind: "skill", character: "Nitsa", section: "Skill3" },
+  { at: 8.95, kind: "skill", character: "Nitsa", label: "Skill3" },
   { at: 10.2, kind: "hit", damage: 128_678 },
   { at: 10.3, kind: "key", key: "W", held: 1.1 },
   { at: 10.5, kind: "key", key: "LMB", held: 0.25 },
   { at: 10.6, kind: "key", key: "Q", held: 0.3 },
-  { at: 10.7, kind: "skill", character: "Nitsa", section: "UltraSkill" },
+  { at: 10.7, kind: "skill", character: "Nitsa", label: "UltraSkill" },
   { at: 11.5, kind: "hit", damage: 96_240 },
 ];
 
@@ -110,13 +113,24 @@ function fightAt(index: number, startUs: number, nowUs: number, newest: boolean)
     const atUs = startUs + step.at * SECOND;
     if (atUs > nowUs) break;
     if (step.kind === "skill") {
-      actions.push({ atUs, character: step.character, section: step.section, hits: 0, damage: 0 });
+      actions.push({
+        atUs,
+        character: step.character,
+        label: step.label,
+        damage: 0,
+        hits: 0,
+        targets: [],
+      });
       continue;
     }
     const action = actions.at(-1);
     if (step.kind !== "hit" || !action?.character) continue;
     action.hits += 1;
     action.damage += step.damage;
+    const name = step.target ?? "enemy 1";
+    const target = action.targets.find((known) => known.name === name);
+    if (target) target.damage += step.damage;
+    else action.targets.push({ name, damage: step.damage });
     const sum = dealt.get(action.character) ?? { damage: 0, hits: 0 };
     dealt.set(action.character, { damage: sum.damage + step.damage, hits: sum.hits + 1 });
   }
@@ -128,7 +142,8 @@ function fightAt(index: number, startUs: number, nowUs: number, newest: boolean)
     hits: totals.reduce((sum, one) => sum + one.hits, 0),
     damage: totals.reduce((sum, one) => sum + one.damage, 0),
     dealt: totals,
-    actions: newest ? actions.slice(-VIEW_ACTIONS) : [],
+    // The app sends an action once it has hit something.
+    actions: newest ? actions.filter((action) => action.hits > 0).slice(-VIEW_ACTIONS) : [],
   };
 }
 

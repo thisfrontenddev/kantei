@@ -8,6 +8,7 @@ export function placeLabel(location: Location | null): string {
   if (place.kind === "openWorld") return "Open world";
   const parts = [place.name ?? place.id];
   if (place.category) parts.push(place.category);
+  if (place.kind === "activity") return parts.join(" · ");
   // What the number means in Beyond the Rails is not known.
   parts.push(`${place.category === "Beyond the Rails" ? "level" : "difficulty"} ${place.level}`);
   return parts.join(" · ");
@@ -19,6 +20,9 @@ export function placeDetail(location: Location | null): string {
     return "The game says where you are at login and when you enter or leave an instance. None of those has been seen since the game started.";
   }
   if (location.place.kind === "openWorld") return "The game server says you are in no instance.";
+  if (location.place.kind === "activity") {
+    return `The game server marks the part of the open world you are in as ${location.place.id}.`;
+  }
   return `The game server says you are in the instance ${location.place.id}.`;
 }
 
@@ -27,6 +31,7 @@ export function placeShort(location: Location | null): string {
   if (!location) return "Location unknown";
   const place = location.place;
   if (place.kind === "openWorld") return "Open world";
+  if (place.kind === "activity") return place.name ?? place.id;
   const number = `${place.category === "Beyond the Rails" ? "level" : "difficulty"} ${place.level}`;
   return `${place.name ?? place.id} · ${number}`;
 }

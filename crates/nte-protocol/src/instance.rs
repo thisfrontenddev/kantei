@@ -33,6 +33,23 @@
 //! The entry is found by its name, at any bit position of a server message,
 //! so it does not depend on call numbers, which move with game updates.
 //!
+//! # Marked parts of the open world
+//!
+//! Not every place with its own fight is a clone. A world boss's arena is
+//! part of the open world's map, and entering it leaves `CurCloneSaveData`
+//! at "None". The server marks it with another entry, `CurrentGameplayID`,
+//! whose value is one name: a row of the game's `DT_GameplayEntrance`
+//! table (`WorldBoss_Boss33`) on entering, "None" on leaving.
+//!
+//! ```text
+//! id      a name, as above; then zero bits up to a whole byte
+//! ```
+//!
+//! Recorded on 27 December 2026 for the Nestbound Bird, eight times in and
+//! seven out. It was set about 3 s before the fight's first hit and cleared
+//! about 5 s after the player took the exit; it is not in the login data,
+//! and the clones seen did not set it.
+//!
 //! `level` is believed to be the difficulty chosen: the `DLC_equipment`
 //! runs had enemies of level 60, and the game's text names those instances'
 //! rewards "(Difficulty 1)" to "(Difficulty 6)". What 12 means for a
@@ -55,6 +72,93 @@ const MAX_NAME_NUMBER: i32 = 100_000;
 /// Bytes of the id when it is "None": a flag bit and a zero byte round down
 /// to one byte.
 const NONE_ID_BYTES: i32 = 1;
+
+/// Name of the save data entry that holds the marked part of the open world
+/// the player is in.
+pub const GAMEPLAY_ENTRY: &str = "CurrentGameplayID";
+/// Bytes of that entry's value when it is "None": a flag bit and a zero byte.
+const NONE_GAMEPLAY_BYTES: i32 = 2;
+
+/// What the server said about the marked part of the open world the player
+/// is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameplayUpdate {
+    /// The player is in this one, by its row in `DT_GameplayEntrance`.
+    In { id: String },
+    /// The player is in none.
+    Out,
+}
+
+/// A name written as a string and a number: `Abyss` with 17 is `Abyss_16`.
+fn written_name(text: String, number: i32) -> Option<String> {
+    let plausible = !text.is_empty()
+        && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && (0..=MAX_NAME_NUMBER).contains(&number);
+    plausible.then(|| {
+        if number > 0 {
+            format!("{text}_{}", number - 1)
+        } else {
+            text
+        }
+    })
+}
+
+/// The update to the marked part of the open world a whole message from
+/// the server carries, if any.
+pub fn gameplay_update(message: &Message) -> Option<GameplayUpdate> {
+    if message.sender != Sender::Server || message.control || message.bit_len < MIN_BITS {
+        return None;
+    }
+    let at = find_fstring(&message.data, GAMEPLAY_ENTRY)?;
+    if at == 0 || message.bit(at - 1) != Some(false) {
+        return None;
+    }
+    let mut reader = BitReader::at(&message.data, at);
+    if reader.read_fstring()? != GAMEPLAY_ENTRY || reader.read_i32()? != 0 {
+        return None;
+    }
+    let size = reader.read_i32()?;
+    if reader.read_bit()? {
+        (reader.read_u8()? == 0 && size == NONE_GAMEPLAY_BYTES).then_some(GameplayUpdate::Out)
+    } else {
+        let text = reader.read_fstring()?;
+        let number = reader.read_i32()?;
+        // A flag bit, the string (a 32-bit length, the characters, a
+        // terminator) and the number, rounded up to whole bytes.
+        let bytes = i32::try_from(text.len()).ok()? + 4 + 1 + 4 + 1;
+        let id = written_name(text, number)?;
+        (size == bytes).then_some(GameplayUpdate::In { id })
+    }
+}
+
+/// The data of a server message holding that entry, as the game writes it,
+/// after `lead_bits` zero bits. For tests and sample data.
+pub fn synth_gameplay_update(update: &GameplayUpdate, lead_bits: u8) -> (Vec<u8>, usize) {
+    let mut writer = crate::bits::BitWriter::new();
+    writer.write_bytes(&[0xa5; 18]);
+    writer.write_bits(0, lead_bits);
+    writer.write_bit(false);
+    writer.write_fstring(GAMEPLAY_ENTRY);
+    writer.write_i32(0);
+    match update {
+        GameplayUpdate::In { id } => {
+            writer.write_i32(id.len() as i32 + 10);
+            writer.write_bit(false);
+            writer.write_fstring(id);
+            writer.write_i32(0);
+        }
+        GameplayUpdate::Out => {
+            writer.write_i32(NONE_GAMEPLAY_BYTES);
+            writer.write_bit(true);
+            writer.write_bits(0, 8);
+        }
+    }
+    // Up to a whole byte, then the 32 zero bits that end the call.
+    writer.write_bits(0, 7);
+    writer.write_i32(0);
+    let bits = writer.bit_len();
+    (writer.into_bytes(), bits)
+}
 
 /// What the server said about the instance the player is in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,6 +293,69 @@ mod tests {
         writer.write_bytes(&[0x06, 0, 0, 0, 0x22, 0x40, 0, 0, 0]);
         writer.write_bits(0, 7);
         writer.into_bytes()
+    }
+
+    /// The `CurrentGameplayID` entry as recorded at the Nestbound Bird's
+    /// arena, from the 0 bit before its name on.
+    const GAMEPLAY_ENTER: (&str, usize) = (
+        "2400000086eae4e4cadce88ec2dacae0d8c2f29288000000000034000000440000005cbdc9b19109bdcdcd7d09bdcdcdcdcc0000000000000000000000",
+        481,
+    );
+    const GAMEPLAY_LEAVE: (&str, usize) = (
+        "2400000086eae4e4cadce88ec2dacae0d8c2f2928800000000000400000002000000000000",
+        289,
+    );
+
+    fn recorded_gameplay((hex, bits): (&str, usize), lead_bits: u8) -> Message {
+        let recorded: Vec<u8> = (0..hex.len() / 2)
+            .map(|at| u8::from_str_radix(&hex[2 * at..2 * at + 2], 16).unwrap())
+            .collect();
+        let mut writer = BitWriter::new();
+        writer.write_bytes(&[0x5a; 18]);
+        writer.write_bits(0x2b, lead_bits);
+        for position in 0..bits {
+            writer.write_bit((recorded[position / 8] >> (position % 8)) & 1 == 1);
+        }
+        let bits = writer.bit_len();
+        message(Sender::Server, writer.into_bytes(), bits)
+    }
+
+    #[test]
+    fn the_marked_part_of_the_open_world_reads_from_recorded_bytes() {
+        for lead_bits in 0..8 {
+            assert_eq!(
+                gameplay_update(&recorded_gameplay(GAMEPLAY_ENTER, lead_bits)),
+                Some(GameplayUpdate::In {
+                    id: "WorldBoss_Boss33".to_owned()
+                })
+            );
+            assert_eq!(
+                gameplay_update(&recorded_gameplay(GAMEPLAY_LEAVE, lead_bits)),
+                Some(GameplayUpdate::Out)
+            );
+        }
+        // It says nothing about clones, and a clone entry nothing about it.
+        assert_eq!(update(&recorded_gameplay(GAMEPLAY_ENTER, 3)), None);
+        // Only the server says where the player is.
+        let mut from_client = recorded_gameplay(GAMEPLAY_ENTER, 3);
+        from_client.sender = Sender::Client;
+        assert_eq!(gameplay_update(&from_client), None);
+    }
+
+    #[test]
+    fn synthetic_gameplay_updates_read_back() {
+        for update in [
+            GameplayUpdate::In {
+                id: "WorldBoss_Boss08".to_owned(),
+            },
+            GameplayUpdate::Out,
+        ] {
+            let (data, bits) = synth_gameplay_update(&update, 5);
+            assert_eq!(
+                gameplay_update(&message(Sender::Server, data, bits)),
+                Some(update)
+            );
+        }
     }
 
     /// Bytes of the value on leaving, exactly as recorded.

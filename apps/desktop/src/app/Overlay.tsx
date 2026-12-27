@@ -8,7 +8,7 @@ import {
 } from "react";
 import { backend } from "../lib/backend";
 import {
-  actionLine,
+  actionLines,
   amount,
   clock,
   earlierLine,
@@ -346,17 +346,26 @@ function Meter({ fight, nowUs }: { fight: FightView; nowUs: number }) {
       </ul>
       {fight.actions.length > 0 && (
         <ol className="hud-actions">
-          {fight.actions.map((action) => {
-            const line = actionLine(action);
-            return (
-              <li key={line.id} className="hud-action">
+          {actionLines(fight.actions).map((line) => (
+            <li key={line.id}>
+              <p className="hud-action">
                 <span className="hud-who">{line.who}</span>
-                <span className="hud-section">{line.section}</span>
-                <span className="hud-hits">{line.hits}</span>
+                <span className="hud-label">{line.label}</span>
                 <span className="hud-figure hud-action-damage">{line.damage}</span>
-              </li>
-            );
-          })}
+              </p>
+              {line.targets.length > 0 && (
+                <ul className="hud-targets">
+                  {line.targets.map((target) => (
+                    <li key={target.name} className="hud-target">
+                      <span className="hud-target-name">{target.name}</span>
+                      <span className="hud-figure hud-action-damage">{target.damage}</span>
+                    </li>
+                  ))}
+                  {line.more && <li className="hud-target">{line.more}</li>}
+                </ul>
+              )}
+            </li>
+          ))}
         </ol>
       )}
     </>

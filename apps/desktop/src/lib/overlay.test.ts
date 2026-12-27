@@ -15,6 +15,15 @@ const clockTricks: Location = {
   sinceUs: 90 * SECOND,
 };
 const openWorld: Location = { place: { kind: "openWorld" }, sinceUs: 10 * SECOND };
+const nestboundBird: Location = {
+  place: {
+    kind: "activity",
+    id: "WorldBoss_Boss33",
+    name: "Nestbound Bird",
+    category: "Anomaly Hunt",
+  },
+  sinceUs: 95 * SECOND,
+};
 
 function fight(overrides: Partial<Fight> = {}): Fight {
   return {
@@ -75,6 +84,18 @@ describe("placeLabel", () => {
     expect(placeLabel(stage)).toBe("Heart Circle · Beyond the Rails · level 12");
   });
 
+  it("names a marked part of the open world by its boss, with no number", () => {
+    expect(placeLabel(nestboundBird)).toBe("Nestbound Bird · Anomaly Hunt");
+    expect(placeDetail(nestboundBird)).toContain("WorldBoss_Boss33");
+    expect(placeDetail(nestboundBird)).toContain("open world");
+    const unnamed: Location = {
+      place: { kind: "activity", id: "WorldBoss_Boss99", name: null, category: null },
+      sinceUs: 0,
+    };
+    expect(placeLabel(unnamed)).toBe("WorldBoss_Boss99");
+    expect(placeShort(unnamed)).toBe("WorldBoss_Boss99");
+  });
+
   it("tells the open world from a location that was never announced", () => {
     expect(placeLabel(openWorld)).toBe("Open world");
     expect(placeLabel(null)).toBe("Location not known yet");
@@ -85,6 +106,7 @@ describe("placeLabel", () => {
 describe("placeShort", () => {
   it("drops what the instance is for", () => {
     expect(placeShort(clockTricks)).toBe("Clock Tricks · difficulty 6");
+    expect(placeShort(nestboundBird)).toBe("Nestbound Bird");
     expect(placeShort(openWorld)).toBe("Open world");
     expect(placeShort(null)).toBe("Location unknown");
     const stage: Location = {

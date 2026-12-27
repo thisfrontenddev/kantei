@@ -23,10 +23,16 @@
 //! | boards | `Monopoly/DT_MonopolyCellDataTable` | `ST_Ui` text | none |
 //! | instances | `CloneSystem/CloneSystemDataTable` | `CloneName` | |
 //! | Beyond the Rails | `ST_AbyssBattle` text | `Abyss_<n>_name` | |
+//! | world bosses | `DT_GameplayEntrance` rows `WorldBoss_Boss<n>` | `ST_ActorName` text `boss_<n>_name` | |
 //!
 //! A rank is the letter `Inventory/DT_ItemQuality` gives a quality (`S`,
 //! `A`, `B`, ...). An instance's kind is the `TypeText` of the
-//! `CloneSystem/DT_CloneOverviewRow` row that lists its `CloneType`.
+//! `CloneSystem/DT_CloneOverviewRow` row that lists its `CloneType`. A
+//! world boss is not an instance to the game: its arena is a marked part of
+//! the open world, listed in `DT_GameplayEntrance`. The row holds no name;
+//! the boss's is the text `boss_<n>_name`, and the kind is what the game's
+//! reward texts (`ST_Output`, `worldboss_<m>_drop`) put before that name:
+//! "Anomaly Hunt: Nestbound Bird".
 //!
 //! The extraction can lag behind the game, and its text can lag behind its
 //! data tables: an id the tables know but the text does not name yet is
@@ -35,6 +41,7 @@
 //! has a row there). A fallback the game data has caught up with is
 //! reported too, so it can be deleted.
 
+pub mod effects;
 pub mod kits;
 pub mod survey;
 mod text;
@@ -488,6 +495,65 @@ fn apply_fallback(
 
 const ABYSS_TABLE: &str = "ST_AbyssBattle";
 const ABYSS_TYPE: &str = "Abyss";
+const WORLD_BOSS_PREFIX: &str = "WorldBoss_Boss";
+const ACTOR_NAMES: &str = "ST_ActorName";
+const REWARD_TEXTS: &str = "ST_Output";
+
+/// What a reward text puts before a boss's name: `Anomaly Hunt` in
+/// `Anomaly Hunt: Nestbound Bird` and in `Anomaly Hunt "Serenetti"`.
+fn activity_before<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let before = text
+        .trim()
+        .trim_end_matches('"')
+        .strip_suffix(name)?
+        .trim_end_matches(|c: char| c == '"' || c == ':' || c.is_whitespace());
+    (!before.is_empty()).then_some(before)
+}
+
+/// The world bosses: rows `WorldBoss_Boss<n>` of the table of marked parts
+/// of the open world.
+fn world_bosses(
+    assets: &Assets,
+    instances: &mut BTreeMap<String, InstanceEntry>,
+) -> Result<(), Error> {
+    let names = assets.text.table(ACTOR_NAMES);
+    let rewards: Vec<&str> = assets
+        .text
+        .table(REWARD_TEXTS)
+        .into_iter()
+        .filter(|(key, _)| {
+            let key = key.to_ascii_lowercase();
+            key.starts_with("worldboss_") && key.ends_with("_drop")
+        })
+        .map(|(_, text)| text)
+        .collect();
+    for id in rows(&assets.table("DT_GameplayEntrance.json"))?.keys() {
+        let Some(number) = id
+            .strip_prefix(WORLD_BOSS_PREFIX)
+            .filter(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+        else {
+            continue;
+        };
+        let key = format!("boss_{number}_name");
+        let Some(name) = names
+            .iter()
+            .find(|(known, _)| known.eq_ignore_ascii_case(&key))
+            .map(|(_, name)| name.trim())
+            .filter(|name| !name.is_empty())
+        else {
+            continue;
+        };
+        let category = rewards.iter().find_map(|text| activity_before(text, name));
+        instances.insert(
+            id.clone(),
+            InstanceEntry {
+                name: Some(name.to_owned()),
+                category: category.map(str::to_owned),
+            },
+        );
+    }
+    Ok(())
+}
 
 fn instances(assets: &Assets) -> Result<BTreeMap<String, InstanceEntry>, Error> {
     // Clone type (`Trial_Clone`) to the game's name for that kind.
@@ -546,6 +612,7 @@ fn instances(assets: &Assets) -> Result<BTreeMap<String, InstanceEntry>, Error> 
             );
         }
     }
+    world_bosses(assets, &mut instances)?;
     Ok(instances)
 }
 
@@ -639,7 +706,9 @@ mod tests {
                     "Overview_Abyss": "Beyond the Rails"
                 },
                 "ST_Clone": { "DLC_equipment_001_Name": "Clock Tricks" },
-                "ST_AbyssBattle": { "Abyss_16_name": "Heart Circle", "Abyss_16_des": "not a name", "Abyss_tip_name": "not a stage" }
+                "ST_AbyssBattle": { "Abyss_16_name": "Heart Circle", "Abyss_16_des": "not a name", "Abyss_tip_name": "not a stage" },
+                "ST_ActorName": { "boss_33_name": "Nestbound Bird", "boss_08_Name": "Swallowtail" },
+                "ST_Output": { "worldboss_06_drop": "Anomaly Hunt: Nestbound Bird", "worldboss_02_drop": "Anomaly Hunt \"Swallowtail\"", "WorldBoss_33_name": "Anomaly Commission: Call of the Lost" }
             }),
         );
         write(
@@ -694,6 +763,15 @@ mod tests {
                 "DLC_equipment_001": { "CloneName": text("ST_Clone", "DLC_equipment_001_Name"), "CloneType": "ECloneType::AirCurtain_Clone" },
                 "DLC_equipment_009": { "CloneName": text("ST_Clone", "DLC_equipment_009_Name"), "CloneType": "ECloneType::AirCurtain_Clone" },
                 "TeachClone": { "CloneName": { "CultureInvariantString": null }, "CloneType": "ECloneType::Trial_Player_Clone" }
+            })),
+        );
+        write(
+            "DataTable/DT_GameplayEntrance.json",
+            table(json!({
+                "WorldBoss_Boss33": { "EntryTeleportID": "WorldBoss_33_Entrance" },
+                "WorldBoss_Boss08": { "EntryTeleportID": "None" },
+                "WorldBoss_Boss99": { "EntryTeleportID": "None" },
+                "BusStop": { "EntryTeleportID": "None" }
             })),
         );
         root
@@ -803,8 +881,18 @@ mod tests {
             tables.instances["Abyss_16"],
             instance(Some("Heart Circle"), Some("Beyond the Rails"))
         );
+        // A world boss takes its name from the boss, and its kind from
+        // what the reward texts call the fight.
+        assert_eq!(
+            tables.instances["WorldBoss_Boss33"],
+            instance(Some("Nestbound Bird"), Some("Anomaly Hunt"))
+        );
+        assert_eq!(
+            tables.instances["WorldBoss_Boss08"],
+            instance(Some("Swallowtail"), Some("Anomaly Hunt"))
+        );
         // Nothing known about it: left out.
-        assert_eq!(tables.instances.len(), 3);
+        assert_eq!(tables.instances.len(), 5);
         fs::remove_dir_all(root).ok();
     }
 
@@ -819,7 +907,10 @@ mod tests {
         assert!(files.names.ends_with("}\n"));
         assert!(files
             .instances
-            .ends_with("  \"DLC_equipment_009\": { \"category\": \"Console\" }\n}\n"));
+            .contains("  \"DLC_equipment_009\": { \"category\": \"Console\" },\n"));
+        assert!(files.instances.ends_with(
+            "  \"WorldBoss_Boss33\": { \"name\": \"Nestbound Bird\", \"category\": \"Anomaly Hunt\" }\n}\n"
+        ));
         assert!(files.source.contains("\"gameVersion\": \"9.9.9 (CN)\""));
         // Every file is JSON the engine can read back.
         for (name, text) in files.each() {

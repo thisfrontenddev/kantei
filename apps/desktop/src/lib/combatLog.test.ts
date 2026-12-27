@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACTION_LINES,
   actionLine,
+  actionLines,
   activeUs,
   amount,
   clock,
@@ -9,7 +11,7 @@ import {
   meterRows,
   perSecond,
 } from "./combatLog";
-import type { FightView } from "./types";
+import type { ActionView, FightView } from "./types";
 
 const SECOND = 1_000_000;
 
@@ -88,24 +90,103 @@ describe("the damage meter", () => {
 });
 
 describe("lines", () => {
-  it("words an action with its hits and damage", () => {
-    const action = { atUs: 1, character: "Nitsa", section: "Skill3", hits: 3, damage: 128_678 };
-    expect(actionLine(action)).toMatchObject({
+  const action: ActionView = {
+    atUs: 1,
+    character: "Nitsa",
+    label: "Skill3",
+    damage: 128_678,
+    hits: 3,
+    targets: [{ name: "enemy 1", damage: 128_678 }],
+  };
+  const onTargets = (count: number): ActionView => ({
+    ...action,
+    damage: count * 1_000,
+    hits: count,
+    targets: Array.from({ length: count }, (_, index) => ({
+      name: `enemy ${index + 1}`,
+      damage: 1_000,
+    })),
+  });
+
+  it("words an action with what it dealt, without counting hits", () => {
+    expect(actionLine(action)).toEqual({
+      id: "1NitsaSkill3",
       who: "Nitsa",
-      section: "Skill3",
-      hits: "3 hits",
+      label: "Skill3",
       damage: "128,678",
-    });
-    expect(actionLine({ ...action, hits: 1, damage: 9 })).toMatchObject({
-      hits: "1 hit",
-      damage: "9",
+      // One target: the total says it all.
+      targets: [],
+      more: "",
     });
   });
 
   it("shows nothing for an action that has not hit, and ? for an unknown character", () => {
     expect(
-      actionLine({ atUs: 1, character: null, section: "FrontEvade", hits: 0, damage: 0 }),
-    ).toMatchObject({ who: "?", section: "FrontEvade", hits: "", damage: "" });
+      actionLine({
+        ...action,
+        character: null,
+        label: "FrontEvade",
+        damage: 0,
+        hits: 0,
+        targets: [],
+      }),
+    ).toMatchObject({ who: "?", label: "FrontEvade", damage: "", targets: [], more: "" });
+  });
+
+  it("lists what each target took when an action damaged several", () => {
+    const line = actionLine({
+      ...action,
+      label: "Flickering Shadow",
+      damage: 36_475,
+      hits: 4,
+      targets: [
+        { name: "enemy 1", damage: 19_060 },
+        { name: "enemy 2", damage: 17_415 },
+      ],
+    });
+    expect(line.damage).toBe("36,475");
+    expect(line.targets).toEqual([
+      { name: "enemy 1", damage: "19,060" },
+      { name: "enemy 2", damage: "17,415" },
+    ]);
+    expect(line.more).toBe("");
+  });
+
+  it("cuts a long list of targets and says how many more there are", () => {
+    expect(actionLine(onTargets(4))).toMatchObject({ more: "" });
+    const line = actionLine(onTargets(7));
+    expect(line.targets.map((target) => target.name)).toEqual([
+      "enemy 1",
+      "enemy 2",
+      "enemy 3",
+      "enemy 4",
+    ]);
+    expect(line.more).toBe("+3 more");
+    expect(line.damage).toBe("7,000");
+  });
+
+  it("keeps the meter's actions within their lines, newest last", () => {
+    const plain = (atUs: number): ActionView => ({ ...action, atUs });
+    // Four actions of one line each all fit.
+    expect(actionLines([1, 2, 3, 4].map(plain)).map((line) => line.id)).toEqual([
+      "1NitsaSkill3",
+      "2NitsaSkill3",
+      "3NitsaSkill3",
+      "4NitsaSkill3",
+    ]);
+    // One on two targets takes three lines: the oldest still fits.
+    const two = { ...onTargets(2), atUs: 3 };
+    expect(actionLines([plain(1), plain(2), two, plain(4)])).toHaveLength(4);
+    // One on many targets takes the six lines by itself, wherever it is.
+    const many = { ...onTargets(7), atUs: 4 };
+    expect(ACTION_LINES).toBe(6);
+    expect(actionLines([plain(1), plain(2), plain(3), many]).map((line) => line.id)).toEqual([
+      "4NitsaSkill3",
+    ]);
+    expect(
+      actionLines([plain(1), { ...many, atUs: 2 }, plain(3), plain(4)]).map((line) => line.id),
+    ).toEqual(["3NitsaSkill3", "4NitsaSkill3"]);
+    expect(actionLines([])).toEqual([]);
   });
 
   it("sums an earlier fight up in one line", () => {

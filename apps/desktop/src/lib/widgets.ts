@@ -135,7 +135,9 @@ export type Sizes = Partial<Record<WidgetId, Size>>;
  * the two that are always there never move and the meter grows upwards.
  * With keys drawn as a keyboard and a full meter the column reaches to
  * about 0.62 of the height: its top then lies over the last lines of a long
- * list of items picked up.
+ * list of items picked up. The meter spends a fixed number of lines on
+ * actions (`ACTION_LINES` in combatLog.ts), two more than before actions
+ * listed their targets, so with targets listed it reaches to about 0.59.
  */
 export const DEFAULT_COLUMN = {
   /** The widgets' left edge, as a fraction of the window's width. */
