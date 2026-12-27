@@ -13,11 +13,15 @@
 //! - [`boards`]: the decoder for the board state sent at login,
 //! - [`unreal`]: the framing of the game channel, from packet down to remote
 //!   call,
+//! - [`hits`]: the damage each hit did and what the client says dealt it,
+//! - [`attributes`]: the numbers of a unit that changed, its Break bar among
+//!   them,
 //! - [`combat`]: the messages that say a fight started or ended,
 //! - [`monsters`]: the calls that say which spawner runs a stage and what
 //!   a unit summons.
 
 pub mod abilities;
+pub mod attributes;
 pub mod bits;
 pub mod boards;
 pub mod combat;
