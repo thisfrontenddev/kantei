@@ -2,10 +2,13 @@ import { create } from "zustand";
 import { backend, errorMessage } from "../lib/backend";
 import type {
   AppInfo,
+  FightDetail,
+  FightList,
   PacketDetail,
   PacketSummary,
   PollResult,
   PullReport,
+  RereadReport,
   SessionRow,
   Stats,
   Status,
@@ -19,16 +22,32 @@ const MAX_ROWS = 100_000;
 /** How often the stored pull history is read again while its page is open. */
 const PULLS_REFRESH_MS = 2_000;
 
+/** How often the list of stored fights is asked for while its page is open. */
+const FIGHTS_REFRESH_MS = 2_000;
+/** How many fights the list starts with, and how many "Show more" adds. */
+export const FIGHTS_PAGE = 200;
+
 /** The pull report on screen, as text: a refresh that changes nothing redraws nothing. */
 let pullsShown = "";
 
-export type View = "live" | "pulls" | "sessions" | "settings";
+export type View = "live" | "fights" | "pulls" | "sessions" | "settings";
 
 /** Polling eases off while the window is hidden in the notification area. */
 const POLL_HIDDEN_MS = 2_000;
 
 interface Store {
   view: View;
+  /** The stored fights, newest first; null before the first load. */
+  fights: FightList | null;
+  /** How many of them to list. */
+  fightsLimit: number;
+  /** The fight picked from the list; null before there is one. */
+  fightId: number | null;
+  /** That fight with its timeline; null while loading. */
+  fight: FightDetail | null;
+  rereading: boolean;
+  /** What the latest reading again came to, and of which fight (null = all). */
+  reread: { id: number | null; report: RereadReport } | null;
   /** Pull history shown on the Pulls page; null before the first load. */
   pulls: PullReport | null;
   /** The capture picked on the Pulls page; null = the history stored across captures. */
@@ -54,6 +73,13 @@ interface Store {
   setAutostart(enabled: boolean): Promise<void>;
   setRecordFights(enabled: boolean): Promise<void>;
   refreshSessions(): Promise<void>;
+  /** Read the list of fights, and the picked one again when the list changed. */
+  refreshFights(): Promise<void>;
+  showMoreFights(): Promise<void>;
+  pickFight(id: number): Promise<void>;
+  /** Read one fight's hits again from its capture, or every fight's (null). */
+  rereadFights(id: number | null): Promise<void>;
+  openFightVideo(id: number): Promise<void>;
   /** Read pull history: the stored one (null) or one capture's pages. */
   loadPulls(session: number | null): Promise<void>;
   /** Read the same history again without showing it as loading. */
@@ -85,6 +111,12 @@ export const useStore = create<Store>()((set, get) => {
 
   return {
     view: "live",
+    fights: null,
+    fightsLimit: FIGHTS_PAGE,
+    fightId: null,
+    fight: null,
+    rereading: false,
+    reread: null,
     pulls: null,
     pullsSession: null,
     pullsLoading: false,
@@ -103,6 +135,7 @@ export const useStore = create<Store>()((set, get) => {
       set({ view });
       if (view === "sessions") void get().refreshSessions();
       if (view === "settings") void get().refreshInfo();
+      if (view === "fights") void get().refreshFights();
       if (view === "pulls") {
         // The capture picker lists sessions; a new capture may hold newer pulls.
         void get().refreshSessions();
@@ -133,6 +166,60 @@ export const useStore = create<Store>()((set, get) => {
     refreshSessions: async () => {
       try {
         set({ sessions: await backend.sessions() });
+      } catch (error) {
+        set({ error: errorMessage(error) });
+      }
+    },
+
+    refreshFights: async () => {
+      const { fightsLimit: limit, fights: shown } = get();
+      try {
+        const list = await backend.fights(limit, shown?.revision ?? null);
+        if (!list || get().fightsLimit !== limit) return;
+        set({ fights: list });
+        // Open on the newest fight there is something to see of.
+        const id =
+          get().fightId ?? (list.fights.find((one) => one.fight.hits > 0) ?? list.fights[0])?.id;
+        if (id !== undefined) await get().pickFight(id);
+      } catch (error) {
+        set({ error: errorMessage(error) });
+      }
+    },
+    showMoreFights: async () => {
+      const limit = get().fightsLimit + FIGHTS_PAGE;
+      set({ fightsLimit: limit });
+      try {
+        const list = await backend.fights(limit, null);
+        if (list && get().fightsLimit === limit) set({ fights: list });
+      } catch (error) {
+        set({ error: errorMessage(error) });
+      }
+    },
+    pickFight: async (id) => {
+      // The same fight again: keep it on screen until its new record is here.
+      if (get().fightId !== id) set({ fightId: id, fight: null });
+      try {
+        const fight = await backend.fight(id);
+        if (get().fightId === id) set({ fight });
+      } catch (error) {
+        if (get().fightId === id) set({ error: errorMessage(error) });
+      }
+    },
+    rereadFights: async (id) => {
+      if (get().rereading) return;
+      set({ rereading: true, reread: null, error: null });
+      try {
+        set({ reread: { id, report: await backend.rereadFights(id) } });
+        await get().refreshFights();
+      } catch (error) {
+        set({ error: errorMessage(error) });
+      } finally {
+        set({ rereading: false });
+      }
+    },
+    openFightVideo: async (id) => {
+      try {
+        await backend.openFightVideo(id);
       } catch (error) {
         set({ error: errorMessage(error) });
       }
@@ -273,11 +360,21 @@ export function startPolling(): () => void {
     if (!stopped) pullsTimer = setTimeout(pullsTick, PULLS_REFRESH_MS);
   };
 
+  // A fight is stored a moment after it ends.
+  let fightsTimer: ReturnType<typeof setTimeout> | undefined;
+  const fightsTick = async () => {
+    const state = useStore.getState();
+    if (state.view === "fights" && !document.hidden) await state.refreshFights();
+    if (!stopped) fightsTimer = setTimeout(fightsTick, FIGHTS_REFRESH_MS);
+  };
+
   void tick();
+  fightsTimer = setTimeout(fightsTick, FIGHTS_REFRESH_MS);
   pullsTimer = setTimeout(pullsTick, PULLS_REFRESH_MS);
   return () => {
     stopped = true;
     clearTimeout(timer);
+    clearTimeout(fightsTimer);
     clearTimeout(pullsTimer);
   };
 }

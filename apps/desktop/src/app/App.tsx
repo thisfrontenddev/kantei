@@ -4,6 +4,7 @@ import { isTauri } from "../lib/backend";
 import { combatLabel } from "../lib/combat";
 import { placeDetail, placeLabel } from "../lib/overlay";
 import { startPolling, useStore, type View } from "../state/store";
+import { FightsPage } from "./FightsPage";
 import { LivePage } from "./LivePage";
 import { PullsPage } from "./PullsPage";
 import { SessionsPage } from "./SessionsPage";
@@ -13,6 +14,7 @@ const INFO_REFRESH_MS = 5_000;
 
 const VIEWS: { value: View; label: string }[] = [
   { value: "live", label: "Live" },
+  { value: "fights", label: "Fights" },
   { value: "pulls", label: "Pulls" },
   { value: "sessions", label: "Sessions" },
   { value: "settings", label: "Settings" },
@@ -20,6 +22,7 @@ const VIEWS: { value: View; label: string }[] = [
 
 const PAGES: Record<View, () => ReactNode> = {
   live: LivePage,
+  fights: FightsPage,
   pulls: PullsPage,
   sessions: SessionsPage,
   settings: SettingsPage,

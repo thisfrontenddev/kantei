@@ -6,10 +6,13 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { createMockBackend } from "./mock";
 import type {
   AppInfo,
+  FightDetail,
+  FightList,
   OverlayState,
   PacketDetail,
   PollResult,
   PullReport,
+  RereadReport,
   SessionRow,
   Status,
 } from "./types";
@@ -37,6 +40,17 @@ export interface Backend {
    * newest capture that holds any; `sessionId` is null when none does.
    */
   pullReport(session: number | null): Promise<PullReport>;
+  /**
+   * The latest stored fights, newest first; null when nothing changed since
+   * the list whose revision is `known`.
+   */
+  fights(limit: number, known: string | null): Promise<FightList | null>;
+  /** One stored fight with its whole timeline. */
+  fight(id: number): Promise<FightDetail>;
+  /** Read a fight's hits again from its capture, or every fight's with null. */
+  rereadFights(id: number | null): Promise<RereadReport>;
+  /** Open a fight's video in the program Windows opens such files with. */
+  openFightVideo(id: number): Promise<void>;
   /** Switch the overlay on or off; the setting is kept. */
   setOverlay(visible: boolean): Promise<AppInfo>;
   /** What the overlay page draws: status, keys, the latest fights and a drag in progress. */
@@ -78,6 +92,10 @@ const tauriBackend: Backend = {
   },
   loadSample: () => invoke("load_sample"),
   pullReport: (session) => invoke("pull_report", { session }),
+  fights: (limit, known) => invoke("fights", { limit, known }),
+  fight: (id) => invoke("fight", { id }),
+  rereadFights: (id) => invoke("reread_fights", { id }),
+  openFightVideo: (id) => invoke("open_fight_video", { id }),
   setOverlay: (visible) => invoke("set_overlay", { visible }),
   overlayState: () => invoke("overlay_state"),
   setOverlayRegions: (regions, scale) => invoke("set_overlay_regions", { regions, scale }),

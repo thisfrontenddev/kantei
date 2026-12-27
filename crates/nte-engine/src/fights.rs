@@ -150,8 +150,8 @@ pub struct RereadReport {
     pub failed: Vec<NotReread>,
 }
 
-/// Where the clock of damage per second starts, for a record from before that
-/// was kept: the first hit by one of the player's characters, and how long
+/// Where the clock of damage per second starts, read from a record's
+/// timeline: the first hit by one of the player's characters, and how long
 /// the game had hidden its interface by then. `None` without such a hit.
 fn rate_start(fight: &FightLog) -> Option<(i64, i64)> {
     let start = fight.started_at_us;
@@ -206,7 +206,9 @@ fn texts(fight: &FightLog) -> Result<(String, String), serde_json::Error> {
             "enemies".to_owned(),
             serde_json::to_value(enemies(&fight.entries))?,
         );
-        if fields.get("firstHitUs").is_none_or(Value::is_null) {
+        // With the whole timeline at hand it is worked out anew: a record that
+        // was read again has its hides back only now.
+        if fight.dropped == 0 || fields.get("firstHitUs").is_none_or(Value::is_null) {
             if let Some((first_hit_us, hidden_us)) = rate_start(fight) {
                 fields.insert("firstHitUs".to_owned(), first_hit_us.into());
                 fields.insert("pausedBeforeHitUs".to_owned(), hidden_us.into());

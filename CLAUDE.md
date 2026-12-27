@@ -54,7 +54,7 @@ How the game is played, as its player describes it (default bindings):
   while the Cycle gauge is full triggers an Esper Cycle: the incoming
   character applies the reaction's effect and casts its Support Skill (the
   ability `GA_<name>_QTE`, section `QTE` on the wire).
-- The overlay's fight log (`recordings/fight-<start>.log.json` while "Record
-  fights" is on) lists key presses with their hold times next to the skill
-  calls and hits, on the capture's clock: use it to tell which input led to
-  which call.
+- A fight's record (`nte log` lists the stored fights, `nte log <number>
+  --json <file>` writes one out) lists key presses with their hold times
+  next to the skill calls and hits, on the capture's clock: use it to tell
+  which input led to which call.
