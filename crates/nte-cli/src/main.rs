@@ -82,6 +82,20 @@ enum Command {
     /// List the fights in a pcap file: when each started and ended, and
     /// what told them apart.
     Fights { file: PathBuf },
+    /// List the hits in a pcap file, fight by fight: who hit whom, for how
+    /// much, and what health was left.
+    Hits {
+        file: PathBuf,
+        /// Only this fight, by its number in `nte fights`.
+        #[arg(long, value_name = "NUMBER")]
+        fight: Option<usize>,
+        /// Most hits to print per fight (0 prints all).
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        /// Also write every hit to this CSV file.
+        #[arg(long, value_name = "FILE")]
+        csv: Option<PathBuf>,
+    },
     /// Show or switch the debug setting that records the screen during
     /// fights. A running app picks a change up when it is next started.
     RecordFights {
@@ -174,6 +188,12 @@ fn main() -> Result<()> {
         }
         Command::Calls { file, from, to } => print_calls(&file, from, to),
         Command::Fights { file } => print_fights(&file),
+        Command::Hits {
+            file,
+            fight,
+            limit,
+            csv,
+        } => print_hits(&file, fight, limit, csv.as_deref()),
         Command::Record { out, seconds } => record(&out, seconds),
         Command::RecordFights { switch } => record_fights(open_engine(cli.data_dir)?, switch),
         Command::Sessions => sessions(open_engine(cli.data_dir)?),
@@ -831,6 +851,302 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
             stale.join(", "),
             out.display()
         ),
+    }
+    Ok(())
+}
+
+/// A whole number with thousands separators, as the game shows damage.
+fn grouped(value: i64) -> String {
+    let digits = value.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    if value < 0 {
+        out.insert(0, '-');
+    }
+    out
+}
+
+/// Names for the two ends of a hit: characters by the game's name tables,
+/// everything else numbered in the order a capture first shows it.
+struct UnitLabels {
+    names: nte_engine::Names,
+    enemies: Vec<nte_engine::Unit>,
+}
+
+impl UnitLabels {
+    fn new() -> Self {
+        Self {
+            names: nte_engine::Names::builtin(),
+            enemies: Vec::new(),
+        }
+    }
+
+    fn label(&mut self, unit: &nte_engine::Unit) -> String {
+        match unit {
+            nte_engine::Unit::Character { id } => self
+                .names
+                .get(id)
+                .map_or_else(|| id.clone(), |info| info.name.clone()),
+            entity => {
+                let number = match self.enemies.iter().position(|known| known == entity) {
+                    Some(index) => index,
+                    None => {
+                        self.enemies.push(entity.clone());
+                        self.enemies.len() - 1
+                    }
+                };
+                format!("enemy {}", number + 1)
+            }
+        }
+    }
+}
+
+/// The id a unit has on the wire, for the CSV.
+fn unit_key(unit: &nte_engine::Unit) -> String {
+    match unit {
+        nte_engine::Unit::Character { id } => id.clone(),
+        nte_engine::Unit::Entity {
+            id,
+            group,
+            member,
+            extra,
+        } => format!(
+            "{:08x}{:08x}{:08x}{:08x}.{group}.{member}.{extra}",
+            id[0], id[1], id[2], id[3]
+        ),
+    }
+}
+
+fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>) -> Result<()> {
+    use std::collections::BTreeMap;
+
+    /// An answer can arrive this long after the fight's last signal.
+    const ANSWER_SLACK_US: i64 = 500_000;
+
+    let list = nte_engine::read_hits(file)
+        .with_context(|| format!("could not read {}", file.display()))?;
+    let fights = nte_engine::read_fights(file)
+        .with_context(|| format!("could not read {}", file.display()))?;
+    let (Some(server), Some(origin)) = (&list.server, list.origin_us) else {
+        println!("{}: no UDP traffic", file.display());
+        return Ok(());
+    };
+    let counts = list.counts;
+    println!(
+        "{}: game channel to {server}, {} hits in {} answers ({} reports)",
+        file.display(),
+        list.hits.len(),
+        counts.answers,
+        counts.reports
+    );
+    let seconds = |us: i64| us as f64 / 1_000_000.0;
+    let mut labels = UnitLabels::new();
+
+    // Each hit goes to the fight it falls in; group 0 holds the rest.
+    let fight_of = |hit: &nte_engine::Hit| {
+        fights.fights.iter().position(|fight| {
+            let end = fight.ended_at_us.unwrap_or(i64::MAX - ANSWER_SLACK_US);
+            hit.at_us >= fight.started_at_us && hit.at_us <= end + ANSWER_SLACK_US
+        })
+    };
+    let mut groups: BTreeMap<usize, Vec<&nte_engine::Hit>> = BTreeMap::new();
+    for hit in &list.hits {
+        groups
+            .entry(fight_of(hit).map_or(0, |index| index + 1))
+            .or_default()
+            .push(hit);
+    }
+
+    for (&number, hits) in &groups {
+        if only.is_some_and(|wanted| wanted != number) {
+            continue;
+        }
+        let first = hits.first().map_or(origin, |hit| hit.at_us);
+        let last = hits.last().map_or(first, |hit| hit.at_us);
+        println!();
+        match number
+            .checked_sub(1)
+            .and_then(|index| fights.fights.get(index))
+        {
+            Some(fight) => {
+                let end = fight.ended_at_us.unwrap_or(last);
+                println!(
+                    "Fight {number}: starts at {:.2}s ({} UTC), lasts {:.1}s, {}",
+                    seconds(fight.started_at_us - origin),
+                    utc_clock(fight.started_at_us),
+                    seconds(end - fight.started_at_us),
+                    fights
+                        .places
+                        .get(number - 1)
+                        .and_then(Option::as_ref)
+                        .map_or_else(|| "place not known".to_owned(), nte_engine::Place::label),
+                );
+            }
+            None => {
+                println!("Outside fights (objects that can be hit, or a fight the capture missed):")
+            }
+        }
+        // Damage per second is counted from the first hit to the last.
+        let span = seconds(last - first).max(1.0);
+
+        let mut attackers: Vec<(String, u32, i64, i64)> = Vec::new();
+        let mut targets: Vec<(String, u32, i64, Option<f32>, bool)> = Vec::new();
+        for hit in hits {
+            // A unit hitting itself is the game removing it, not damage.
+            let counted = !hit.by_itself();
+            if counted {
+                let attacker = labels.label(&hit.attacker);
+                let row = match attackers.iter().position(|row| row.0 == attacker) {
+                    Some(index) => &mut attackers[index],
+                    None => {
+                        attackers.push((attacker, 0, 0, 0));
+                        attackers.last_mut().expect("just pushed")
+                    }
+                };
+                row.1 += 1;
+                row.2 += hit.damage;
+                row.3 = row.3.max(hit.damage);
+            }
+
+            let target = labels.label(&hit.target);
+            let row = match targets.iter().position(|row| row.0 == target) {
+                Some(index) => &mut targets[index],
+                None => {
+                    targets.push((target, 0, 0, None, false));
+                    targets.last_mut().expect("just pushed")
+                }
+            };
+            if counted {
+                row.1 += 1;
+                row.2 += hit.damage;
+            }
+            row.3 = row.3.or(hit.max_health);
+            row.4 |= hit.defeated;
+        }
+        let total: i64 = attackers.iter().map(|row| row.2).sum();
+        attackers.sort_by_key(|row| std::cmp::Reverse(row.2));
+        println!("  Dealt by            hits       damage   share  biggest hit  per second");
+        for (name, count, damage, biggest) in &attackers {
+            println!(
+                "  {:<18} {:>5} {:>12}  {:>5.1}%  {:>11}  {:>10}",
+                name,
+                count,
+                grouped(*damage),
+                if total > 0 {
+                    100.0 * *damage as f64 / total as f64
+                } else {
+                    0.0
+                },
+                grouped(*biggest),
+                grouped((*damage as f64 / span).round() as i64),
+            );
+        }
+        println!("  Taken by            hits       damage  max health  defeated");
+        for (name, count, damage, max_health, defeated) in &targets {
+            println!(
+                "  {:<18} {:>5} {:>12}  {:>10}  {}",
+                name,
+                count,
+                grouped(*damage),
+                max_health.map_or_else(|| "-".to_owned(), |max| grouped(max.round() as i64)),
+                if *defeated { "yes" } else { "no" },
+            );
+        }
+
+        let shown = if limit == 0 {
+            hits.len()
+        } else {
+            limit.min(hits.len())
+        };
+        println!("  time       attacker           target         damage  health left          client worked out");
+        for hit in &hits[..shown] {
+            let left = match hit.max_health {
+                Some(max) if max > 0.0 => format!(
+                    "{} ({:.1}%)",
+                    grouped(hit.health_left.round() as i64),
+                    100.0 * hit.health_left / max
+                ),
+                _ => grouped(hit.health_left.round() as i64),
+            };
+            let claimed = match hit.claimed {
+                Some(claimed) if (f64::from(claimed) - hit.damage as f64).abs() >= 1.0 => {
+                    grouped(claimed.round() as i64)
+                }
+                Some(_) => "same".to_owned(),
+                None => "-".to_owned(),
+            };
+            println!(
+                "  {:>8.2}s  {:<18} {:<10} {:>10}  {:<20} {}{}",
+                seconds(hit.at_us - origin),
+                if hit.by_itself() {
+                    "(the game)".to_owned()
+                } else {
+                    labels.label(&hit.attacker)
+                },
+                labels.label(&hit.target),
+                grouped(hit.damage),
+                left,
+                claimed,
+                if hit.defeated { "  defeated" } else { "" },
+            );
+        }
+        if shown < hits.len() {
+            println!("  ... {} more (--limit 0 prints all)", hits.len() - shown);
+        }
+    }
+
+    if counts.removals + counts.count_mismatches + counts.answers_without_report > 0 {
+        println!();
+        println!(
+            "Not listed: {} removal notices. {} answers listed a different number of hits than their report and {} had no report, so those hits have no max health.",
+            counts.removals, counts.count_mismatches, counts.answers_without_report
+        );
+    }
+    println!("Damage and health left are the server's. \"Client worked out\" is the damage in the client's report when it differs.");
+    let removed = list.hits.iter().filter(|hit| hit.by_itself()).count();
+    if removed > 0 {
+        println!(
+            "{removed} hits are the game removing an enemy with a hit on itself for its whole health; they are listed but not counted as damage."
+        );
+    }
+
+    if let Some(path) = csv {
+        let mut out = String::from(
+            "seconds,utc,fight,request,attacker,attacker_id,target,target_id,damage,health_left,max_health,defeated,client_damage,other_changes,server_seconds\n",
+        );
+        for hit in &list.hits {
+            out.push_str(&format!(
+                "{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3}\n",
+                seconds(hit.at_us - origin),
+                utc_clock(hit.at_us),
+                fight_of(hit).map_or_else(String::new, |index| (index + 1).to_string()),
+                hit.request,
+                labels.label(&hit.attacker),
+                unit_key(&hit.attacker),
+                labels.label(&hit.target),
+                unit_key(&hit.target),
+                hit.damage,
+                hit.health_left,
+                hit.max_health
+                    .map_or_else(String::new, |max| max.to_string()),
+                hit.defeated,
+                hit.claimed
+                    .map_or_else(String::new, |claimed| claimed.to_string()),
+                hit.other_changes
+                    .iter()
+                    .map(i32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                hit.server_seconds,
+            ));
+        }
+        std::fs::write(path, out).with_context(|| format!("could not write {}", path.display()))?;
+        println!("Wrote {} hits to {}", list.hits.len(), path.display());
     }
     Ok(())
 }

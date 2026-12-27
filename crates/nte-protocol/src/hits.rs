@@ -1,0 +1,789 @@
+//! Hits: what the game client reports and what the server answers.
+//!
+//! Every hit goes through one exchange on the game channel:
+//!
+//! 1. **The client reports it.** A call whose arguments name the type
+//!    `FCharacterForNet` says who hit whom, with a request number. For each
+//!    hit it also carries the damage the client worked out, the target's
+//!    health before the hit and its maximum health.
+//! 2. **The server answers** with the same request number: the attacker, and
+//!    for each target its health afterwards and a short list of attribute
+//!    changes. The change keyed [`HEALTH_KEY`] is the number the game shows.
+//!
+//! The answer is decoded in full: on six captures of game version 1.6.x all
+//! 1,251 answers parse to their last bit, and over a fight each target's
+//! health equals its previous health plus the change. The report is decoded
+//! only where its layout is known (see [`HitReport`]); the skill behind a
+//! hit is in there somewhere and is not found yet.
+//!
+//! # Layout of an answer
+//!
+//! ```text
+//! 1 bit    always 1
+//! u32      request number, the same as in the client's report
+//! u32      0
+//! unit     the attacker
+//! u16      count of hits, then for each:
+//!   unit   the target
+//!   f32    the target's health after the hit (1 when the hit defeats it)
+//!   u32    0
+//!   u32    state: 0 alive, 1 defeated by this hit, 2 removed
+//!   u32    0
+//!   u32    a flag, 0 or 1, meaning unknown
+//!   u16    count of changes
+//!   u16    0
+//!   then for each change: i32 key, u8 0, i32 value
+//! u16      0
+//! u16      count of effects, then for each: unit, f32 amount
+//! f64      the server's clock, in seconds
+//! 4 bits   flags, then a name: the character an assist belongs to, or none
+//! ```
+//!
+//! A unit is 3 bits of kind followed by a name (kind 1: one of the player's
+//! characters, by its id in the game data) or by four `u32` and three `i32`
+//! (kind 0: anything else, monsters so far).
+//!
+//! Numbers are written lowest bit first, with no padding between fields.
+
+use serde::Serialize;
+
+use crate::bits::{BitReader, BitWriter};
+use crate::unreal::{calls, content_blocks, Message, Sender};
+
+/// A type name in the arguments of every hit report.
+pub const HIT_REPORT_TYPE: &str = "FCharacterForNet";
+/// Key of the change to a target's health in an answer. Its value is the
+/// number the game shows, negative for damage.
+pub const HEALTH_KEY: i32 = 1030;
+
+/// Where the request number sits in a report's arguments.
+const REPORT_REQUEST_BIT: usize = 145;
+/// Where the type name sits in a report's arguments.
+const REPORT_TYPE_BIT: usize = 218;
+/// No report is shorter than this many bits.
+const REPORT_MIN_BITS: usize = 1024;
+/// Key of the three numbers a report gives for each hit.
+const CLAIM_KEY: i32 = 1036;
+/// One keyed number: `i32` key, `u8`, 32 bits of value.
+const KEYED_BITS: usize = 72;
+/// The shortest answer: no hit and no effect.
+const ANSWER_MIN_BITS: usize = 298;
+const MAX_HITS: usize = 64;
+const MAX_CHANGES: usize = 16;
+const MAX_EFFECTS: usize = 16;
+/// Counts of calls tried for the class that carries hits, most likely
+/// first. The real count is not sent; it is between 230 and 256, since both
+/// calls are numbered with 8 bits.
+const CALL_LIMITS: [u32; 27] = [
+    256, 255, 254, 253, 252, 251, 250, 249, 248, 247, 246, 245, 244, 243, 242, 241, 240, 239, 238,
+    237, 236, 235, 234, 233, 232, 231, 230,
+];
+
+/// Who hit or was hit.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Unit {
+    /// One of the player's characters, by its id in the game data (`1036`).
+    Character { id: String },
+    /// Anything else, monsters so far. `id` is shared by the monsters of one
+    /// encounter and is the same in every session; `group` and `member` tell
+    /// them apart.
+    Entity {
+        id: [u32; 4],
+        group: i32,
+        member: i32,
+        extra: i32,
+    },
+}
+
+/// One attribute change a hit caused on its target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Change {
+    pub key: i32,
+    pub value: i32,
+}
+
+/// What one hit did to one target, as the server decided it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HitRecord {
+    pub target: Unit,
+    /// The target's health after the hit. The game sends 1, not 0, with the
+    /// hit that defeats it.
+    pub health_left: f32,
+    /// 0 alive, 1 defeated by this hit, 2 removed (sent without changes,
+    /// with the target as its own attacker, right after a defeat).
+    pub state: u32,
+    /// 0 or 1; meaning unknown.
+    pub flag: u32,
+    pub changes: Vec<Change>,
+}
+
+impl HitRecord {
+    /// The change to the target's health: the number the game shows,
+    /// negative for damage. `None` for a record without changes.
+    pub fn health_change(&self) -> Option<i32> {
+        self.changes
+            .iter()
+            .find(|change| change.key == HEALTH_KEY)
+            .map(|change| change.value)
+    }
+
+    pub fn defeated(&self) -> bool {
+        self.state == 1
+    }
+}
+
+/// Something an answer lists beside its hits. Seen with an answer that has
+/// no hit, naming the attacker itself; what the amount measures is unknown.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Effect {
+    pub unit: Unit,
+    pub amount: f32,
+}
+
+/// The server's answer to a hit report.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HitAnswer {
+    /// The request number of the report this answers.
+    pub request: u32,
+    pub attacker: Unit,
+    pub hits: Vec<HitRecord>,
+    pub effects: Vec<Effect>,
+    /// The server's clock when it answered, in seconds.
+    pub server_seconds: f64,
+    /// Four bits before the trailing name; non-zero only when it is set.
+    pub tail_flags: u8,
+    /// A character id some answers end with; what it marks is unknown.
+    pub tail_name: Option<String>,
+}
+
+/// The three numbers a report gives for one hit, in the order of the
+/// answer's hits.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Claim {
+    /// The damage the client worked out. The server usually applies exactly
+    /// this; for some hits it applies about 5 or 10 times as much.
+    pub damage: f32,
+    /// The target's health before the hit, as the client saw it. It lags
+    /// while earlier hits are still unanswered, so the server's health is
+    /// the one to follow.
+    pub health_before: f32,
+    pub max_health: f32,
+}
+
+/// The parts of a client's hit report that are decoded: its request number
+/// and, per hit, the [`Claim`]. Positions, the targets and whatever names
+/// the skill are in the report too and are not read.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HitReport {
+    pub request: u32,
+    pub claims: Vec<Claim>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HitMessage {
+    Report(HitReport),
+    Answer(HitAnswer),
+}
+
+/// The hit reports (from the client) or answers (from the server) a whole
+/// message carries.
+pub fn read(message: &Message) -> Vec<HitMessage> {
+    let min_bits = match message.sender {
+        Sender::Client => REPORT_MIN_BITS,
+        Sender::Server => ANSWER_MIN_BITS,
+    };
+    if message.bit_len < min_bits {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for block in content_blocks(message).unwrap_or_default() {
+        if block.part.is_some() || block.has_properties || block.bits < min_bits {
+            continue;
+        }
+        // A wrong count of calls either fails to divide the block or yields
+        // calls that do not parse, so the first count that gives a hit
+        // message is the right one.
+        for limit in CALL_LIMITS {
+            let Some(split) = calls(message, &block, limit) else {
+                continue;
+            };
+            let parsed: Vec<HitMessage> =
+                split
+                    .iter()
+                    .filter(|call| call.bits >= min_bits)
+                    .filter_map(|call| match message.sender {
+                        Sender::Client => parse_report(&message.data, call.start, call.bits)
+                            .map(HitMessage::Report),
+                        Sender::Server => parse_answer(&message.data, call.start, call.bits)
+                            .map(HitMessage::Answer),
+                    })
+                    .collect();
+            if !parsed.is_empty() {
+                found.extend(parsed);
+                break;
+            }
+        }
+    }
+    found
+}
+
+/// Read a server's hit answer from the `bits` bits of `data` that start at
+/// bit `start`. `None` unless the layout fits those bits exactly.
+pub fn parse_answer(data: &[u8], start: usize, bits: usize) -> Option<HitAnswer> {
+    let mut reader = Reader::new(data, start, bits)?;
+    if !reader.bit()? {
+        return None;
+    }
+    let request = reader.u32()?;
+    reader.zero(32)?;
+    let attacker = reader.unit()?;
+
+    let count = usize::from(reader.u16()?);
+    if count > MAX_HITS {
+        return None;
+    }
+    let mut hits = Vec::with_capacity(count);
+    for _ in 0..count {
+        let target = reader.unit()?;
+        let health_left = reader.f32()?;
+        reader.zero(32)?;
+        let state = reader.u32()?;
+        reader.zero(32)?;
+        let flag = reader.u32()?;
+        let change_count = usize::from(reader.u16()?);
+        reader.zero(16)?;
+        if change_count > MAX_CHANGES {
+            return None;
+        }
+        let mut changes = Vec::with_capacity(change_count);
+        for _ in 0..change_count {
+            let key = reader.i32()?;
+            reader.zero(8)?;
+            changes.push(Change {
+                key,
+                value: reader.i32()?,
+            });
+        }
+        hits.push(HitRecord {
+            target,
+            health_left,
+            state,
+            flag,
+            changes,
+        });
+    }
+
+    reader.zero(16)?;
+    let effect_count = usize::from(reader.u16()?);
+    if effect_count > MAX_EFFECTS {
+        return None;
+    }
+    let mut effects = Vec::with_capacity(effect_count);
+    for _ in 0..effect_count {
+        effects.push(Effect {
+            unit: reader.unit()?,
+            amount: reader.f32()?,
+        });
+    }
+    let server_seconds = reader.f64()?;
+    let tail_flags = reader.take(4)? as u8;
+    let tail_name = match reader.name()? {
+        Name::Text(text) => Some(text),
+        Name::Builtin => None,
+    };
+    (reader.done() && server_seconds.is_finite() && server_seconds >= 0.0).then_some(HitAnswer {
+        request,
+        attacker,
+        hits,
+        effects,
+        server_seconds,
+        tail_flags,
+        tail_name,
+    })
+}
+
+/// Read what is decoded of a client's hit report from the `bits` bits of
+/// `data` that start at bit `start`. `None` when those bits are not a report.
+pub fn parse_report(data: &[u8], start: usize, bits: usize) -> Option<HitReport> {
+    if bits < REPORT_MIN_BITS {
+        return None;
+    }
+    let mut reader = Reader::new(data, start, bits)?;
+    reader.skip(REPORT_TYPE_BIT)?;
+    if reader.fstring()? != HIT_REPORT_TYPE {
+        return None;
+    }
+    let mut reader = Reader::new(data, start, bits)?;
+    reader.skip(REPORT_REQUEST_BIT)?;
+    let request = reader.u32()?;
+
+    // Each hit has three keyed numbers in a row. Where the second and later
+    // hits start depends on parts that are not decoded, so they are found by
+    // their shape: 120 fixed bits out of 216.
+    let end = start + bits;
+    let keyed = |at: usize| -> Option<f32> {
+        let mut reader = Reader::new(data, at, KEYED_BITS)?;
+        (reader.i32()? == CLAIM_KEY && reader.take(8)? == 0)
+            .then(|| reader.f32())
+            .flatten()
+    };
+    let mut claims = Vec::new();
+    let mut at = start + REPORT_TYPE_BIT;
+    while at + 3 * KEYED_BITS <= end {
+        match (
+            keyed(at),
+            keyed(at + KEYED_BITS),
+            keyed(at + 2 * KEYED_BITS),
+        ) {
+            (Some(damage), Some(health_before), Some(max_health)) => {
+                claims.push(Claim {
+                    damage,
+                    health_before,
+                    max_health,
+                });
+                at += 3 * KEYED_BITS;
+            }
+            _ => at += 1,
+        }
+    }
+    Some(HitReport { request, claims })
+}
+
+enum Name {
+    /// One of the engine's built-in names; "none" in every answer so far.
+    Builtin,
+    Text(String),
+}
+
+/// Reads fields from a bounded run of bits.
+struct Reader<'a> {
+    data: &'a [u8],
+    bits: BitReader<'a>,
+    end: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn new(data: &'a [u8], start: usize, bits: usize) -> Option<Self> {
+        let end = start.checked_add(bits)?;
+        (end <= data.len() * 8).then(|| Self {
+            data,
+            bits: BitReader::at(data, start),
+            end,
+        })
+    }
+
+    fn done(&self) -> bool {
+        self.bits.bit_position() == self.end
+    }
+
+    fn take(&mut self, count: u8) -> Option<u64> {
+        if self.bits.bit_position() + usize::from(count) > self.end {
+            return None;
+        }
+        self.bits.read_bits(count)
+    }
+
+    fn skip(&mut self, count: usize) -> Option<()> {
+        let position = self.bits.bit_position() + count;
+        (position <= self.end).then(|| self.bits = BitReader::at(self.data, position))
+    }
+
+    /// Read `count` bits that every answer seen so far leaves at zero; a set
+    /// bit means a layout this decoder does not know.
+    fn zero(&mut self, count: u8) -> Option<()> {
+        (self.take(count)? == 0).then_some(())
+    }
+
+    fn bit(&mut self) -> Option<bool> {
+        self.take(1).map(|bit| bit == 1)
+    }
+
+    fn u16(&mut self) -> Option<u16> {
+        self.take(16).map(|value| value as u16)
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        self.take(32).map(|value| value as u32)
+    }
+
+    fn i32(&mut self) -> Option<i32> {
+        self.u32().map(|value| value as i32)
+    }
+
+    fn f32(&mut self) -> Option<f32> {
+        self.u32().map(f32::from_bits)
+    }
+
+    fn f64(&mut self) -> Option<f64> {
+        self.take(64).map(f64::from_bits)
+    }
+
+    /// A length-prefixed string that must end inside the bounds.
+    fn fstring(&mut self) -> Option<String> {
+        let text = self.bits.read_fstring()?;
+        (self.bits.bit_position() <= self.end).then_some(text)
+    }
+
+    /// A number in 7-bit groups, each preceded by a bit that says whether
+    /// another group follows.
+    fn packed(&mut self) -> Option<u32> {
+        let mut value = 0u32;
+        for group in 0..5 {
+            let byte = self.take(8)? as u32;
+            value |= (byte >> 1).checked_shl(7 * group)?;
+            if byte & 1 == 0 {
+                return Some(value);
+            }
+        }
+        None
+    }
+
+    /// A name: one bit, then a built-in name's number, or a string and the
+    /// name's instance number.
+    fn name(&mut self) -> Option<Name> {
+        if self.bit()? {
+            return self.packed().map(|_| Name::Builtin);
+        }
+        let text = self.fstring()?;
+        self.i32()?;
+        Some(Name::Text(text))
+    }
+
+    fn unit(&mut self) -> Option<Unit> {
+        match self.take(3)? {
+            1 => match self.name()? {
+                Name::Text(id) => Some(Unit::Character { id }),
+                Name::Builtin => None,
+            },
+            0 => Some(Unit::Entity {
+                id: [self.u32()?, self.u32()?, self.u32()?, self.u32()?],
+                group: self.i32()?,
+                member: self.i32()?,
+                extra: self.i32()?,
+            }),
+            _ => None,
+        }
+    }
+}
+
+fn write_zeros(writer: &mut BitWriter, count: usize) {
+    for _ in 0..count {
+        writer.write_bit(false);
+    }
+}
+
+fn write_name(writer: &mut BitWriter, text: Option<&str>) {
+    match text {
+        Some(text) => {
+            writer.write_bit(false);
+            writer.write_fstring(text);
+            writer.write_i32(0);
+        }
+        None => {
+            writer.write_bit(true);
+            writer.write_bits(0, 8);
+        }
+    }
+}
+
+fn write_unit(writer: &mut BitWriter, unit: &Unit) {
+    match unit {
+        Unit::Character { id } => {
+            writer.write_bits(1, 3);
+            write_name(writer, Some(id));
+        }
+        Unit::Entity {
+            id,
+            group,
+            member,
+            extra,
+        } => {
+            writer.write_bits(0, 3);
+            for word in id {
+                writer.write_u32(*word);
+            }
+            for number in [group, member, extra] {
+                writer.write_i32(*number);
+            }
+        }
+    }
+}
+
+/// The arguments of a hit answer, as the game writes them. For tests and
+/// sample data.
+pub fn synth_answer(answer: &HitAnswer) -> (Vec<u8>, usize) {
+    let mut writer = BitWriter::new();
+    writer.write_bit(true);
+    writer.write_u32(answer.request);
+    writer.write_u32(0);
+    write_unit(&mut writer, &answer.attacker);
+    writer.write_bits(answer.hits.len() as u64, 16);
+    for hit in &answer.hits {
+        write_unit(&mut writer, &hit.target);
+        writer.write_u32(hit.health_left.to_bits());
+        writer.write_u32(0);
+        writer.write_u32(hit.state);
+        writer.write_u32(0);
+        writer.write_u32(hit.flag);
+        writer.write_bits(hit.changes.len() as u64, 16);
+        writer.write_bits(0, 16);
+        for change in &hit.changes {
+            writer.write_i32(change.key);
+            writer.write_bits(0, 8);
+            writer.write_i32(change.value);
+        }
+    }
+    writer.write_bits(0, 16);
+    writer.write_bits(answer.effects.len() as u64, 16);
+    for effect in &answer.effects {
+        write_unit(&mut writer, &effect.unit);
+        writer.write_u32(effect.amount.to_bits());
+    }
+    writer.write_bits(answer.server_seconds.to_bits(), 64);
+    writer.write_bits(u64::from(answer.tail_flags), 4);
+    write_name(&mut writer, answer.tail_name.as_deref());
+    let bits = writer.bit_len();
+    (writer.into_bytes(), bits)
+}
+
+/// The arguments of a hit report with the decoded parts in their places and
+/// filler elsewhere. For tests and sample data.
+pub fn synth_report(report: &HitReport) -> (Vec<u8>, usize) {
+    let mut writer = BitWriter::new();
+    writer.write_bit(true);
+    write_zeros(&mut writer, REPORT_REQUEST_BIT - 1);
+    writer.write_u32(report.request);
+    write_zeros(&mut writer, REPORT_TYPE_BIT - REPORT_REQUEST_BIT - 32);
+    writer.write_fstring(HIT_REPORT_TYPE);
+    for claim in &report.claims {
+        // Filler of a length that is not a whole number of bytes, as in the game.
+        for _ in 0..13 {
+            writer.write_bits(0x2a5, 61);
+        }
+        for value in [claim.damage, claim.health_before, claim.max_health] {
+            writer.write_i32(CLAIM_KEY);
+            writer.write_bits(0, 8);
+            writer.write_u32(value.to_bits());
+        }
+    }
+    for _ in 0..12 {
+        writer.write_bits(0x155, 64);
+    }
+    let bits = writer.bit_len();
+    (writer.into_bytes(), bits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::unreal::synth_call_block;
+
+    fn bytes(hex: &str) -> Vec<u8> {
+        let digits: Vec<u8> = hex
+            .bytes()
+            .filter(u8::is_ascii_hexdigit)
+            .map(|digit| (digit as char).to_digit(16).unwrap() as u8)
+            .collect();
+        digits
+            .chunks(2)
+            .map(|pair| pair[0] << 4 | pair[1])
+            .collect()
+    }
+
+    fn character(id: &str) -> Unit {
+        Unit::Character { id: id.to_owned() }
+    }
+
+    const BOSS: Unit = Unit::Entity {
+        id: [0xb401_555a, 0x410d_4ee0, 0x216b_5f97, 0xae3a_bd3e],
+        group: 0,
+        member: 0,
+        extra: 0,
+    };
+
+    // The arguments of three answers the server sent in a recorded fight,
+    // and of one from another session.
+    const ONE_HIT: &str = "1705000000000000a2000000200666c606000000002000005a5501b4e04e0d41975f6b213ebd3aae0000000000000000\
+        0000000080410649000000000000000000000000010000000300000006040000007df7ffff1f04000000000000001f04\
+        0000000000000000000000b74e320c010b70411000";
+    const REMOVAL: &str = "7905000000000000a05515400beed41074f9b516e2d3abe30a0000000000000000000000100000adaa005a70a786a0cb\
+        afb5109f5e1d570000000000000000000000000000000000000000010000000000008000000000000000000000008034\
+        12bcd78005b8200800";
+    const EFFECT_ONLY: &str = "a707000000000000a20000002006e6c60600000000000000002000200a00000062606e6c000000000000605d8d3c9c4a\
+        e81a17e0822000";
+
+    #[test]
+    fn a_recorded_hit_reads_as_the_number_the_game_showed() {
+        let answer = parse_answer(&bytes(ONE_HIT), 0, 933).expect("an answer");
+        assert_eq!(answer.request, 651);
+        assert_eq!(answer.attacker, character("1036"));
+        assert_eq!(answer.hits.len(), 1);
+        let hit = &answer.hits[0];
+        assert_eq!(hit.target, BOSS);
+        // 2,179 is one of the numbers read off the video of that fight.
+        assert_eq!(hit.health_change(), Some(-2179));
+        assert_eq!(hit.health_left, 549_912.0);
+        assert!(!hit.defeated());
+        assert_eq!(hit.changes.len(), 3);
+        assert!(answer.effects.is_empty());
+        assert!((answer.server_seconds - 16_822_288.762).abs() < 0.001);
+        assert_eq!((answer.tail_flags, answer.tail_name), (0, None));
+    }
+
+    #[test]
+    fn a_removal_notice_has_the_target_as_its_own_attacker_and_no_changes() {
+        let answer = parse_answer(&bytes(REMOVAL), 0, 836).expect("an answer");
+        assert_eq!(answer.request, 700);
+        assert_eq!(answer.attacker, BOSS);
+        let [record] = &answer.hits[..] else {
+            panic!("expected one record, got {:?}", answer.hits);
+        };
+        assert_eq!((&record.target, record.state), (&BOSS, 2));
+        assert_eq!(record.health_change(), None);
+    }
+
+    #[test]
+    fn an_answer_without_hits_can_list_an_effect() {
+        let answer = parse_answer(&bytes(EFFECT_ONLY), 0, 438).expect("an answer");
+        assert_eq!(answer.request, 979);
+        assert!(answer.hits.is_empty());
+        assert_eq!(
+            answer.effects,
+            vec![Effect {
+                unit: character("1076"),
+                amount: 22_360.0
+            }]
+        );
+    }
+
+    #[test]
+    fn an_answer_must_fit_its_bits_exactly() {
+        let data = bytes(ONE_HIT);
+        assert_eq!(parse_answer(&data, 0, 932), None);
+        assert_eq!(parse_answer(&data, 0, 934), None);
+        assert_eq!(parse_answer(&data, 1, 932), None);
+        assert_eq!(parse_answer(&[0u8; 64], 0, 298), None);
+    }
+
+    fn sample_answer() -> HitAnswer {
+        HitAnswer {
+            request: 77,
+            attacker: character("1078"),
+            hits: vec![
+                HitRecord {
+                    target: Unit::Entity {
+                        id: [1, 2, 3, 4],
+                        group: 2,
+                        member: 1,
+                        extra: 0,
+                    },
+                    health_left: 1.0,
+                    state: 1,
+                    flag: 1,
+                    changes: vec![
+                        Change {
+                            key: HEALTH_KEY,
+                            value: -128_678,
+                        },
+                        Change {
+                            key: 1055,
+                            value: 22,
+                        },
+                    ],
+                },
+                HitRecord {
+                    target: character("1036"),
+                    health_left: 9000.5,
+                    state: 0,
+                    flag: 0,
+                    changes: Vec::new(),
+                },
+            ],
+            effects: vec![Effect {
+                unit: character("1078"),
+                amount: 12.5,
+            }],
+            server_seconds: 123.25,
+            tail_flags: 6,
+            tail_name: Some("1090".to_owned()),
+        }
+    }
+
+    #[test]
+    fn synthetic_answers_read_back() {
+        let answer = sample_answer();
+        let (data, bits) = synth_answer(&answer);
+        assert_eq!(parse_answer(&data, 0, bits), Some(answer));
+    }
+
+    #[test]
+    fn a_report_gives_its_request_and_three_numbers_per_hit() {
+        let report = HitReport {
+            request: 651,
+            claims: vec![
+                Claim {
+                    damage: 2179.0,
+                    health_before: 552_091.0,
+                    max_health: 564_229.0,
+                },
+                Claim {
+                    damage: 49.0,
+                    health_before: 30_755.0,
+                    max_health: 34_240.0,
+                },
+            ],
+        };
+        let (data, bits) = synth_report(&report);
+        assert_eq!(parse_report(&data, 0, bits), Some(report));
+        // Without the type name in its place it is some other call.
+        assert_eq!(parse_report(&data, 8, bits - 8), None);
+    }
+
+    fn message(sender: Sender, (data, bit_len): (Vec<u8>, usize)) -> Message {
+        Message {
+            sender,
+            channel: 3,
+            reliable: true,
+            control: false,
+            open: false,
+            close: false,
+            has_exports: false,
+            data,
+            bit_len,
+        }
+    }
+
+    #[test]
+    fn hits_are_found_among_the_calls_of_a_message() {
+        let answer = sample_answer();
+        let (arguments, bits) = synth_answer(&answer);
+        // Another call first, then the answer, numbered as in the game.
+        let block = synth_call_block(256, &[(17, &[0xff], 5), (150, &arguments, bits)]);
+        assert_eq!(
+            read(&message(Sender::Server, block.clone())),
+            vec![HitMessage::Answer(answer)]
+        );
+        // The same bits from the client are not an answer.
+        assert!(read(&message(Sender::Client, block)).is_empty());
+
+        let report = HitReport {
+            request: 9,
+            claims: vec![Claim {
+                damage: 1.0,
+                health_before: 2.0,
+                max_health: 3.0,
+            }],
+        };
+        let (arguments, bits) = synth_report(&report);
+        let block = synth_call_block(256, &[(101, &arguments, bits)]);
+        assert_eq!(
+            read(&message(Sender::Client, block)),
+            vec![HitMessage::Report(report)]
+        );
+    }
+}

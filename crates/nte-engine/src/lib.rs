@@ -11,6 +11,7 @@ mod clock;
 mod combat;
 mod diagnostics;
 mod engine;
+mod hits;
 mod location;
 mod model;
 mod names;
@@ -36,6 +37,7 @@ pub use combat::{
 };
 pub use diagnostics::{diagnose, Diagnostics};
 pub use engine::{Engine, EngineConfig, EngineError, LiveOptions, PullReport};
+pub use hits::{read_hits, Hit, HitCounts, HitList, HitTracker, Unit};
 pub use location::{instance_category, instance_name, Location, LocationTracker, Place};
 pub use model::{
     FlowStat, Mode, PacketDetail, PacketSummary, PollResult, RateBucket, Stats, Status,

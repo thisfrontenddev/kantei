@@ -16,6 +16,7 @@
 //! [`signal`] reads both from a whole client message. Deciding when a fight
 //! starts and ends from them is the engine's job.
 
+use crate::hits::HIT_REPORT_TYPE;
 use crate::scan::find_fstring;
 use crate::unreal::{calls, content_blocks, Block, Message, Sender};
 
@@ -28,8 +29,6 @@ const FIGHT_STATE_LIMIT: u32 = 900;
 /// Bits of a block holding the fight state call alone: its number (10), the
 /// length of its argument (8) and the argument (1).
 const FIGHT_STATE_BLOCK_BITS: usize = 19;
-/// A type name in the arguments of every hit report.
-const HIT_REPORT_TYPE: &str = "FCharacterForNet";
 /// No hit report is shorter than this many bits; smaller messages are not searched.
 const HIT_REPORT_MIN_BITS: usize = 1024;
 
