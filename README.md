@@ -33,32 +33,32 @@ Captures contain your account's traffic. They stay on this machine, and
 
 ## What works today
 
-| Area                                                                                             | State                                                                                                                                                                                                                    |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Live capture of the game's UDP/TCP traffic (IPv4)                                                | Built; needs administrator rights                                                                                                                                                                                        |
-| Game-only filtering (by the ports `HTGame.exe` owns)                                             | Built                                                                                                                                                                                                                    |
-| Capture files (`.pcap`, opens in Wireshark) and session history                                  | Built                                                                                                                                                                                                                    |
-| Packet table, hex view, bit-shifted string finder, traffic chart                                 | Built                                                                                                                                                                                                                    |
-| Overlay over the game: in combat or not, and where you are                                       | Built, on by default; see "Overlay" for what was checked                                                                                                                                                                 |
-| Location: open world, or which instance and difficulty (`nte fights`, overlay, fight log)        | Works live for a Console instance (Clock Tricks, Sculpture Gallery); a "Beyond the Rails" stage was read live on entering, but no fight there has been seen live yet                                                     |
-| Pull-history request recognizer                                                                  | Matched 80 of 80 pages in a real capture                                                                                                                                                                                 |
-| Pull-history decoder (`nte pulls`)                                                               | Decodes 80 of 80 real pages; see caveats below                                                                                                                                                                           |
-| Pull-history page count (how many pages the game lists)                                          | Confirmed: 475 announced, 475 pages paged                                                                                                                                                                                |
-| Stored pull history, merged across captures, updated live                                        | Built; stored 475 pages live in a real capture                                                                                                                                                                           |
-| Pulls page: history, pity and Points Gift counters                                               | Built; shows the stored history                                                                                                                                                                                          |
-| Automatic capture while the game runs (Settings)                                                 | Run with the game: starts on launch, ends on exit                                                                                                                                                                        |
-| Start with Windows, notification-area icon, single copy                                          | Built; the sign-in task is **untested**                                                                                                                                                                                  |
-| The game's own board counters (pity, Points Gift, roll totals)                                   | Decoded and shown on Pulls; read from 2 logins, no roll between                                                                                                                                                          |
-| Mystery Box request recognizer                                                                   | From community notes, **unverified**                                                                                                                                                                                     |
-| Game channel framing: packets, messages, remote calls (`nte calls`)                              | Built; 11,072 of 11,076 real packets split exactly                                                                                                                                                                       |
-| In combat or not (`nte fights`, header indicator during a capture)                               | Works live: the running app saw real fights start and end as they happened. In one instance fight the game sent no enter call, and the fight was noticed at its first hit instead                                        |
-| Record fights (debug setting: a screen recording per fight, plus a fight log)                    | Works: the installed app recorded a real fight from its first hit to 3 s after its end                                                                                                                                   |
-| Hits: who hit whom, damage, health left, max health (`nte hits`)                                 | Decoded from capture files: all 1,251 server answers in six captures read to the last bit, and six numbers read off a fight video match. Not in the running app yet                                                      |
-| Skill behind a hit: the animation section the attacker started last (`nte hits`, "after" column) | Decoded from capture files and linked to hits by time. Every player hit in five captures gets one, 90% in the eight-character one. It is the game's section name (`Skill2`, `PowerSkill1`), not the skill's display name |
-| Overlay combat log: one section per fight with key presses and hold times, skill calls and hits | Works live: see "Overlay" |
-| Character kits: the game's ability texts and damage ratios (`nte kit`) | Generated from the game data for 35 characters; Nitsa and one other have no English text in it yet |
-| Combat: critical hits, element, attribute changes                                                | Found in the traffic or not looked for, **not decoded**                                                                                                                                                                  |
-| Damage meter, HUD, build simulation                                                              | Not started                                                                                                                                                                                                              |
+| Area                                                                                                                                 | State                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Live capture of the game's UDP/TCP traffic (IPv4)                                                                                    | Built; needs administrator rights                                                                                                                                                                                        |
+| Game-only filtering (by the ports `HTGame.exe` owns)                                                                                 | Built                                                                                                                                                                                                                    |
+| Capture files (`.pcap`, opens in Wireshark) and session history                                                                      | Built                                                                                                                                                                                                                    |
+| Packet table, hex view, bit-shifted string finder, traffic chart                                                                     | Built                                                                                                                                                                                                                    |
+| Overlay over the game: in combat or not, and where you are                                                                           | Built, on by default; see "Overlay" for what was checked                                                                                                                                                                 |
+| Location: open world, or which instance and difficulty (`nte fights`, overlay, fight log)                                            | Works live for a Console instance (Clock Tricks, Sculpture Gallery); a "Beyond the Rails" stage was read live on entering, but no fight there has been seen live yet                                                     |
+| Pull-history request recognizer                                                                                                      | Matched 80 of 80 pages in a real capture                                                                                                                                                                                 |
+| Pull-history decoder (`nte pulls`)                                                                                                   | Decodes 80 of 80 real pages; see caveats below                                                                                                                                                                           |
+| Pull-history page count (how many pages the game lists)                                                                              | Confirmed: 475 announced, 475 pages paged                                                                                                                                                                                |
+| Stored pull history, merged across captures, updated live                                                                            | Built; stored 475 pages live in a real capture                                                                                                                                                                           |
+| Pulls page: history, pity and Points Gift counters                                                                                   | Built; shows the stored history                                                                                                                                                                                          |
+| Automatic capture while the game runs (Settings)                                                                                     | Run with the game: starts on launch, ends on exit                                                                                                                                                                        |
+| Start with Windows, notification-area icon, single copy                                                                              | Built; the sign-in task is **untested**                                                                                                                                                                                  |
+| The game's own board counters (pity, Points Gift, roll totals)                                                                       | Decoded and shown on Pulls; read from 2 logins, no roll between                                                                                                                                                          |
+| Mystery Box request recognizer                                                                                                       | From community notes, **unverified**                                                                                                                                                                                     |
+| Game channel framing: packets, messages, remote calls (`nte calls`)                                                                  | Built; 11,072 of 11,076 real packets split exactly                                                                                                                                                                       |
+| In combat or not (`nte fights`, header indicator during a capture)                                                                   | Works live: the running app saw real fights start and end as they happened. In one instance fight the game sent no enter call, and the fight was noticed at its first hit instead                                        |
+| Record fights (debug setting: a screen recording per fight, plus a fight log)                                                        | Works: the installed app recorded a real fight from its first hit to 3 s after its end                                                                                                                                   |
+| Hits: who hit whom, damage, health left, max health (`nte hits`)                                                                     | Decoded from capture files: all 1,251 server answers in six captures read to the last bit, and six numbers read off a fight video match. Not in the running app yet                                                      |
+| Skill behind a hit: the animation section the attacker started last (`nte hits`, "after" column)                                     | Decoded from capture files and linked to hits by time. Every player hit in five captures gets one, 90% in the eight-character one. It is the game's section name (`Skill2`, `PowerSkill1`), not the skill's display name |
+| Overlay combat log: one section per fight with key presses and hold times, skill calls and hits (also `recordings/fight-*.log.json`) | Works live: see "Overlay"                                                                                                                                                                                                |
+| Character kits: the game's ability texts and damage ratios (`nte kit`)                                                               | Generated from the game data for 35 characters; Nitsa and one other have no English text in it yet                                                                                                                       |
+| Combat: critical hits, element, attribute changes                                                                                    | Found in the traffic or not looked for, **not decoded**                                                                                                                                                                  |
+| Damage meter, HUD, build simulation                                                                                                  | Not started                                                                                                                                                                                                              |
 
 "Load sample" in the app, and `nte sample`, produce **synthetic** traffic for
 trying the interface. It is not game data.
@@ -635,11 +635,11 @@ the app read from the network next to what happened on screen:
 A line of the combat log is one of three things, told apart by the bar on
 its left:
 
-| Bar | Line | Where it comes from |
-| --- | --- | --- |
-| grey | a key press, with its hold time | this machine's keyboard and mouse |
-| orange | a skill call: character and animation section | the game client's message to the server |
-| blue | a hit: attacker, target, damage, and the section it is filed under | the server's answer |
+| Bar    | Line                                                               | Where it comes from                     |
+| ------ | ------------------------------------------------------------------ | --------------------------------------- |
+| grey   | a key press, with its hold time                                    | this machine's keyboard and mouse       |
+| orange | a skill call: character and animation section                      | the game client's message to the server |
+| blue   | a hit: attacker, target, damage, and the section it is filed under | the server's answer                     |
 
 A fight's section also takes the key presses and skill calls of the 2
 seconds before the fight started, since the first hit follows the input
@@ -648,14 +648,14 @@ hits dealt by your characters only.
 
 #### Inputs
 
-| Key | Shown as |
-| --- | --- |
-| Left mouse button | Basic attack; "held" from 0.3 s, which is the branch attack |
-| Right mouse button, Left Shift | Dodge |
-| E | Skill (the game's Redirect Skill) |
-| R | Ultimate |
-| 1 to 4 | Switch |
-| Q, Space | no label |
+| Key                            | Shown as                                                    |
+| ------------------------------ | ----------------------------------------------------------- |
+| Left mouse button              | Basic attack; "held" from 0.3 s, which is the branch attack |
+| Right mouse button, Left Shift | Dodge                                                       |
+| E                              | Skill (the game's Redirect Skill)                           |
+| R                              | Ultimate                                                    |
+| 1 to 4                         | Switch                                                      |
+| Q, Space                       | no label                                                    |
 
 - These are the game's default bindings as its player described them. A
   press is logged whatever the game does with it: the log shows the key, and
@@ -693,15 +693,39 @@ Checked on 27 December 2026 with the installed app and the game running:
   status at the top centre ("Out of combat", "Open world"), combat on the
   left ("No fight yet in this capture"), inputs at the bottom centre;
 - the inputs panel listed real presses with their hold times (Space 0.15 s,
-  L Shift 2.14 s shown as held, LMB 0.11 s).
+  L Shift 2.14 s shown as held, LMB 0.11 s);
+- twice the app logged "overlay hidden" and, a few seconds later, "the game
+  is in front: overlay shown": the game lost and regained the front. Which
+  window took it was not observed;
+- the first fight after the install (20 s, open world, Zankou alone) filled
+  a combat section live: 53 key presses, 27 skill calls and 105 hits, 99 of
+  them dealt by the player for 737,697 damage. Its `.log.json` was written
+  beside the video;
+- a frame of that fight's video shows all three panels: "In combat · 12 s"
+  with "REC", the LMB key lit, and the combat section with key, client and
+  server lines in order.
+
+What that log shows when read with Zankou's kit (`nte kit Zankou`):
+
+| Time    | Input           | Call                                | Hits                                               | Kit                                                                                                                                                                                           |
+| ------- | --------------- | ----------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| −0.14 s | LMB held 0.96 s | `Melee1`, then `Branch1` at +0.34 s | 2 under `Melee1`, then 2,207, 2,279, 2,279         | "Hold Basic Attack during the 1st or 2nd stage of Wildfire … to trigger Flickering Shadow", ratio `{0}% *3 + {1}%`: three near-equal hits. The fourth part did not land before the next input |
+| +0.83 s | E, 0.13 s       | `PowerSkill1`                       | 3,864, 3,985, 3,985, 3,985, then 2,385 and 175,784 | Sanguine Dash, ratio `{0}% *4 + {1}%`: four near-equal hits. The 175,784 is not explained by the ratio text                                                                                   |
+| +2.51 s | LMB held 1.43 s | `MagicMeleePre`, then `branch2`     | 7 under `branch2`                                  | Illusion Form after the skill; held basic attack is Moonfall there. Two of the seven (505 and 831) look like Heartwrench ticks filed under the running section                                |
+
+So a held left click reads as one long key line followed by a `Branch`
+call, and the skill key as a `PowerSkill` call 0.03 s after the press. The
+wire's `branch2` is spelled `MagicBranch` in the kit's effect names: the
+match between the two is by reading, not exact.
 
 Checked in a browser on simulated data only: dragging with Alt (a panel
 dragged into a corner stops 10 px from both edges; without Alt a drag moves
 nothing), and the positions surviving a reload.
 
-Not checked: dragging over the real game, the overlay hiding when another
-window comes to the front, what it costs in frame rate, and whether the
-game's anti-cheat minds the key-state reading.
+Not checked: dragging over the real game, what the overlay costs in frame
+rate, and whether the game's anti-cheat minds the key-state reading. At
+2560×1440 the inputs panel's default place overlaps the row of icons above
+the game's health bar; it can be moved.
 
 ### Recording fights
 
@@ -1016,12 +1040,12 @@ subtree, without its history (one squashed commit per update).
 `nte tables` (crate `nte-gamedata`) reads the folder and writes the tables
 the app embeds, in `crates/nte-engine/data`:
 
-| File             | Holds                                               | From                                                                                                                                         |
-| ---------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `names.json`     | name and rank of characters, arcs, items and boards | `Character/DT_Character`, `Fork/DT_ForkItemData`, `Inventory/DT_ItemConfig`, `Inventory/DT_ItemQuality`, `Monopoly/DT_MonopolyCellDataTable` |
-| `instances.json` | name and kind of instances                          | `CloneSystem/CloneSystemDataTable`, `CloneSystem/DT_CloneOverviewRow`, text table `ST_AbyssBattle`                                           |
-| `source.json`    | game version and language the two were made from    | the folder's README                                                                                                                          |
-| `kits.json` | what each character's abilities do, their damage ratios, the glossary terms they use, and the Esper Cycle reactions | `Character/DT_CharacterAbilityConfig`, `Skill/DT_GameplayAbilityTipsData`, `NounsExplanation/DT_NounsExplanation`, `Character/DT_Character`, `Reaction/DT_ReactionElementTypeData`, `Reaction/DT_ReactionDetailUIData` |
+| File             | Holds                                                                                                               | From                                                                                                                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `names.json`     | name and rank of characters, arcs, items and boards                                                                 | `Character/DT_Character`, `Fork/DT_ForkItemData`, `Inventory/DT_ItemConfig`, `Inventory/DT_ItemQuality`, `Monopoly/DT_MonopolyCellDataTable`                                                                           |
+| `instances.json` | name and kind of instances                                                                                          | `CloneSystem/CloneSystemDataTable`, `CloneSystem/DT_CloneOverviewRow`, text table `ST_AbyssBattle`                                                                                                                     |
+| `source.json`    | game version and language the two were made from                                                                    | the folder's README                                                                                                                                                                                                    |
+| `kits.json`      | what each character's abilities do, their damage ratios, the glossary terms they use, and the Esper Cycle reactions | `Character/DT_CharacterAbilityConfig`, `Skill/DT_GameplayAbilityTipsData`, `NounsExplanation/DT_NounsExplanation`, `Character/DT_Character`, `Reaction/DT_ReactionElementTypeData`, `Reaction/DT_ReactionDetailUIData` |
 
 Every name is resolved through `Localization/en/game.json`
 (`--language` picks another). The files are written one id per line in a
