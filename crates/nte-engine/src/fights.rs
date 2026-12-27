@@ -1,0 +1,991 @@
+//! The history of fights: every fight's record, kept in the database.
+//!
+//! The capture thread stores a fight when it is over ([`keep`]). What is
+//! stored is the record the overlay's log made of it
+//! ([`crate::combat_log::FightLog`]), as JSON in two parts: the timeline,
+//! and a summary with everything else, which is all a list needs. Logs that
+//! older builds wrote to `recordings/fight-*.log.json` are taken in once
+//! ([`import`]).
+//!
+//! # Reading a fight again
+//!
+//! A record holds attack and enemy names, and who a hit counts for, as they
+//! were read at the time. [`reread`] works them out anew from the capture
+//! the fight was seen in: the file goes through the same trackers as live
+//! traffic, and its hits and skill calls go into a new [`CombatLog`] between
+//! the fight's stored start and end. Two things only the live run knows are
+//! taken from the stored record: the key presses, and when the game hid its
+//! interface. A reading that finds fewer hits than are stored is turned
+//! down (see [`merge`]).
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use nte_capture::Direction;
+use nte_protocol::unreal::Sender;
+use nte_store::{FightRow, NewFight, Store};
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::calls::read_udp;
+use crate::clock;
+use crate::combat::{Fight, FightStart};
+use crate::combat_log::{CombatLog, Entry, FightLog, What, LEAD_US, TAIL_US};
+use crate::engine::{infer_local_ip, EngineError};
+use crate::hits::{Hit, HitTracker, Owner, SkillRef};
+use crate::location::{LocationTracker, Place};
+use crate::names::Names;
+
+/// What one enemy took from the player's characters in a fight.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnemyTaken {
+    pub name: String,
+    pub damage: i64,
+    pub hits: u32,
+    /// One of those hits defeated it.
+    pub defeated: bool,
+}
+
+/// The enemies the player's characters damaged, most damage first.
+pub fn enemies(entries: &[Entry]) -> Vec<EnemyTaken> {
+    let mut enemies: Vec<EnemyTaken> = Vec::new();
+    for entry in entries {
+        let What::Hit {
+            target,
+            damage,
+            defeated,
+            by_player: true,
+            ..
+        } = &entry.what
+        else {
+            continue;
+        };
+        let index = enemies
+            .iter()
+            .position(|enemy| enemy.name == *target)
+            .unwrap_or_else(|| {
+                enemies.push(EnemyTaken {
+                    name: target.clone(),
+                    damage: 0,
+                    hits: 0,
+                    defeated: false,
+                });
+                enemies.len() - 1
+            });
+        let enemy = &mut enemies[index];
+        enemy.damage += damage;
+        enemy.hits += 1;
+        enemy.defeated |= defeated;
+    }
+    enemies.sort_by_key(|enemy| std::cmp::Reverse(enemy.damage));
+    enemies
+}
+
+/// One stored fight, as a list shows it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredFight {
+    pub id: i64,
+    /// The capture it was seen in, when that is known.
+    pub session_id: Option<i64>,
+    /// When it was last read again from that capture.
+    pub reread_at_us: Option<i64>,
+    /// The fight's record ([`FightLog`]) without its entries, plus
+    /// `enemies` ([`EnemyTaken`]).
+    pub fight: Value,
+}
+
+/// The stored fights, newest first.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FightList {
+    /// Changes whenever a stored fight does.
+    pub revision: String,
+    /// How many are stored; the list may hold fewer.
+    pub total: i64,
+    pub fights: Vec<StoredFight>,
+}
+
+/// Everything stored about one fight.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FightDetail {
+    #[serde(flatten)]
+    pub stored: StoredFight,
+    /// The fight's timeline: a list of [`Entry`].
+    pub entries: Value,
+    /// Its video is there to be opened.
+    pub video_exists: bool,
+    /// Path of the capture it was seen in, when the file is still there.
+    pub capture: Option<String>,
+}
+
+/// A fight that was read again: what was stored, and what is now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reread {
+    pub id: i64,
+    pub started_at_us: i64,
+    pub hits_before: u32,
+    pub hits_after: u32,
+    pub damage_before: i64,
+    pub damage_after: i64,
+}
+
+/// A fight that could not be read again; its record is as it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotReread {
+    pub id: i64,
+    pub started_at_us: i64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RereadReport {
+    pub read: Vec<Reread>,
+    pub failed: Vec<NotReread>,
+}
+
+/// A record as its two stored texts: the summary and the timeline.
+fn texts(fight: &FightLog) -> Result<(String, String), serde_json::Error> {
+    let mut summary = serde_json::to_value(fight)?;
+    if let Some(fields) = summary.as_object_mut() {
+        fields.remove("entries");
+        fields.insert(
+            "enemies".to_owned(),
+            serde_json::to_value(enemies(&fight.entries))?,
+        );
+    }
+    Ok((summary.to_string(), serde_json::to_string(&fight.entries)?))
+}
+
+/// The record two stored texts hold.
+fn record(summary: &str, entries: &str) -> Result<FightLog, serde_json::Error> {
+    let mut whole: Value = serde_json::from_str(summary)?;
+    whole["entries"] = serde_json::from_str(entries)?;
+    serde_json::from_value(whole)
+}
+
+fn json_error(error: serde_json::Error) -> EngineError {
+    EngineError::Io(error.into())
+}
+
+/// Store a fight that is over. False when it is stored already.
+pub(crate) fn keep(
+    store: &Store,
+    session_id: Option<i64>,
+    fight: &FightLog,
+) -> Result<bool, EngineError> {
+    let (summary, entries) = texts(fight).map_err(json_error)?;
+    Ok(store.add_fight(
+        &NewFight {
+            started_at_us: fight.started_at_us,
+            ended_at_us: fight.ended_at_us,
+            session_id,
+            summary,
+            entries,
+        },
+        clock::now_us(),
+    )?)
+}
+
+/// The video of each fight listed in `fights.jsonl`, by the fight's start.
+fn listed_videos(recordings: &Path) -> HashMap<i64, String> {
+    let text = fs::read_to_string(recordings.join(crate::recorder::LOG_NAME)).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| {
+            let line: Value = serde_json::from_str(line).ok()?;
+            Some((
+                line["startedAtUs"].as_i64()?,
+                line["video"].as_str()?.to_owned(),
+            ))
+        })
+        .collect()
+}
+
+/// Take in the fight logs older builds wrote next to the videos. Fights
+/// stored already are left alone, so this can run any number of times.
+pub(crate) fn import(store: &Store, recordings: &Path) -> Result<u32, EngineError> {
+    let Ok(directory) = fs::read_dir(recordings) else {
+        // Nothing was ever recorded.
+        return Ok(0);
+    };
+    let videos = listed_videos(recordings);
+    let mut added = 0;
+    for file in directory.flatten() {
+        let name = file.file_name().to_string_lossy().into_owned();
+        let Some(stem) = name
+            .strip_suffix(".log.json")
+            .filter(|stem| stem.starts_with("fight-"))
+        else {
+            continue;
+        };
+        let read = fs::read_to_string(file.path())
+            .map_err(|e| e.to_string())
+            .and_then(|text| serde_json::from_str::<FightLog>(&text).map_err(|e| e.to_string()));
+        let mut fight = match read {
+            Ok(fight) => fight,
+            Err(error) => {
+                // One damaged file does not hide the others.
+                tracing::warn!("could not read the fight log {name}: {error}");
+                continue;
+            }
+        };
+        if fight.video.is_none() {
+            let own = format!("{stem}.mkv");
+            fight.video = videos
+                .get(&fight.started_at_us)
+                .cloned()
+                .or_else(|| recordings.join(&own).is_file().then_some(own));
+        }
+        for entry in &mut fight.entries {
+            // The oldest logs have the section only.
+            if let What::Hit {
+                dealt_by, after, ..
+            } = &mut entry.what
+            {
+                if dealt_by.is_none() {
+                    dealt_by.clone_from(after);
+                }
+            }
+        }
+        let session = store.session_at(fight.started_at_us)?;
+        added += u32::from(keep(store, session, &fight)?);
+    }
+    Ok(added)
+}
+
+fn stored(row: FightRow) -> Result<StoredFight, EngineError> {
+    Ok(StoredFight {
+        id: row.id,
+        session_id: row.session_id,
+        reread_at_us: row.reread_at_us,
+        fight: serde_json::from_str(&row.summary).map_err(json_error)?,
+    })
+}
+
+/// The latest `limit` fights, or `None` when nothing changed since the list
+/// with the revision `known`.
+pub(crate) fn list(
+    store: &Store,
+    limit: usize,
+    known: Option<&str>,
+) -> Result<Option<FightList>, EngineError> {
+    let (total, saved_at_us) = store.fights_state()?;
+    let revision = format!("{total}-{saved_at_us}");
+    if known == Some(revision.as_str()) {
+        return Ok(None);
+    }
+    Ok(Some(FightList {
+        revision,
+        total,
+        fights: store
+            .fights(limit)?
+            .into_iter()
+            .map(stored)
+            .collect::<Result<_, _>>()?,
+    }))
+}
+
+/// A fight's video, when it has one and the file is there. The name comes
+/// from the database: only a plain file name in the recordings folder is
+/// taken.
+fn video_path(recordings: &Path, fight: &Value) -> Option<PathBuf> {
+    let name = Path::new(fight["video"].as_str()?);
+    let mut parts = name.components();
+    let plain = matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none();
+    let is_video = name.extension().is_some_and(|extension| extension == "mkv");
+    let path = recordings.join(name);
+    (plain && is_video && path.is_file()).then_some(path)
+}
+
+pub(crate) fn video(
+    store: &Store,
+    recordings: &Path,
+    id: i64,
+) -> Result<Option<PathBuf>, EngineError> {
+    let Some((row, _)) = store.fight(id)? else {
+        return Err(EngineError::UnknownFight(id));
+    };
+    Ok(video_path(recordings, &stored(row)?.fight))
+}
+
+pub(crate) fn detail(
+    store: &Store,
+    recordings: &Path,
+    id: i64,
+) -> Result<FightDetail, EngineError> {
+    let (row, entries) = store.fight(id)?.ok_or(EngineError::UnknownFight(id))?;
+    let fight = stored(row)?;
+    let capture = match fight.session_id {
+        Some(session) => store.session(session)?.map(|session| session.pcap_path),
+        None => None,
+    };
+    Ok(FightDetail {
+        video_exists: video_path(recordings, &fight.fight).is_some(),
+        capture: capture.filter(|path| Path::new(path).is_file()),
+        entries: serde_json::from_str(&entries).map_err(json_error)?,
+        stored: fight,
+    })
+}
+
+/// What a capture file says about hits, skill calls and places.
+struct Reading {
+    /// The times of the first and last packet.
+    first_us: i64,
+    last_us: i64,
+    hits: Vec<Hit>,
+    skills: Vec<(u32, SkillRef)>,
+    owners: HashMap<u32, Owner>,
+    /// Each place the player was in, and since when.
+    places: Vec<(i64, Place)>,
+}
+
+/// Read a capture file the way the capture thread reads live traffic: every
+/// packet of the game, whichever server it goes to.
+fn read_capture(path: &Path) -> Result<Reading, EngineError> {
+    let packets = read_udp(path)?;
+    let local = infer_local_ip(packets.iter().map(|p| (*p.src.ip(), *p.dst.ip())));
+    let mut tracker = HitTracker::new();
+    let mut location = LocationTracker::new();
+    let mut reading = Reading {
+        first_us: packets.first().map_or(i64::MAX, |packet| packet.ts_us),
+        last_us: packets.last().map_or(i64::MIN, |packet| packet.ts_us),
+        hits: Vec::new(),
+        skills: Vec::new(),
+        owners: HashMap::new(),
+        places: Vec::new(),
+    };
+    for packet in &packets {
+        let direction = if Some(*packet.src.ip()) == local {
+            Direction::Outbound
+        } else {
+            Direction::Inbound
+        };
+        let sender = if direction == Direction::Outbound {
+            Sender::Client
+        } else {
+            Sender::Server
+        };
+        reading
+            .hits
+            .extend(tracker.offer(packet.ts_us, sender, &packet.payload));
+        reading.skills.extend(tracker.take_skill_uses());
+        if direction != Direction::Outbound {
+            if let Some(at) = location.offer(packet.ts_us, packet.src, &packet.payload) {
+                reading.places.push((packet.ts_us, at.place.clone()));
+            }
+        }
+    }
+    // With the whole file read, every character's part is as well known as
+    // it will be: link again the hits that came before it was.
+    reading.owners = tracker.owners();
+    for hit in &mut reading.hits {
+        if let Some(skill) = tracker.skill_with(&reading.owners, hit) {
+            hit.skill = Some(skill);
+        }
+    }
+    Ok(reading)
+}
+
+/// Something that goes into the new record, in the order of time.
+enum Event<'a> {
+    Skill(u32, &'a SkillRef),
+    Hit(&'a Hit),
+    Interface(bool),
+}
+
+/// When a stored fight ended, for the few that never saw their end.
+fn end_of(fight: &FightLog) -> i64 {
+    fight.ended_at_us.unwrap_or_else(|| {
+        fight
+            .entries
+            .last()
+            .map_or(fight.started_at_us, |entry| entry.at_us)
+    })
+}
+
+/// Make the records of `fights` anew from one capture's reading. `fights`
+/// are that capture's, oldest first; the result is in the same order.
+///
+/// Every hit of the capture is offered, those outside the fights too: they
+/// count where enemies are numbered, as they did live.
+fn replay(names: &Names, reading: &Reading, fights: &[&FightLog]) -> Vec<FightLog> {
+    let mut log = CombatLog::new(names.clone());
+    log.set_owners(&reading.owners);
+    let mut hits = reading.hits.iter().peekable();
+    let mut ended_before = i64::MIN;
+    let mut records = Vec::with_capacity(fights.len());
+    for (index, old) in fights.iter().enumerate() {
+        let (start, end) = (old.started_at_us, end_of(old));
+        while let Some(hit) = hits.next_if(|hit| hit.at_us < start) {
+            log.hit(hit);
+        }
+
+        let mut events: Vec<(i64, Event)> = Vec::new();
+        for entry in &old.entries {
+            if let What::Interface { shown } = entry.what {
+                events.push((entry.at_us, Event::Interface(shown)));
+            }
+        }
+        // Hidden from the start on: the first thing noted is its return, or
+        // nothing is.
+        let hidden = match events.first() {
+            Some((_, Event::Interface(shown))) => *shown,
+            _ => old.paused_us > 0,
+        };
+        let from = ended_before.max(start - LEAD_US);
+        events.extend(
+            reading
+                .skills
+                .iter()
+                .filter(|(_, skill)| skill.at_us >= from && skill.at_us < end)
+                .map(|(part, skill)| (skill.at_us, Event::Skill(*part, skill))),
+        );
+        while let Some(hit) = hits.next_if(|hit| hit.at_us < end) {
+            events.push((hit.at_us, Event::Hit(hit)));
+        }
+        events.sort_by_key(|&(at_us, _)| at_us);
+
+        let place = reading
+            .places
+            .iter()
+            .rev()
+            .find(|(since, _)| *since <= start)
+            .map(|(_, place)| place.clone());
+        let mut fight = Fight {
+            started_at_us: start,
+            started_by: FightStart::StateCall,
+            ended_at_us: None,
+            ended_by: None,
+            hit_reports: 0,
+            first_hit_us: None,
+            last_hit_us: None,
+        };
+        log.interface(start, !hidden);
+        log.fight_started(&fight, place);
+        for (at_us, event) in events {
+            match event {
+                Event::Skill(part, skill) => log.skill(part, skill),
+                Event::Hit(hit) => log.hit(hit),
+                Event::Interface(shown) => log.interface(at_us, shown),
+            }
+        }
+        fight.ended_at_us = Some(end);
+        log.fight_ended(&fight);
+        // Answers that came after the end, unless the next fight was on.
+        let next = fights
+            .get(index + 1)
+            .map_or(i64::MAX, |next| next.started_at_us);
+        while let Some(hit) = hits.next_if(|hit| hit.at_us <= end + TAIL_US && hit.at_us < next) {
+            log.hit(hit);
+        }
+        ended_before = end;
+        records.extend(log.newest());
+    }
+    records
+}
+
+fn count(fight: &FightLog, kind: fn(&What) -> bool) -> usize {
+    fight
+        .entries
+        .iter()
+        .filter(|entry| kind(&entry.what))
+        .count()
+}
+
+/// Complete a new reading of a fight with what only the live run knows.
+///
+/// A reading that finds fewer hits than are stored, or no skill call where
+/// some are, is turned down: the decoders follow the current game version,
+/// and a capture of an older one may no longer be read in full.
+fn merge(old: &FightLog, mut new: FightLog) -> Result<FightLog, String> {
+    let is_hit = |what: &What| matches!(what, What::Hit { .. });
+    let is_skill = |what: &What| matches!(what, What::Skill { .. });
+    let (had, found) = (count(old, is_hit), count(&new, is_hit));
+    if found < had {
+        return Err(format!(
+            "the capture now gives {found} hits where {had} are stored"
+        ));
+    }
+    if count(old, is_skill) > 0 && count(&new, is_skill) == 0 {
+        return Err("the capture now gives no skill calls where some are stored".to_owned());
+    }
+    for entry in &old.entries {
+        if let What::Input { .. } = entry.what {
+            new.insert(entry.clone());
+        }
+    }
+    new.index = old.index;
+    new.ended_at_us = old.ended_at_us;
+    new.place = new.place.or_else(|| old.place.clone());
+    new.video.clone_from(&old.video);
+    Ok(new)
+}
+
+/// Read stored fights again from their captures: the one named, or all.
+pub(crate) fn reread(
+    store: &Store,
+    names: &Names,
+    only: Option<i64>,
+) -> Result<RereadReport, EngineError> {
+    struct Old {
+        id: i64,
+        fight: FightLog,
+    }
+    let ids: Vec<i64> = match only {
+        Some(id) => vec![id],
+        None => store.fights(usize::MAX)?.iter().map(|row| row.id).collect(),
+    };
+    let mut report = RereadReport::default();
+    let mut by_session: HashMap<i64, Vec<Old>> = HashMap::new();
+
+    for id in ids {
+        let (row, entries) = store.fight(id)?.ok_or(EngineError::UnknownFight(id))?;
+        let started_at_us = row.started_at_us;
+        let session = match row.session_id {
+            Some(session) => Some(session),
+            None => store.session_at(started_at_us)?,
+        };
+        let old = record(&row.summary, &entries)
+            .map_err(|error| format!("its record could not be read: {error}"));
+        match (session, old) {
+            (Some(session), Ok(fight)) => {
+                by_session
+                    .entry(session)
+                    .or_default()
+                    .push(Old { id, fight });
+            }
+            (None, _) => report.failed.push(NotReread {
+                id,
+                started_at_us,
+                reason: "the capture it was seen in is not known".to_owned(),
+            }),
+            (_, Err(reason)) => report.failed.push(NotReread {
+                id,
+                started_at_us,
+                reason,
+            }),
+        }
+    }
+
+    for (session, mut olds) in by_session {
+        olds.sort_by_key(|old| old.fight.started_at_us);
+        let reading = match store.session(session)? {
+            Some(row) => read_capture(Path::new(&row.pcap_path))
+                .map_err(|error| format!("its capture could not be read: {error}")),
+            None => Err("the capture it was seen in is not known".to_owned()),
+        };
+        let results: Vec<Result<FightLog, String>> = match &reading {
+            Err(reason) => olds.iter().map(|_| Err(reason.clone())).collect(),
+            Ok(reading) => {
+                let fights: Vec<&FightLog> = olds.iter().map(|old| &old.fight).collect();
+                replay(names, reading, &fights)
+                    .into_iter()
+                    .zip(&fights)
+                    .map(|(new, old)| {
+                        if reading.first_us > old.started_at_us
+                            || reading.last_us < old.started_at_us
+                        {
+                            return Err("its capture does not hold the fight".to_owned());
+                        }
+                        merge(old, new)
+                    })
+                    .collect()
+            }
+        };
+        for (old, result) in olds.iter().zip(results) {
+            let started_at_us = old.fight.started_at_us;
+            match result {
+                Ok(new) => {
+                    let (summary, entries) = texts(&new).map_err(json_error)?;
+                    store.replace_fight(old.id, session, &summary, &entries, clock::now_us())?;
+                    report.read.push(Reread {
+                        id: old.id,
+                        started_at_us,
+                        hits_before: old.fight.hits,
+                        hits_after: new.hits,
+                        damage_before: old.fight.damage,
+                        damage_after: new.damage,
+                    });
+                }
+                Err(reason) => report.failed.push(NotReread {
+                    id: old.id,
+                    started_at_us,
+                    reason,
+                }),
+            }
+        }
+    }
+    report.read.sort_by_key(|fight| fight.started_at_us);
+    report.failed.sort_by_key(|fight| fight.started_at_us);
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Ipv4Addr, SocketAddrV4};
+
+    use nte_capture::packet::build_udp_ipv4;
+    use nte_capture::pcap::PcapWriter;
+    use nte_protocol::hits::{
+        synth_answer, synth_report, Change, Claim, HitAnswer, HitRecord, HitReport, Unit,
+        HEALTH_KEY,
+    };
+    use nte_protocol::skills::{synth_skill_use, START_CALL};
+    use nte_protocol::unreal::{synth_call_block, synth_packet, synth_part_call_block, SynthBunch};
+
+    use super::*;
+    use crate::engine::{Engine, EngineConfig};
+
+    const SECOND: i64 = 1_000_000;
+    /// 2026-12-27 12:00:00 UTC.
+    const NOON: i64 = 1_798_372_800 * SECOND;
+    /// Zankou's held attack, "Flickering Shadow" in his kit.
+    const BRANCH: u32 = 5253;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("nte-fights-test-{}-{name}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(path.join("recordings")).unwrap();
+            Self(path)
+        }
+
+        fn engine(&self) -> Engine {
+            Engine::new(EngineConfig::new(self.0.clone())).unwrap()
+        }
+
+        /// The database the engine uses, opened beside it.
+        fn store(&self) -> Store {
+            Store::open(&self.0.join("companion.sqlite")).unwrap()
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A capture file of a made-up session.
+    struct Capture {
+        frames: Vec<(i64, Vec<u8>)>,
+        counts: [u16; 2],
+        request: u32,
+    }
+
+    impl Capture {
+        fn new() -> Self {
+            Self {
+                frames: Vec::new(),
+                counts: [0; 2],
+                request: 0,
+            }
+        }
+
+        fn send(&mut self, at_us: i64, sender: Sender, channel: u32, block: (Vec<u8>, usize)) {
+            let client = SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 50), 51_000);
+            let server = SocketAddrV4::new(Ipv4Addr::new(203, 0, 113, 10), 30_000);
+            let end = usize::from(sender == Sender::Server);
+            self.counts[end] += 1;
+            let bunch = SynthBunch {
+                channel,
+                reliable: Some(self.counts[end]),
+                data: block.0,
+                data_bits: block.1,
+                ..SynthBunch::default()
+            };
+            let payload = synth_packet(sender, self.counts[end], 0, &[bunch]);
+            let frame = if sender == Sender::Client {
+                build_udp_ipv4(client, server, &payload)
+            } else {
+                build_udp_ipv4(server, client, &payload)
+            };
+            self.frames.push((at_us, frame));
+        }
+
+        fn skill(&mut self, at_us: i64, section: &str) {
+            let (arguments, bits) = synth_skill_use(9_000, Some(section));
+            let block = synth_part_call_block(409, 100, &[(START_CALL, &arguments, bits)]);
+            self.send(at_us, Sender::Client, 9, block);
+        }
+
+        /// Zankou hits a monster, reported at `at_us` and answered 50 ms
+        /// later.
+        fn hit(&mut self, at_us: i64, member: i32, damage: i32, effect: u32, defeated: bool) {
+            self.request += 1;
+            let (report, bits) = synth_report(&HitReport {
+                request: self.request,
+                effects: vec![effect],
+                claims: vec![Claim {
+                    damage: damage as f32,
+                    health_before: 9_000.0,
+                    max_health: 9_000.0,
+                }],
+            });
+            let block = synth_call_block(256, &[(101, &report, bits)]);
+            self.send(at_us, Sender::Client, 3, block);
+            let (answer, bits) = synth_answer(&HitAnswer {
+                request: self.request,
+                attacker: Unit::Character {
+                    id: "1036".to_owned(),
+                },
+                hits: vec![HitRecord {
+                    target: Unit::Entity {
+                        id: [7, 8, 9, 10],
+                        group: 0,
+                        member,
+                        extra: 0,
+                    },
+                    health_left: if defeated { 1.0 } else { 500.0 },
+                    state: u32::from(defeated),
+                    flag: 1,
+                    changes: vec![Change {
+                        key: HEALTH_KEY,
+                        value: -damage,
+                    }],
+                }],
+                effects: Vec::new(),
+                server_seconds: 100.0,
+                tail_flags: 0,
+                tail_name: None,
+            });
+            let block = synth_call_block(256, &[(150, &answer, bits)]);
+            self.send(at_us + 50_000, Sender::Server, 3, block);
+        }
+
+        fn write(&self, path: &Path) {
+            let mut writer = PcapWriter::new(fs::File::create(path).unwrap()).unwrap();
+            for (at_us, frame) in &self.frames {
+                writer.write_packet(*at_us, frame).unwrap();
+            }
+            writer.flush().unwrap();
+        }
+    }
+
+    /// The session of the tests: a hit outside fights, a fight from
+    /// 10 s to 14 s with two enemies, then one from 20 s to 21 s.
+    fn session() -> Capture {
+        let mut capture = Capture::new();
+        capture.hit(NOON + 2 * SECOND, 5, 40, BRANCH, false);
+        capture.skill(NOON + 9 * SECOND, "Branch1");
+        capture.hit(NOON + 10 * SECOND, 1, 2_000, BRANCH, false);
+        capture.hit(NOON + 11 * SECOND, 2, 700, BRANCH, true);
+        capture.hit(NOON + 13 * SECOND, 1, 3_000, BRANCH, false);
+        // Answered after the fight's end.
+        capture.hit(NOON + 14 * SECOND - 10_000, 1, 500, BRANCH, true);
+        capture.skill(NOON + 20 * SECOND, "Melee1");
+        capture.hit(NOON + 20 * SECOND, 1, 9, BRANCH, false);
+        capture
+    }
+
+    /// What a build that knew less wrote about the first fight.
+    fn old_log() -> Value {
+        serde_json::json!({
+            "index": 4,
+            "startedAtUs": NOON + 10 * SECOND,
+            "endedAtUs": NOON + 14 * SECOND,
+            "place": { "kind": "openWorld" },
+            "hits": 2,
+            "damage": 5_000,
+            "dealt": [{ "name": "Zankou", "damage": 5_000, "hits": 2 }],
+            "pausedUs": 1_500_000,
+            "pausedSinceUs": null,
+            "entries": [
+                { "atUs": NOON + 9 * SECOND - 60_000, "kind": "input", "key": "LMB",
+                  "action": "Basic attack", "heldUs": 600_000 },
+                { "atUs": NOON + 9 * SECOND, "kind": "skill", "part": 9_000,
+                  "character": null, "section": "Branch1", "animation": 100 },
+                { "atUs": NOON + 10 * SECOND, "kind": "hit", "attacker": "Zankou",
+                  "target": "enemy 1", "damage": 2_000, "after": "Branch1",
+                  "defeated": false, "byPlayer": true },
+                { "atUs": NOON + 10 * SECOND + 500_000, "kind": "interface", "shown": true },
+                { "atUs": NOON + 12 * SECOND, "kind": "interface", "shown": false },
+                { "atUs": NOON + 13 * SECOND, "kind": "interface", "shown": true },
+                { "atUs": NOON + 13 * SECOND, "kind": "hit", "attacker": "Zankou",
+                  "target": "enemy 1", "damage": 3_000, "after": "Branch1",
+                  "defeated": false, "byPlayer": true }
+            ],
+            "dropped": 0
+        })
+    }
+
+    fn write_log(directory: &TempDir, name: &str, log: &Value) {
+        fs::write(
+            directory.0.join("recordings").join(name),
+            serde_json::to_vec_pretty(log).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn logs_of_older_builds_are_taken_in_once() {
+        let directory = TempDir::new("import");
+        write_log(&directory, "fight-20261227-120010.log.json", &old_log());
+        write_log(&directory, "fight-broken.log.json", &Value::Null);
+        write_log(&directory, "notes.log.json", &old_log());
+        let video = directory
+            .0
+            .join("recordings")
+            .join("fight-20261227-120010.mkv");
+        fs::write(&video, b"video").unwrap();
+
+        let engine = directory.engine();
+        let list = engine.fights(10, None).unwrap().unwrap();
+        assert_eq!((list.total, list.fights.len()), (1, 1));
+        let one = &list.fights[0];
+        assert_eq!((one.session_id, one.reread_at_us), (None, None));
+        assert_eq!(one.fight["damage"], 5_000);
+        assert_eq!(one.fight["enemies"][0]["name"], "enemy 1");
+        // The list carries no timeline.
+        assert!(one.fight.get("entries").is_none());
+        // Nothing changed: nothing to send again.
+        assert_eq!(engine.fights(10, Some(&list.revision)).unwrap(), None);
+
+        let detail = engine.fight(one.id).unwrap();
+        assert_eq!(detail.entries.as_array().unwrap().len(), 7);
+        assert_eq!(detail.entries[1]["abilityId"], 100);
+        // The section stands in for the name the old log lacks.
+        assert_eq!(detail.entries[2]["dealtBy"], "Branch1");
+        assert!(detail.video_exists);
+        assert_eq!(engine.fight_video(one.id).unwrap(), Some(video.clone()));
+        fs::remove_file(&video).unwrap();
+        assert_eq!(engine.fight_video(one.id).unwrap(), None);
+        assert!(matches!(
+            engine.fight(99),
+            Err(EngineError::UnknownFight(99))
+        ));
+
+        // The next start of the app finds the same file and adds nothing.
+        drop(engine);
+        let again = directory.engine().fights(10, None).unwrap().unwrap();
+        assert_eq!(again, list);
+    }
+
+    #[test]
+    fn a_video_name_that_leaves_the_folder_is_not_followed() {
+        let directory = TempDir::new("video");
+        fs::write(directory.0.join("outside.mkv"), b"x").unwrap();
+        fs::write(directory.0.join("recordings").join("tool.exe"), b"x").unwrap();
+        let recordings = directory.0.join("recordings");
+        let look = |name: &str| video_path(&recordings, &serde_json::json!({ "video": name }));
+        assert_eq!(look("../outside.mkv"), None);
+        assert_eq!(
+            look(&directory.0.join("outside.mkv").to_string_lossy()),
+            None
+        );
+        assert_eq!(look("tool.exe"), None);
+        assert_eq!(look("missing.mkv"), None);
+    }
+
+    #[test]
+    fn a_fight_read_again_keeps_what_only_the_live_run_knew() {
+        let directory = TempDir::new("reread");
+        let pcap = directory.0.join("session.pcap");
+        session().write(&pcap);
+        let store = directory.store();
+        let capture = store.create_session(NOON, &pcap.to_string_lossy()).unwrap();
+        write_log(&directory, "fight-20261227-120010.log.json", &old_log());
+
+        let engine = directory.engine();
+        let id = engine.fights(1, None).unwrap().unwrap().fights[0].id;
+        let report = engine.reread_fights(Some(id)).unwrap();
+        assert_eq!(report.failed, []);
+        assert_eq!(
+            (report.read[0].hits_before, report.read[0].hits_after),
+            (2, 4)
+        );
+        assert_eq!(report.read[0].damage_after, 6_200);
+
+        let detail = engine.fight(id).unwrap();
+        let fight = &detail.stored.fight;
+        assert_eq!(detail.stored.session_id, Some(capture));
+        assert!(detail.stored.reread_at_us.is_some());
+        // The place is the stored one: this capture says nothing about it.
+        assert_eq!(fight["place"]["kind"], "openWorld");
+        assert_eq!(fight["index"], 4);
+        // The first half second hidden, and one more: as before.
+        assert_eq!(fight["pausedUs"], 1_500_000);
+        // The object hit before the fight is "enemy 1", as it was live.
+        assert_eq!(fight["enemies"][0]["name"], "enemy 2");
+        assert_eq!(fight["enemies"][0]["defeated"], true);
+        assert_eq!(fight["enemies"][1]["damage"], 700);
+        let kinds: Vec<_> = detail
+            .entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                "input",
+                "skill",
+                "hit",
+                "interface",
+                "hit",
+                "interface",
+                "interface",
+                "hit",
+                "hit"
+            ]
+        );
+        assert_eq!(detail.entries[0]["heldUs"], 600_000);
+        assert_eq!(detail.entries[1]["character"], "Zankou");
+        assert_eq!(detail.entries[2]["dealtBy"], "Flickering Shadow");
+
+        // Once more changes nothing but the time.
+        let report = engine.reread_fights(None).unwrap();
+        assert_eq!(report.read.len(), 1);
+        assert_eq!(engine.fight(id).unwrap().entries, detail.entries);
+    }
+
+    #[test]
+    fn a_poorer_reading_leaves_the_record_alone() {
+        let directory = TempDir::new("poorer");
+        let store = directory.store();
+        // The capture lost everything after the first hit of the fight.
+        let pcap = directory.0.join("cut.pcap");
+        let mut cut = session();
+        cut.frames.retain(|(at_us, _)| *at_us < NOON + 11 * SECOND);
+        cut.write(&pcap);
+        store.create_session(NOON, &pcap.to_string_lossy()).unwrap();
+        write_log(&directory, "fight-20261227-120010.log.json", &old_log());
+        let mut elsewhere = old_log();
+        elsewhere["startedAtUs"] = (NOON - 60 * SECOND).into();
+        write_log(&directory, "fight-20261227-115900.log.json", &elsewhere);
+
+        let engine = directory.engine();
+        let before = engine.fights(10, None).unwrap().unwrap();
+        let report = engine.reread_fights(None).unwrap();
+        assert_eq!(report.read, []);
+        let reasons: Vec<_> = report
+            .failed
+            .iter()
+            .map(|fight| fight.reason.as_str())
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                "the capture it was seen in is not known",
+                "the capture now gives 1 hits where 2 are stored"
+            ]
+        );
+        assert_eq!(engine.fights(10, None).unwrap().unwrap(), before);
+        // The capture file is gone.
+        fs::remove_file(&pcap).unwrap();
+        let report = engine.reread_fights(None).unwrap();
+        assert!(report.failed[1]
+            .reason
+            .starts_with("its capture could not be read"));
+    }
+}
