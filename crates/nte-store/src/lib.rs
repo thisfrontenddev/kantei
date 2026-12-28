@@ -955,6 +955,68 @@ mod tests {
         "UPDATE fight SET locked = 1 WHERE id = 2;",
     ];
 
+    /// A fingerprint of each migration's text. An edit to one that has shipped
+    /// would change the old databases the tests make along with it, and the
+    /// real ones out there stay as they are.
+    const SHIPPED: &[u64] = &[
+        0xb050_e29d_f088_fed6,
+        0xe280_708b_f5d8_b1e3,
+        0xfa7d_2411_8f3d_32cc,
+        0x5140_be0a_f83c_1aaa,
+        0xa3ae_ed60_3d1b_388c,
+        0x9cf2_f835_7bd8_2614,
+    ];
+
+    /// FNV-1a: the standard library's hash may change between versions.
+    fn fingerprint(text: &str) -> u64 {
+        text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    #[test]
+    fn a_shipped_migration_is_never_edited() {
+        for (index, sql) in MIGRATIONS.iter().enumerate() {
+            let version = index + 1;
+            let now = fingerprint(sql);
+            match SHIPPED.get(index) {
+                Some(shipped) => assert_eq!(
+                    *shipped, now,
+                    "migration {version} was edited: take that back and add a new one"
+                ),
+                None => panic!("migration {version} is new: add {now:#018x} to SHIPPED"),
+            }
+        }
+    }
+
+    /// The columns that hold nothing but NULL or their default: a migration
+    /// that spoils one of those would go unnoticed.
+    fn columns_never_filled(connection: &Connection) -> Vec<String> {
+        let mut statement = connection
+            .prepare(
+                "SELECT t.name, c.name, c.dflt_value FROM sqlite_schema t, pragma_table_info(t.name) c
+                 WHERE t.type = 'table'",
+            )
+            .unwrap();
+        let columns: Vec<(String, String, Option<String>)> = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        columns
+            .into_iter()
+            .filter(|(table, column, default)| {
+                let default = default.as_deref().unwrap_or("NULL");
+                let filled = format!(
+                    "SELECT 1 FROM {table} WHERE {column} IS NOT ({default})
+                     AND {column} IS NOT NULL"
+                );
+                !connection.prepare(&filled).unwrap().exists([]).unwrap()
+            })
+            .map(|(table, column, _)| format!("{table}.{column}"))
+            .collect()
+    }
+
     /// A database as version `version` left it, with rows in all it has.
     fn database_of(version: usize) -> Connection {
         let connection = Connection::open_in_memory().unwrap();
@@ -1024,6 +1086,11 @@ mod tests {
         );
         for version in 1..=MIGRATIONS.len() {
             let connection = database_of(version);
+            assert_eq!(
+                columns_never_filled(&connection),
+                Vec::<String>::new(),
+                "version {version}: ROWS leaves these columns empty"
+            );
             let before = contents(&connection);
             let store = Store::initialise(connection)
                 .unwrap_or_else(|error| panic!("upgrading version {version}: {error}"));

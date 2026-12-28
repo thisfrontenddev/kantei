@@ -85,6 +85,35 @@ fn lost(path: &str, whole: &Value, part: &Value, found: &mut Vec<String>) {
     }
 }
 
+/// The fields of a type in the pages' `wire.ts`, or of one kind of it. That
+/// file is checked against the Rust types by the desktop app's tests.
+fn fields_of(declared: &str) -> Vec<String> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/desktop/src/lib/wire.ts"
+    );
+    let text = fs::read_to_string(path).unwrap();
+    let (name, kind) = declared.split_once(' ').unwrap_or((declared, ""));
+    let (mut in_type, mut now) = (false, String::new());
+    let mut fields = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("export type ") {
+            in_type = rest.starts_with(&format!("{name} "));
+            now.clear();
+        } else if let Some(rest) = line.strip_prefix("\"kind\": \"") {
+            now = rest.split('"').next().unwrap_or_default().to_owned();
+        } else if let Some((field, _)) = line.split_once(": ") {
+            let field = field.trim_end_matches('?');
+            let is_name = field.chars().all(char::is_alphanumeric);
+            // A field before any kind is one of them all.
+            if in_type && is_name && (now.is_empty() || now == kind) {
+                fields.push(field.to_owned());
+            }
+        }
+    }
+    fields
+}
+
 struct TempDir(PathBuf);
 
 impl TempDir {
@@ -184,6 +213,29 @@ fn todays_shape_is_the_whole_shape() {
     let mut found = Vec::new();
     lost("summary", &sent.0, &stored.0, &mut found);
     lost("entries", &sent.1, &stored.1, &mut found);
+    // A field that is left out when empty is missing on both sides above, so
+    // the types the pages are given are gone through as well.
+    let (summary, entries) = &stored;
+    let bar = &entries[2]["breakBar"];
+    for (declared, sample) in [
+        ("FightSummary", summary),
+        ("Dealt", &summary["dealt"][0]),
+        ("EnemyTaken", &summary["enemies"][0]),
+        ("BreakTaken", bar),
+        ("FightEntry input", &entries[0]),
+        ("FightEntry skill", &entries[1]),
+        ("FightEntry hit", &entries[2]),
+        ("FightEntry interface", &entries[3]),
+        ("Place instance", &summary["place"]),
+    ] {
+        let fields = fields_of(declared);
+        assert!(!fields.is_empty(), "wire.ts has no {declared}");
+        for field in fields {
+            if sample.get(&field).is_none() {
+                found.push(format!("{declared}.{field} is missing"));
+            }
+        }
+    }
     assert!(
         found.is_empty(),
         "records have a field `today()` does not know. Keep the shape of now as an \

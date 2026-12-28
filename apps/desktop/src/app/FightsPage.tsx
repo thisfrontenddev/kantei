@@ -637,7 +637,7 @@ export function FightsPage() {
       </EmptyState>
     );
   }
-  const leftOut = unreadableText(list.unreadable);
+  const leftOut = unreadableText(list.unreadable, list.unreadableLocked);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 px-gutter pt-3">

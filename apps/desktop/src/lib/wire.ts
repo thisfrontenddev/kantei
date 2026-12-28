@@ -273,6 +273,11 @@ export type FightList = {
    * read. They are counted in `total`, and stay stored as they are.
    */
   unreadable: number,
+  /**
+   * How many of those are locked: the clean-up keeps the videos that could
+   * be theirs.
+   */
+  unreadableLocked: number,
   fights: Array<StoredFight>,
 };
 
@@ -281,9 +286,8 @@ export type FightStart = "stateCall" | "hits";
 
 /**
  * A fight's record without its timeline: `FightLog` less its entries,
- * plus `enemies`. The database keeps it as JSON (`fight.summary`), so the
- * rule for its fields is the one of `crate::combat_log`: older records
- * lack what was added after them, and still have to be read.
+ * plus `enemies`. The database keeps it as JSON (`fight.summary`): older
+ * records lack what was added after them, and still have to be read.
  */
 export type FightSummary = {
   /** Counts fights since the capture started, from 1. */
@@ -296,17 +300,21 @@ export type FightSummary = {
   hits: number,
   damage: number,
   dealt: Array<Dealt>,
-  /** See `FightLog::paused_us` and `FightLog::paused_since_us`. */
+  /**
+   * How long the game hid its interface during the fight, hides that
+   * have ended only; and since when it is hidden, while it is.
+   */
   pausedUs: number,
   pausedSinceUs: number | null,
   /** File name of the video it is on, when one was made. */
   video?: string,
   /**
-   * See `FightLog::first_hit_us`. null with damage dealt is a record
-   * from before this was kept.
+   * The first hit by one of the player's characters: damage per second
+   * counts from here. null with damage dealt is a record from before
+   * this was kept.
    */
   firstHitUs: number | null,
-  /** See `FightLog::paused_before_hit_us`. */
+  /** The part of `paused_us` from before that hit. */
   pausedBeforeHitUs: number,
   /** Lines lost from the front of a very long fight. */
   dropped: number,
@@ -326,10 +334,16 @@ export type FightView = {
   breakBar: BreakView | null,
   /** How many times an enemy's Break bar was emptied. */
   breaks: number,
-  /** See `FightLog::paused_us` and `FightLog::paused_since_us`. */
+  /**
+   * How long the game hid its interface during the fight, hides that
+   * have ended only; and since when it is hidden, while it is.
+   */
   pausedUs: number,
   pausedSinceUs: number | null,
-  /** See `FightLog::first_hit_us` and `FightLog::paused_before_hit_us`. */
+  /**
+   * The first hit by one of the player's characters, where damage per
+   * second counts from; and the part of `paused_us` before it.
+   */
   firstHitUs: number | null,
   pausedBeforeHitUs: number,
   /** The latest actions, oldest first; only for the newest fight. */
