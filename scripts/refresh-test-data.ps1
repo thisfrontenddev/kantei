@@ -17,10 +17,12 @@
 .PARAMETER Captures
   Also copy this many finished captures, for "Read again" and the Sessions
   page: the newest ones with fights in them. None by default; one can be tens
-  of megabytes. The capture being recorded is not copied.
+  of megabytes. The capture being recorded is not copied. With none, the ones
+  copied before stay.
 
 .PARAMETER Videos
-  Also copy the videos of this many of the newest fights that have one.
+  Also copy the videos of this many of the newest fights that have one. With
+  none, the ones copied before stay.
 
 .PARAMETER Source
   Copy from this data folder instead of %APPDATA%\dev.kantei.desktop.
@@ -35,6 +37,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $arguments = @((Join-Path $PSScriptRoot 'test-data\copy.ts'), '--captures', $Captures, '--videos', $Videos)
-if ($Source) { $arguments += '--source', $Source }
+# A backslash at the end would escape the quote PowerShell puts around a path
+# with a space.
+if ($Source) { $arguments += '--source', $Source.TrimEnd('\') }
+# When the caller redirects errors (2>&1), PowerShell 5.1 would stop at the
+# first line of one. The exit code says whether it worked.
+$ErrorActionPreference = 'Continue'
 & bun $arguments
 exit $LASTEXITCODE

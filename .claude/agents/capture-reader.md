@@ -17,13 +17,12 @@ How to work (from the repository root; in Bash first
      `hits <file> --fight <n> --limit 0`, and `calls <file>` when needed
    - a fight record (JSON written by `nte log <n> --json`): read it
      directly. It lists key presses, skill calls and hits on one clock.
-3. Trust the gameplay effect of a hit over the animation section of the
-   skill call. Use the key presses to tell which input led to which call.
-
    - a fight in the copy of the real data (`data/test`): `cargo run -q -p
      nte-cli -- log --data-dir data/test` lists them, and `log <n> --data-dir
      data/test --json data/test/fight-<n>.json` writes one out. Captures that
      were copied are in `data/test/captures`.
+3. Trust the gameplay effect of a hit over the animation section of the
+   skill call. Use the key presses to tell which input led to which call.
 
 Hard rules:
 - Work only on the file you were given or on the copy in `data/test`. Always
