@@ -27,7 +27,7 @@ import {
   videoFate,
   whenText,
 } from "./fights";
-import { createMockFights } from "./mockFights";
+import { createMockFights, SEEDS, type SeedName } from "./mockFights";
 import type { FightEntry, FightHit, FightSummary, StoredFight } from "./types";
 
 const SECOND = 1_000_000;
@@ -345,8 +345,8 @@ describe("reading again", () => {
 });
 
 describe("the preview's fights", () => {
-  it("add up like the app's", async () => {
-    const mock = createMockFights(Date.UTC(2026, 11, 27) * 1_000);
+  it.each(Object.keys(SEEDS) as SeedName[])("add up like the app's: %s", async (seed) => {
+    const mock = createMockFights(Date.UTC(2026, 11, 27) * 1_000, 0, seed);
     const list = await mock.fights(200, null);
     expect(list?.fights.length).toBe(list?.total);
     for (const { id, fight: summary } of list?.fights ?? []) {
@@ -358,5 +358,21 @@ describe("the preview's fights", () => {
       );
     }
     expect(await mock.fights(200, list?.revision ?? null)).toBeNull();
+  });
+
+  it("show what each set is for", async () => {
+    const summaries = async (seed: SeedName) => {
+      const list = await createMockFights(Date.UTC(2026, 11, 27) * 1_000, 0, seed).fights(99, null);
+      return list?.fights.map((one) => one.fight) ?? [];
+    };
+    expect(await summaries("empty")).toEqual([]);
+    expect((await summaries("quiet")).every((fight) => fight.damage === 0)).toBe(true);
+    const [short] = await summaries("short");
+    expect(short?.damage).toBeGreaterThan(0);
+    const [long] = await summaries("long");
+    expect(long?.hits).toBeGreaterThan(1_000);
+    const [crowd] = await summaries("crowd");
+    expect(crowd?.enemies.length).toBeGreaterThan(40);
+    expect((await summaries("gaps")).some((fight) => fight.endedAtUs === null)).toBe(true);
   });
 });

@@ -28,6 +28,25 @@ const ROLLS_BEFORE_HISTORY = 412;
 /** Pages the pretend game lists beyond the ones the preview "stored". */
 const PAGES_NOT_STORED = 8;
 
+/** What a first start has: no pull was ever seen. */
+export function emptyPullReport(): PullReport {
+  return {
+    sessionId: null,
+    source: null,
+    capturedAtUs: null,
+    history: {
+      pages: 0,
+      repeatedPages: 0,
+      unreadablePages: 0,
+      missingPages: [],
+      entries: [],
+      summaries: [],
+    },
+    gameBoards: [],
+    rules: RULES,
+  };
+}
+
 /**
  * The stored history (`session` null) or one capture's pages. The entries are
  * the same; only the stored history knows the game's count.
