@@ -32,6 +32,7 @@ mod pulls;
 mod recorder;
 mod ring;
 pub mod sample;
+mod share;
 mod state;
 mod stats;
 #[cfg(windows)]
@@ -84,6 +85,7 @@ pub use pulls::{
     PullOrigin, PullRules, PullSummary, SRankPull, PULL_RULES,
 };
 pub use recorder::{find_ffmpeg, record_sample, RecorderStatus};
+pub use share::{share_video, Shared};
 
 /// Reverse-DNS identifier shared with the desktop bundle, so the CLI and the app
 /// use the same data directory.

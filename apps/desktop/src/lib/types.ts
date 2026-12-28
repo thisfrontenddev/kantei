@@ -579,6 +579,17 @@ export interface FightDetail extends StoredFight {
   capture: string | null;
 }
 
+/** What "Show in Explorer" did with a fight's video. */
+export interface ShownVideo {
+  /** File name of the small copy to send, when there is one. */
+  small: string | null;
+  smallBytes: number;
+  /** The small copy was made now, not found. */
+  made: boolean;
+  /** Why there is no small copy; the video itself is shown then. */
+  problem: string | null;
+}
+
 /** What came of reading fights again from their captures. */
 export interface RereadReport {
   read: {

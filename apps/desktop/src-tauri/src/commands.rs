@@ -241,18 +241,57 @@ pub fn open_fight_video(state: State<'_, AppState>, id: i64) -> CommandResult<()
         .map_err(|error| format!("could not open the video: {error}"))
 }
 
-/// Show a fight's video in its folder with the file selected, to send or
-/// copy it from there.
+/// What "Show in Explorer" did with a fight's video.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShownVideo {
+    /// File name of the small copy to send, when there is one.
+    small: Option<String>,
+    small_bytes: u64,
+    /// The small copy was made now, not found.
+    made: bool,
+    /// Why there is no small copy; the video itself is shown then.
+    problem: Option<String>,
+}
+
+/// Show a fight's video in its folder, to send it from there: the small
+/// copy is made first when it is not there yet (as long as the video takes
+/// to play, at most) and is the file selected.
 #[tauri::command(async)]
-pub fn show_fight_video(state: State<'_, AppState>, id: i64) -> CommandResult<()> {
+pub fn show_fight_video(state: State<'_, AppState>, id: i64) -> CommandResult<ShownVideo> {
+    let (select, shown) = match state.engine.share_fight_video(id) {
+        Ok(shared) => {
+            let name = shared
+                .small
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned());
+            let shown = ShownVideo {
+                small: name,
+                small_bytes: shared.small_bytes,
+                made: shared.made,
+                problem: None,
+            };
+            (shared.small, shown)
+        }
+        // No copy: the video itself can still be shown.
+        Err(error) => {
+            let shown = ShownVideo {
+                small: None,
+                small_bytes: 0,
+                made: false,
+                problem: Some(error.to_string()),
+            };
+            (fight_video(&state, id)?, shown)
+        }
+    };
     // The path goes in an argument of its own: Explorer reads what follows
     // the comma, quotes included.
     std::process::Command::new("explorer.exe")
         .arg("/select,")
-        .arg(fight_video(&state, id)?)
+        .arg(select)
         .spawn()
-        .map(drop)
-        .map_err(|error| format!("could not show the video in Explorer: {error}"))
+        .map_err(|error| format!("could not show the video in Explorer: {error}"))?;
+    Ok(shown)
 }
 
 #[tauri::command(async)]

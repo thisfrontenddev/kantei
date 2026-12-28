@@ -37,6 +37,7 @@ use crate::engine::{infer_local_ip, EngineError};
 use crate::hits::{Hit, HitTracker, Owner, SkillRef};
 use crate::location::{LocationTracker, Place};
 use crate::names::Names;
+use crate::share;
 
 /// What one enemy took from the player's characters in a fight.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -341,9 +342,18 @@ fn video_path(recordings: &Path, fight: &Value) -> Option<PathBuf> {
     let name = Path::new(fight["video"].as_str()?);
     let mut parts = name.components();
     let plain = matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none();
-    let is_video = name.extension().is_some_and(|extension| extension == "mkv");
-    let path = recordings.join(name);
-    (plain && is_video && path.is_file()).then_some(path)
+    let is_video = name
+        .extension()
+        .is_some_and(|extension| extension == "mp4" || extension == "mkv");
+    if !(plain && is_video) {
+        return None;
+    }
+    // A recording is a Matroska file until it is finished, and those of
+    // older builds stay so until they are asked for; see [`crate::share`].
+    ["mp4", "mkv"]
+        .into_iter()
+        .map(|extension| recordings.join(name).with_extension(extension))
+        .find(|path| path.is_file())
 }
 
 pub(crate) fn video(
@@ -368,8 +378,9 @@ fn days(count: u32) -> Duration {
     Duration::from_secs(u64::from(count) * 86_400)
 }
 
-/// The fight videos in the recordings folder: `fight-20261227-212615.mkv`.
-/// Anything else in there is not the app's to count or delete.
+/// The fight videos in the recordings folder: `fight-20261227-212615.mp4`,
+/// its small copy to send, and recordings still in Matroska. Anything else
+/// in there is not the app's to count or delete.
 fn fight_videos(recordings: &Path) -> Vec<(String, PathBuf, fs::Metadata)> {
     let Ok(directory) = fs::read_dir(recordings) else {
         // Nothing was ever recorded.
@@ -380,7 +391,8 @@ fn fight_videos(recordings: &Path) -> Vec<(String, PathBuf, fs::Metadata)> {
         .filter_map(|file| {
             let name = file.file_name().to_string_lossy().into_owned();
             let metadata = file.metadata().ok()?;
-            (name.starts_with("fight-") && name.ends_with(".mkv") && metadata.is_file())
+            let video = name.ends_with(".mp4") || name.ends_with(".mkv");
+            (name.starts_with("fight-") && video && metadata.is_file())
                 .then(|| (name, file.path(), metadata))
         })
         .collect()
@@ -409,7 +421,8 @@ pub(crate) fn clean_videos(
         .iter()
         .filter_map(|summary| {
             let fight: Value = serde_json::from_str(summary).ok()?;
-            Some(fight["video"].as_str()?.to_owned())
+            // A lock holds the video in either format and its small copy.
+            Some(share::stem(fight["video"].as_str()?).to_owned())
         })
         .collect();
     let mut cleaned = Cleaned::default();
@@ -420,7 +433,7 @@ pub(crate) fn clean_videos(
             .ok()
             .and_then(|written| now.duration_since(written).ok())
             .is_some_and(|age| age >= days(keep_days));
-        if !old || locked.contains(&name) {
+        if !old || locked.contains(share::stem(&name)) {
             continue;
         }
         match fs::remove_file(&path) {
@@ -1052,11 +1065,14 @@ mod tests {
         let old = aged("fight-20261101-080000.mkv", 8);
         let recent = aged("fight-20261227-130000.mkv", 6);
         let not_ours = aged("holiday.mkv", 30);
+        // Its small copy shares the lock, and an old one without a lock goes.
+        let copy = aged("fight-20261227-120010-small.mp4", 30);
+        let old_copy = aged("fight-20261101-080000-small.mp4", 8);
 
         let engine = directory.engine();
         assert_eq!(engine.video_keep_days(), Some(DEFAULT_KEEP_DAYS));
-        assert_eq!(engine.recorder_status().videos, 3);
-        assert_eq!(engine.recorder_status().video_bytes, 15);
+        assert_eq!(engine.recorder_status().videos, 5);
+        assert_eq!(engine.recorder_status().video_bytes, 25);
         let id = engine.fights(10, None).unwrap().unwrap().fights[0].id;
         // Unlocked, its video has a last day.
         let detail = engine.fight(id).unwrap();
@@ -1069,12 +1085,13 @@ mod tests {
         assert_eq!(
             clean(),
             Cleaned {
-                videos: 1,
-                bytes: 5
+                videos: 2,
+                bytes: 10
             }
         );
         assert!(of_the_fight.is_file() && recent.is_file() && not_ours.is_file());
-        assert!(!old.is_file());
+        assert!(copy.is_file());
+        assert!(!old.is_file() && !old_copy.is_file());
         assert_eq!(clean(), Cleaned::default());
 
         // Kept for good: nothing has a last day, and nothing is deleted.
@@ -1088,8 +1105,9 @@ mod tests {
         // Unlocked and with a limit again, its turn comes. The fight stays.
         engine.set_video_keep_days(Some(3)).unwrap();
         assert_eq!(engine.video_keep_days(), Some(3));
-        assert_eq!(engine.clean_videos().unwrap().videos, 2);
+        assert_eq!(engine.clean_videos().unwrap().videos, 3);
         assert!(!of_the_fight.is_file() && !recent.is_file() && not_ours.is_file());
+        assert!(!copy.is_file());
         assert!(!engine.fight(id).unwrap().video_exists);
         assert!(matches!(
             engine.set_fight_locked(99, true),
@@ -1111,6 +1129,15 @@ mod tests {
         );
         assert_eq!(look("tool.exe"), None);
         assert_eq!(look("missing.mkv"), None);
+
+        // A video is found in either format, the MP4 first.
+        let recording = recordings.join("fight-1.mkv");
+        fs::write(&recording, b"x").unwrap();
+        assert_eq!(look("fight-1.mp4"), Some(recording.clone()));
+        let finished = recordings.join("fight-1.mp4");
+        fs::write(&finished, b"x").unwrap();
+        assert_eq!(look("fight-1.mkv"), Some(finished.clone()));
+        assert_eq!(look("fight-1.mp4"), Some(finished));
     }
 
     #[test]

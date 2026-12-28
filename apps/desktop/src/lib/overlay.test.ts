@@ -156,7 +156,7 @@ describe("overlayView", () => {
       status({
         combat: { current: fight(), last: null, fights: 0, startedByHits: 0 },
         location: clockTricks,
-        recording: "fight-20261227-093154.mkv",
+        recording: "fight-20261227-093154.mp4",
       }),
       112.4 * SECOND,
     );

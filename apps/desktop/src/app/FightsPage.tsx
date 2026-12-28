@@ -24,6 +24,7 @@ import {
   rateAmount,
   rereadAllText,
   rereadText,
+  shownText,
   videoFate,
 } from "../lib/fights";
 import { formatClock, formatCount, formatDateTime, formatDuration } from "../lib/format";
@@ -463,6 +464,8 @@ function FightHeader({ detail }: { detail: FightDetail }) {
   const openVideo = useStore((state) => state.openFightVideo);
   const showVideo = useStore((state) => state.showFightVideo);
   const setLocked = useStore((state) => state.setFightLocked);
+  const showing = useStore((state) => state.showing);
+  const shown = useStore((state) => state.shown);
   const said = reread?.id === detail.id ? rereadText(reread.report, detail.id) : null;
   return (
     <header className="flex shrink-0 flex-col gap-1">
@@ -522,6 +525,16 @@ function FightHeader({ detail }: { detail: FightDetail }) {
       {said && (
         <p role="status" className="text-xs">
           {said}
+        </p>
+      )}
+      {showing === detail.id && (
+        <p role="status" className="text-xs">
+          Making a small copy to send; Explorer opens when it is done…
+        </p>
+      )}
+      {showing === null && shown?.id === detail.id && (
+        <p role="status" className="text-xs">
+          {shownText(shown.video)}
         </p>
       )}
     </header>

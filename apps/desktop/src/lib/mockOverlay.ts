@@ -216,7 +216,7 @@ export function mockOverlayState(
         fights: fights.filter((fight) => fight.endedAtUs !== null).length,
         startedByHits: 0,
       },
-      recording: current ? "fight-preview.mkv" : null,
+      recording: current ? "fight-preview.mp4" : null,
       location: { place: { kind: "openWorld" }, sinceUs },
     },
     log: { keys: keysAt(sinceUs + round * ROUND_US, nowUs), fights },

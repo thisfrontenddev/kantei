@@ -10,6 +10,7 @@ import type {
   PullReport,
   RereadReport,
   SessionRow,
+  ShownVideo,
   Stats,
   Status,
 } from "../lib/types";
@@ -48,6 +49,10 @@ interface Store {
   rereading: boolean;
   /** What the latest reading again came to, and of which fight (null = all). */
   reread: { id: number | null; report: RereadReport } | null;
+  /** The fight whose video is being made ready to show in Explorer. */
+  showing: number | null;
+  /** What the last "Show in Explorer" did. */
+  shown: { id: number; video: ShownVideo } | null;
   /** Pull history shown on the Pulls page; null before the first load. */
   pulls: PullReport | null;
   /** The capture picked on the Pulls page; null = the history stored across captures. */
@@ -121,6 +126,8 @@ export const useStore = create<Store>()((set, get) => {
     fight: null,
     rereading: false,
     reread: null,
+    showing: null,
+    shown: null,
     pulls: null,
     pullsSession: null,
     pullsLoading: false,
@@ -242,10 +249,17 @@ export const useStore = create<Store>()((set, get) => {
       }
     },
     showFightVideo: async (id) => {
+      // One at a time: making the small copy can take a while.
+      if (get().showing !== null) return;
+      set({ showing: id, shown: null });
       try {
-        await backend.showFightVideo(id);
+        set({ shown: { id, video: await backend.showFightVideo(id) } });
+        // An older recording became an MP4 on the way.
+        if (get().fightId === id) set({ fight: await backend.fight(id) });
       } catch (error) {
         set({ error: errorMessage(error) });
+      } finally {
+        set({ showing: null });
       }
     },
 
