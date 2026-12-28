@@ -1,8 +1,9 @@
 //! Read-only checks that answer "is this machine ready to capture?".
 
 use serde::Serialize;
+use ts_rs::TS;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnostics {
     /// Live capture is implemented for this operating system.

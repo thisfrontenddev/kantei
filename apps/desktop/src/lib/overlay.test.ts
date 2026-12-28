@@ -47,6 +47,7 @@ function status(overrides: Partial<Status> = {}): Status {
     filtering: true,
     gamePids: [31044],
     startedAtUs: 0,
+    lastPacketUs: 200 * SECOND,
     ignoredPackets: 0,
     lastError: null,
     combat: { current: null, last: null, fights: 0, startedByHits: 0 },

@@ -38,6 +38,7 @@ use nte_engine::{
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewWindow};
+use ts_rs::TS;
 
 use crate::OVERLAY_WINDOW;
 
@@ -63,8 +64,9 @@ const VK_LEFT_BUTTON: u16 = 0x01;
 
 /// A widget being dragged: which one, by its place in the page's list, and
 /// how far the cursor has moved since it was grabbed, in physical pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename = "OverlayDrag")]
 pub struct Drag {
     pub widget: usize,
     pub dx: i32,

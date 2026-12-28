@@ -242,6 +242,8 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
         entries.push({
           atUs: at(t),
           kind: "skill",
+          part: 9_000,
+          abilityId: 100,
           character: who,
           section: "QTE",
           ability: `GA_Sample_${who}_QTE`,
@@ -265,6 +267,8 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
         entries.push({
           atUs: at(t),
           kind: "skill",
+          part: 9_000,
+          abilityId: 100,
           character: who,
           section: "Appear",
           ability: null,
@@ -286,6 +290,8 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
     entries.push({
       atUs: at(t),
       kind: "skill",
+      part: 9_000,
+      abilityId: 100,
       character: who,
       section: pick.section,
       ability: null,
@@ -440,7 +446,12 @@ export function createMockFights(
         locked,
         fight,
       }));
-      return { revision: String(revision), total: fights.length, fights: listed.slice(0, limit) };
+      return {
+        revision: String(revision),
+        total: fights.length,
+        unreadable: 0,
+        fights: listed.slice(0, limit),
+      };
     },
     fight: async (id) => ({ ...find(id) }),
     rereadFights: async (id) => {

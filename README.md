@@ -97,6 +97,32 @@ scripts          install and update helpers
 Everything that matters lives in the Rust crates and is testable without a
 window. The desktop shell only forwards calls.
 
+### The shape of the data
+
+The same data passes through the database, the app and the pages. `bun run
+check` fails when they disagree:
+
+- **App and pages.** The types of what the pages are sent are written once, in
+  Rust. `bun run types` makes `apps/desktop/src/lib/wire.ts` from them (with
+  the crate `ts-rs`), and `types.ts` passes them on. To change a field, change
+  it in Rust, run `bun run types` and follow the type errors in the pages. The
+  test in `src-tauri/src/wire_types.rs` compares the file with the Rust types
+  and names each field that differs. Which command returns which type is still
+  written by hand in `backend.ts`.
+- **Database versions.** A test in `nte-store` upgrades a database of every
+  older version, with rows in every table, and compares every value. A new
+  entry in `MIGRATIONS` needs rows in `ROWS` next to that test. An entry that
+  changes stored values on purpose needs an exception there.
+- **Stored fights.** Their records are JSON, as the version that stored them
+  wrote it. `crates/nte-engine/tests/stored_fights.rs` keeps a made-up record
+  of each older shape and checks that it opens with all it holds. A field
+  added to a record is an `Option` or has a default; one that is renamed keeps
+  its old name as an alias.
+  A record that cannot be read at all hides no other: the list leaves it out
+  and the Fights page and `nte log` say how many were. It is never
+  overwritten, and while it is locked the clean-up keeps every video that
+  could be its.
+
 ## Requirements
 
 - Windows 10/11
@@ -121,6 +147,7 @@ bun run web:dev        # interface only, in a browser, on simulated data
 bun run check          # everything CI runs
 bun run lint           # Biome
 bun run typecheck
+bun run types          # the pages' types, made anew from the Rust ones
 bun run test:web       # Vitest
 bun run test:rust      # cargo test
 ```
@@ -1231,7 +1258,9 @@ in a team without Zankou (her own Scorch is always Incantation).
 
 The icons need the ability and the element of each hit, which the record has
 since this page was made. An older fight falls back on the name of the hit's
-effect; "Read again" fills them in.
+effect; "Read again" fills them in. The page says so under the fight's result:
+which of critical hits, Break data, abilities and elements the record lacks,
+and whether its capture is still there to read them from.
 
 Damage per second is the overlay's, from the same functions
 (`lib/combatLog.ts`). A character's is their damage over that same time.

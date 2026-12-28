@@ -13,7 +13,8 @@
       "!crates/*/data",
       "!apps/desktop/DESIGN.md",
       "!.claude/skills",
-      "!.claude/agents"
+      "!.claude/agents",
+      "!apps/desktop/src/lib/wire.ts"
     ]
   },
   "formatter": {

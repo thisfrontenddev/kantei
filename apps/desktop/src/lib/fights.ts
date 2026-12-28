@@ -18,7 +18,6 @@ import type {
   FightEntry,
   FightHit,
   FightSummary,
-  FightView,
   RereadReport,
   ShownVideo,
   StoredFight,
@@ -37,8 +36,7 @@ export function endUs(fight: FightSummary): number {
  */
 export function rate(fight: FightSummary, damage = fight.damage): number | null {
   if (damage <= 0) return null;
-  const view: FightView = { ...fight, damage, actions: [] };
-  return perSecond(view, endUs(fight));
+  return perSecond({ ...fight, damage }, endUs(fight));
 }
 
 /** A share of the whole: `42%`, `<1%`. */
@@ -418,6 +416,37 @@ export function dayLabel(atUs: number, nowUs: number): string {
     month: "long",
     year: "numeric",
   });
+}
+
+/** That some stored fights are not in the list; null when all are. */
+export function unreadableText(unreadable: number): string | null {
+  if (unreadable === 0) return null;
+  return unreadable === 1
+    ? "1 stored fight cannot be read and is not in this list. It is kept as it is."
+    : `${amount(unreadable)} stored fights cannot be read and are not in this list. They are kept as they are.`;
+}
+
+/**
+ * What a fight's record does not hold because the version that stored it did
+ * not read it yet, and what to do about it; null when nothing is missing.
+ *
+ * A hit that did not roll says nothing about being critical, and one that
+ * took nothing from a Break bar has no Break data, in new records too. So a
+ * record counts as old only when none of its hits has an ability or an
+ * element either: those were added last.
+ */
+export function lacksText(entries: readonly FightEntry[], hasCapture: boolean): string | null {
+  const hits = playerHits(entries);
+  if (hits.length === 0) return null;
+  if (hits.some((hit) => hit.ability !== undefined || hit.element !== undefined)) return null;
+  const rolls = hits.some((hit) => hit.critical !== undefined || hit.breakBar !== undefined);
+  const missing = rolls
+    ? "the ability and element of its hits"
+    : "critical hits, Break data, or the ability and element of its hits";
+  const next = hasCapture
+    ? '"Read again" gets them from its capture.'
+    : "Its capture is not there any more, so they cannot be added.";
+  return `Stored by an older version, without ${missing}. ${next}`;
 }
 
 const count = (value: number, one: string) => `${amount(value)} ${one}${value === 1 ? "" : "s"}`;

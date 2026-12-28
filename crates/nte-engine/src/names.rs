@@ -28,6 +28,7 @@ use std::io;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::engine::EngineError;
 
@@ -45,7 +46,7 @@ pub struct NameInfo {
 }
 
 /// What kind of thing an id refers to, told from the shape of the id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum RewardKind {
     /// All-digit ids.

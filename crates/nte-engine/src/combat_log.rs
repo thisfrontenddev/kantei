@@ -31,12 +31,15 @@
 //! A fight that is over is handed out once by [`CombatLog::take_finished`],
 //! for the capture thread to store ([`crate::fights`]). The records are read
 //! back from there, and from logs older builds wrote, so a field added to
-//! them has to be an `Option` or have a `#[serde(default)]`.
+//! them has to be an `Option` or have a `#[serde(default)]`, and one that is
+//! renamed has to keep its old name as a `#[serde(alias)]`. The tests in
+//! `tests/stored_fights.rs` hold a record of each older shape.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::break_bar::BreakBar;
 use crate::combat::Fight;
@@ -137,15 +140,16 @@ const ACTION_GAP_US: i64 = 3_000_000;
 pub const VIEW_FIGHTS: usize = 3;
 
 /// One line of a fight's record.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename = "FightEntry")]
 pub struct Entry {
     pub at_us: i64,
     #[serde(flatten)]
     pub what: What,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum What {
     /// A watched key went down.
@@ -178,7 +182,8 @@ pub enum What {
         attacker: String,
         /// The attacker the game reported, when the hit counts for another
         /// character: the one whose kit the effect belongs to.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         reported_by: Option<String>,
         target: String,
         damage: i64,
@@ -187,10 +192,12 @@ pub enum What {
         effect: Option<String>,
         /// The ability that effect belongs to, as the game's files name it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         ability: Option<String>,
         /// The element of the damage, by the game's number, when the client's
         /// report says.
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         element: Option<u32>,
         /// What the game calls that damage, else the section in `after`.
         dealt_by: Option<String>,
@@ -199,11 +206,15 @@ pub enum What {
         defeated: bool,
         /// Dealt by one of the player's characters to something else.
         by_player: bool,
-        /// Whether it was critical, when the client's report says.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        /// Whether it was critical, when the client's report says. Absent
+        /// when the hit did not roll, and in records from before this was
+        /// read.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         critical: Option<bool>,
         /// What it took from the target's Break bar, if anything.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         break_bar: Option<BreakBar>,
     },
     /// The game hid its own interface, or showed it again.
@@ -211,7 +222,7 @@ pub enum What {
 }
 
 /// Damage one character dealt in a fight.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Dealt {
     pub name: String,
@@ -240,7 +251,7 @@ pub struct FightLog {
     /// Since when it is hidden, while it is.
     pub paused_since_us: Option<i64>,
     /// File name of the video the fight is on, when one was made.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video: Option<String>,
     /// The first hit one of the player's characters dealt to something else:
     /// damage per second counts from here. `None` before it.
@@ -256,7 +267,7 @@ pub struct FightLog {
     /// The hides behind `paused_us`, from and to: a hit is told after hides
     /// that came later than it, so they are counted again when it is.
     #[serde(skip)]
-    hides: Vec<(i64, i64)>,
+    pub(crate) hides: Vec<(i64, i64)>,
 }
 
 impl FightLog {
@@ -373,7 +384,7 @@ impl FightLog {
 }
 
 /// A watched key and whether it is down, for the overlay.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyView {
     pub name: &'static str,
@@ -381,8 +392,9 @@ pub struct KeyView {
 }
 
 /// What one target took from an action.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename = "TargetDamage")]
 pub struct TargetView {
     pub name: String,
     pub damage: i64,
@@ -390,7 +402,7 @@ pub struct TargetView {
 
 /// One thing a character did in a fight and what it dealt: the hits of one
 /// kind of damage that landed close together.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ActionView {
     pub at_us: i64,
@@ -405,7 +417,7 @@ pub struct ActionView {
 }
 
 /// Damage one character dealt in a fight, with how often it was critical.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DealtView {
     pub name: String,
@@ -418,7 +430,7 @@ pub struct DealtView {
 }
 
 /// The Break bar of the enemy the player's characters hit last.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct BreakView {
     pub target: String,
@@ -430,7 +442,7 @@ pub struct BreakView {
 }
 
 /// What the overlay shows of one fight.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct FightView {
     pub index: u32,
@@ -504,7 +516,7 @@ fn rolls_and_breaks(fight: &FightLog) -> (Vec<DealtView>, Option<BreakView>, u32
 }
 
 /// What the overlay shows of the record.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CombatLogView {
     /// Every watched key, in the order of [`WATCHED_KEYS`], and whether

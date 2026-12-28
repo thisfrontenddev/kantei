@@ -7,6 +7,7 @@
 
 use nte_store::Store;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 const SETTING: &str = "overlay";
 
@@ -14,7 +15,7 @@ fn yes() -> bool {
     true
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct OverlaySettings {
     /// Show the overlay over the game's window.

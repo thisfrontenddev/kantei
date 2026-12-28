@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::Serialize;
+use ts_rs::TS;
 
 /// Ordered schema migrations. Never edit an entry that has shipped; add a new one.
 const MIGRATIONS: &[&str] = &[
@@ -291,7 +292,7 @@ pub enum StoreError {
 }
 
 /// One recorded capture. Timestamps are microseconds since the Unix epoch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionRow {
     pub id: i64,
@@ -502,16 +503,6 @@ impl Store {
             params![id, locked, now_us],
         )?;
         Ok(changed > 0)
-    }
-
-    /// The summaries of the locked fights.
-    pub fn locked_fights(&self) -> Result<Vec<String>, StoreError> {
-        let connection = self.lock();
-        let mut statement = connection.prepare("SELECT summary FROM fight WHERE locked = 1")?;
-        let rows = statement
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
     }
 
     /// The latest `limit` fights, newest first.
@@ -869,7 +860,6 @@ mod tests {
         // A lock is the row's own: it changes the list, and a new reading
         // of the fight keeps it.
         assert!(!row.locked);
-        assert!(store.locked_fights().unwrap().is_empty());
         assert!(store.set_fight_locked(first, true, 3_000).unwrap());
         assert!(!store.set_fight_locked(99, true, 3_000).unwrap());
         assert_eq!(store.fights_state().unwrap(), (2, 3_000));
@@ -877,9 +867,8 @@ mod tests {
             .replace_fight(first, session, "best", "[]", 4_000)
             .unwrap();
         assert!(store.fight(first).unwrap().unwrap().0.locked);
-        assert_eq!(store.locked_fights().unwrap(), ["best"]);
         assert!(store.set_fight_locked(first, false, 5_000).unwrap());
-        assert!(store.locked_fights().unwrap().is_empty());
+        assert!(!store.fight(first).unwrap().unwrap().0.locked);
     }
 
     #[test]
@@ -941,6 +930,208 @@ mod tests {
                 state("CardPool_NewRole", 40, 100)
             ]
         );
+    }
+
+    /// Rows as each schema version could hold them: entry `n` is written
+    /// once migration `n + 1` has run, and fills what that one added. Like
+    /// the migrations, an entry is never edited later.
+    const ROWS: &[&str] = &[
+        "INSERT INTO capture_session VALUES
+             (1, 1000, 2000, 'first.pcap', 42, 4200, 'a note'),
+             (2, 3000, NULL, 'second.pcap', 0, 0, NULL);",
+        "INSERT INTO pull VALUES
+             (8, 0, 10, 0, 'fork_a', '', 'CardPool_Sample', 'Lottery_Sample', 1),
+             (8, 1, 20, 3, 'Dice_ticket_01,30', 'Dice_ticket_01' || char(31) || 'fork_b',
+              'CardPool_Sample', 'Lottery_Sample', 0);
+         INSERT INTO pull_sync VALUES (8, 5000, 475, 4900);
+         UPDATE capture_session SET pulls_imported = 1 WHERE id = 1;",
+        "INSERT INTO setting VALUES ('auto_capture', '1');",
+        "INSERT INTO board_state VALUES
+             ('CardPool_Sample', 'Lottery_Sample', '38', 40, 3046, 6, 3047, 1, -281, 100);
+         UPDATE capture_session SET pulls_imported = 1;",
+        "INSERT INTO fight VALUES
+             (1, 1100, 1200, 1, 1300, 1400, '{\"index\":1}', '[1]'),
+             (2, 1500, NULL, NULL, 1600, NULL, '{\"index\":2}', '[2]');",
+        "UPDATE fight SET locked = 1 WHERE id = 2;",
+    ];
+
+    /// A database as version `version` left it, with rows in all it has.
+    fn database_of(version: usize) -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", "ON")
+            .unwrap();
+        for (index, (schema, rows)) in MIGRATIONS.iter().zip(ROWS).enumerate().take(version) {
+            connection.execute_batch(schema).unwrap();
+            connection
+                .execute_batch(rows)
+                .unwrap_or_else(|error| panic!("the rows of version {}: {error}", index + 1));
+        }
+        connection
+            .pragma_update(None, "user_version", version as i64)
+            .unwrap();
+        connection
+    }
+
+    /// Every value in the database: its table, row and column, and the value.
+    fn contents(connection: &Connection) -> Vec<(String, rusqlite::types::Value)> {
+        let mut statement = connection
+            .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
+            .unwrap();
+        let tables: Vec<String> = statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let mut found = Vec::new();
+        for table in tables {
+            let rows = rows_of(connection, &table);
+            assert!(!rows.is_empty(), "ROWS puts nothing in the table {table}");
+            found.extend(rows);
+        }
+        found
+    }
+
+    fn rows_of(connection: &Connection, table: &str) -> Vec<(String, rusqlite::types::Value)> {
+        // In the order of the primary key, always the first columns here.
+        let mut statement = connection
+            .prepare(&format!("SELECT * FROM {table} ORDER BY 1, 2"))
+            .unwrap();
+        let columns: Vec<String> = statement
+            .column_names()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let mut rows = statement.query([]).unwrap();
+        let mut found = Vec::new();
+        let mut number = 0;
+        while let Some(row) = rows.next().unwrap() {
+            for (index, column) in columns.iter().enumerate() {
+                let place = format!("{table} row {number}, {column}");
+                found.push((place, row.get(index).unwrap()));
+            }
+            number += 1;
+        }
+        found
+    }
+
+    #[test]
+    fn every_older_version_is_upgraded_with_its_data() {
+        assert_eq!(
+            ROWS.len(),
+            MIGRATIONS.len(),
+            "a migration was added: add rows for what it brings to ROWS"
+        );
+        for version in 1..=MIGRATIONS.len() {
+            let connection = database_of(version);
+            let before = contents(&connection);
+            let store = Store::initialise(connection)
+                .unwrap_or_else(|error| panic!("upgrading version {version}: {error}"));
+            assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len() as i64);
+
+            // Nothing that was stored is lost or changed. The one change
+            // meant: version 4 has every capture read again for pulls.
+            let after: std::collections::HashMap<_, _> = {
+                let connection = store.lock();
+                let mut statement = connection.prepare("PRAGMA foreign_key_check").unwrap();
+                assert!(!statement.exists([]).unwrap(), "version {version}");
+                before
+                    .iter()
+                    .map(|(place, _)| place.split(' ').next().unwrap())
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .flat_map(|table| rows_of(&connection, table))
+                    .collect()
+            };
+            for (place, value) in before {
+                if version < 4 && place.ends_with("pulls_imported") {
+                    continue;
+                }
+                assert_eq!(
+                    after.get(&place),
+                    Some(&value),
+                    "upgrading version {version}: {place}"
+                );
+            }
+            check_reading(&store, version);
+        }
+    }
+
+    /// The app's own reading of an upgraded database: what version `version`
+    /// could hold is there, and what came later is empty and usable.
+    fn check_reading(store: &Store, version: usize) {
+        let has = |since: usize| version >= since;
+        let sessions = store.sessions().unwrap();
+        assert_eq!(sessions.len(), 2, "version {version}");
+        assert_eq!(
+            sessions[1],
+            SessionRow {
+                id: 1,
+                started_at_us: 1_000,
+                ended_at_us: Some(2_000),
+                pcap_path: "first.pcap".to_owned(),
+                packets: 42,
+                bytes: 4_200,
+                note: Some("a note".to_owned()),
+            }
+        );
+        let waiting = store.sessions_awaiting_pull_import().unwrap().len();
+        assert_eq!(waiting, if has(4) { 0 } else { 2 });
+
+        let boards = store.pull_boards().unwrap();
+        assert_eq!(boards.len(), usize::from(has(2)), "version {version}");
+        if let Some(board) = boards.first() {
+            assert_eq!((board.selector, board.rows.len()), (8, 2));
+            assert_eq!(
+                (board.synced_at_us, board.page_count, board.page_count_at_us),
+                (Some(5_000), Some(475), Some(4_900))
+            );
+            assert!(board.rows[0].gap_before && board.rows[0].items.is_empty());
+            assert_eq!(board.rows[1].items, ["Dice_ticket_01", "fork_b"]);
+        }
+
+        let setting = store.setting("auto_capture").unwrap();
+        assert_eq!(setting.as_deref(), has(3).then_some("1"));
+
+        let states = store.board_states().unwrap();
+        assert_eq!(states.len(), usize::from(has(4)), "version {version}");
+        if let Some(state) = states.first() {
+            assert_eq!((state.rolls_since_top, state.total_rolls), (40, 3_046));
+            assert_eq!((state.unknown, state.seen_at_us), (-281, 100));
+        }
+
+        let fights = store.fights(10).unwrap();
+        assert_eq!(
+            fights.len(),
+            if has(5) { 2 } else { 0 },
+            "version {version}"
+        );
+        if let [newer, older] = &fights[..] {
+            assert_eq!(newer.locked, has(6));
+            assert!(!older.locked);
+            assert_eq!(
+                (older.session_id, older.reread_at_us),
+                (Some(1), Some(1_400))
+            );
+            let (row, entries) = store.fight(older.id).unwrap().unwrap();
+            assert_eq!(
+                (row.summary.as_str(), entries.as_str()),
+                ("{\"index\":1}", "[1]")
+            );
+        }
+
+        // And it takes new data.
+        let new = NewFight {
+            started_at_us: 9_000,
+            ended_at_us: None,
+            session_id: Some(2),
+            summary: "{}".to_owned(),
+            entries: "[]".to_owned(),
+        };
+        assert!(store.add_fight(&new, 9_100).unwrap());
+        assert!(store
+            .set_fight_locked(fights.len() as i64 + 1, true, 9_200)
+            .unwrap());
     }
 
     #[test]

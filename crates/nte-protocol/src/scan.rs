@@ -5,6 +5,7 @@
 //! they are the fastest way to learn what a packet is about.
 
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::bits::shifted_into;
 
@@ -13,7 +14,7 @@ const MIN_CHARS: usize = 4;
 /// Longest string considered plausible inside a single packet.
 const MAX_CHARS: usize = 512;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct FoundString {
     /// Absolute bit offset of the first byte of the match (the length prefix
