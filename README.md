@@ -92,6 +92,7 @@ apps/desktop
   src            React 19 + TypeScript + Tailwind 4 interface
 repos/NTE_Assets game data and images extracted by the community (git subtree)
 scripts          install and update helpers
+.claude          Claude Code: skills, and hooks that stop common mistakes
 ```
 
 Everything that matters lives in the Rust crates and is testable without a
@@ -149,6 +150,7 @@ bun run lint           # Biome
 bun run typecheck
 bun run types          # the pages' types, made anew from the Rust ones
 bun run test:web       # Vitest
+bun run test:hooks     # the guards for Claude Code, see below
 bun run test:rust      # cargo test
 ```
 
@@ -176,6 +178,34 @@ cargo run -p nte-cli -- pulls                 # stored pull history and what is 
 cargo run -p nte-cli -- pulls --limit 0 --csv exports/pulls.csv
 cargo run -p nte-cli -- pulls <file.pcap>     # the pages of one capture file only
 ```
+
+### Guards for Claude Code
+
+`.claude/settings.json` starts two small scripts (with Bun) around Claude's
+tool calls, in the main checkout and in every worktree:
+
+| Script       | When              | What it does                                                                                                                                                        |
+| ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `guard.mjs`  | before a tool     | refuses broad searches over `repos/`, and any way into the installed app's data except its `app.log`; at a `git commit`, refuses data files and runs the lint first |
+| `format.mjs` | after a file edit | formats the file with biome and sorts its imports                                                                                                                   |
+
+- `nte` and the desktop app use the installed data when no folder is given, so
+  `nte log`, `pulls`, `sessions`, `inspect`, `capture`, `record-fights` and
+  `bun run dev` are refused without `--data-dir` or `KANTEI_DATA_DIR`. The copy
+  in `data/test/` is free to use.
+- Data files are databases, captures, videos, logs and everything in `data/`
+  and `exports/`. The small captures in `crates/**/fixtures/` may be committed.
+- **They catch mistakes, not every command.** The guard reads the command's
+  text: a script file, or a path put together by a program, gets past it. When
+  it is not sure, it lets the command through. A hook that fails by itself
+  shows a notice and stops nothing.
+- They only watch Claude. A commit from your own terminal is not checked.
+
+- A listing of the installed data or of a folder in `repos/` is fine, also
+  sorted or counted. Piped into something that opens the files, it is refused.
+
+The rules are in `.claude/hooks/rules.mjs`, their tests in `hooks.test.mjs`
+next to it (`bun run test:hooks`, part of `bun run check`).
 
 ## Pull history
 
@@ -1921,11 +1951,18 @@ prints one row with its text fields resolved.
 
 The script (the working tree must be clean):
 
-1. fetches the newest snapshot from the remote `nte-assets` and merges it
-   into the subtree as one commit, when there is one;
+1. asks the remote `nte-assets` for its newest version and, when the folder
+   holds an older one, fetches that snapshot and merges it into the subtree.
+   This is committed at once;
 2. runs `nte tables`, which rewrites the generated files, and
    `nte tables --icons`, which copies the pictures;
-3. lists what changed in them.
+3. writes `repos/CLAUDE.md`, a map of the folders (`-MapOnly` does only
+   this);
+4. lists what changed in them.
+
+If step 2 stops, the game data is already updated but the app's tables are
+not: teach the generator, commit that, and run the script again with
+`-SkipFetch`.
 
 An update can also change the tables themselves. `nte tables` guards
 against that in two ways, for the generated files and the pictures alike:
@@ -1949,7 +1986,7 @@ It cannot see a value that changed its meaning but not its kind: that is what
 the diff is for. The steps for Claude are in the skill `update-game-data`.
 
 Then look at the diff, rebuild and install the app
-(`scripts\update.ps1`), and commit the tables. To regenerate without
+(`scripts\update.ps1`), and commit the tables and the map. To regenerate without
 fetching, or to check that the tables match the folder:
 
 ```powershell
@@ -1966,9 +2003,10 @@ Things to know:
   the new version, and its English text can trail its data tables. Until
   then a new id is shown as it is; a Beyond the Rails stage is still
   recognised as one by its id (`Abyss_17`).
-- **The update itself is untested**: no new upstream version has appeared
-  since the folder was added. Regenerating from the current folder is
-  tested.
+- **The update is tested with made-up versions only**: no new upstream
+  version has appeared since the folder was added. The script does the merge
+  itself, because `git subtree merge --squash` needs the old upstream commit,
+  which was never kept here.
 - **It is about 4.1 GB**, and git keeps a second, packed copy, so the project
   takes roughly twice that on disk.
 - **No licence.** Upstream has no licence file and the content is the game
@@ -1978,10 +2016,12 @@ Things to know:
   itself sits in a deep folder, they pass Windows' 260-character limit; this
   repository sets `core.longpaths`, but other tools may not cope.
 - Pushing to the `nte-assets` remote is disabled.
-- **It is off context for everything else.** CI does not check `repos/` out
-  and does not run for changes inside it; the linter and search tools skip
-  it (`biome.json`, `.ignore`). Only `nte tables` and
-  `scripts/update-assets.ps1` touch it.
+- **It is no part of the code.** CI does not check `repos/` out and does not
+  run for changes inside it; the linter and search tools skip it
+  (`biome.json`, `.ignore`). `nte tables` reads it and
+  `scripts/update-assets.ps1` updates it. `repos/CLAUDE.md` is a short map
+  of its folders for Claude, for the rare time one file has to be opened by
+  hand.
 
 ## Credits
 
