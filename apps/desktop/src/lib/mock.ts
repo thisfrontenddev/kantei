@@ -4,9 +4,9 @@
 
 import type { Backend } from "./backend";
 import { byteToHex } from "./format";
-import { createMockFights } from "./mockFights";
+import { createMockFights, isSeed } from "./mockFights";
 import { MOCK_AFTER_FIGHT_US, MOCK_IN_FIGHT_US, mockOverlayState } from "./mockOverlay";
-import { createMockPullReport } from "./mockPulls";
+import { createMockPullReport, emptyPullReport } from "./mockPulls";
 import type {
   AppInfo,
   Direction,
@@ -233,6 +233,10 @@ export function createMockBackend(): Backend {
       : asked.get("fight") === "0"
         ? MOCK_AFTER_FIGHT_US
         : null;
+  // `?seed=long` shows another set of made-up fights: see `SEEDS`. An empty one
+  // has no pulls either, like a first start.
+  const askedSeed = asked.get("seed");
+  const seedName = isSeed(askedSeed) ? askedSeed : "mixed";
   const alwaysMovable = asked.get("movable") === "1";
   let altDown = false;
   let overlayRegions: [number, number, number, number][] = [];
@@ -339,8 +343,9 @@ export function createMockBackend(): Backend {
     sessions: async () => [],
     openSession: async () => status(),
     openCaptureFile: async () => null,
-    ...createMockFights(nowUs(), 40),
-    pullReport: async (session) => createMockPullReport(session),
+    ...createMockFights(nowUs(), seedName === "mixed" ? 40 : 0, seedName),
+    pullReport: async (session) =>
+      seedName === "empty" ? emptyPullReport() : createMockPullReport(session),
     loadSample: async () => {
       // Whole seconds, so the first and last chart buckets are complete.
       const start = Math.floor(nowUs() / 1_000_000) * 1_000_000 - 30_000_000;

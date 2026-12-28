@@ -1,6 +1,7 @@
-// Made-up fights for the browser preview of the Fights page: a boss, several
-// enemies at once, a fight with no hits, a long quiet one and an old one
-// whose capture is gone. Never used inside the Tauri shell.
+// Made-up fights, in sets that each show one kind of data the pages must cope
+// with (see `SEEDS`). The browser preview shows them, automatic tests use
+// them, and `scripts/test-data/seeds.ts` writes them to databases for the test
+// app. Never used by the app itself inside the Tauri shell.
 
 import type { Backend } from "./backend";
 import { REACTIONS, reactionBetween } from "./fightMap";
@@ -92,6 +93,10 @@ interface Plan {
   video?: "there" | "deleted";
   /** The capture it came from is still there. */
   capture: boolean;
+  /** The damage one enemy takes before it is defeated, when not the usual. */
+  tough?: number;
+  /** Recorded by an early build, or read badly: values are missing. */
+  gaps?: "old" | "noNames" | "noEnd";
 }
 
 const BIRD: Place = {
@@ -108,7 +113,7 @@ const TRICKS: Place = {
   level: 6,
 };
 
-const PLANS: Plan[] = [
+const MIXED: Plan[] = [
   {
     hoursAgo: 0.2,
     seconds: 8,
@@ -186,6 +191,134 @@ const PLANS: Plan[] = [
     capture: false,
   },
 ];
+
+const TEAM = ["Zankou", "Daffodill", "Blackbird", "Nitsa"];
+
+const crowd = (name: string, count: number) =>
+  Array.from({ length: count }, (_, index) => (index === 0 ? name : `${name} ${index + 1}`));
+
+/**
+ * The sets of fights by name. `empty` has none, as on a first start. `mixed`
+ * has one of each kind and is what the preview shows when nothing is asked.
+ */
+export const SEEDS = {
+  empty: [],
+  mixed: MIXED,
+  /** Fights in which nobody dealt damage, and nothing else. */
+  quiet: [
+    { hoursAgo: 0.3, seconds: 8, place: { kind: "openWorld" }, capture: true },
+    { hoursAgo: 2, seconds: 95, place: BIRD, capture: true },
+    { hoursAgo: 30, seconds: 0.4, place: null, capture: false },
+  ].map((plan): Plan => ({ ...(plan as Plan), team: [], enemies: [], defeated: 0 })),
+  /** One fight of a few seconds. */
+  short: [
+    {
+      hoursAgo: 0.1,
+      seconds: 2.9,
+      place: { kind: "openWorld" },
+      team: ["Blackbird"],
+      enemies: ["Shutterling"],
+      defeated: 1,
+      capture: true,
+    },
+  ],
+  /** One fight of twenty minutes, whose video was deleted. */
+  long: [
+    {
+      hoursAgo: 1,
+      seconds: 1_200,
+      place: { ...BIRD, name: "Black Tome" },
+      team: TEAM,
+      enemies: ["Black Tome", "Cone Head"],
+      defeated: 1,
+      tough: 40_000_000,
+      video: "deleted",
+      capture: true,
+    },
+  ],
+  /** One fight with more than fifty enemies of three kinds. */
+  crowd: [
+    {
+      hoursAgo: 0.5,
+      seconds: 210,
+      place: TRICKS,
+      team: TEAM,
+      enemies: [...crowd("Octowpus", 24), ...crowd("Cone Head", 20), ...crowd("Shutterling", 16)],
+      defeated: 52,
+      tough: 60_000,
+      capture: true,
+    },
+  ],
+  /** Fights with values missing: old records, unknown names, no end. */
+  gaps: [
+    {
+      hoursAgo: 2,
+      seconds: 41,
+      place: { kind: "openWorld" },
+      team: ["Zankou", "Nitsa"],
+      enemies: ["Cone Head", "enemy 2"],
+      defeated: 1,
+      capture: true,
+      gaps: "noEnd",
+    },
+    {
+      hoursAgo: 20,
+      seconds: 63,
+      place: BIRD,
+      team: ["Zankou", "Daffodill"],
+      enemies: ["enemy 1", "enemy 2", "boss_12"],
+      defeated: 1,
+      capture: true,
+      gaps: "noNames",
+    },
+    {
+      hoursAgo: 400,
+      seconds: 77,
+      place: null,
+      team: ["Zankou", "Daffodill", "Blackbird"],
+      enemies: ["Nestbound Bird"],
+      defeated: 1,
+      video: "deleted",
+      capture: false,
+      gaps: "old",
+    },
+  ],
+} satisfies Record<string, Plan[]>;
+
+export type SeedName = keyof typeof SEEDS;
+
+export const isSeed = (name: string | null): name is SeedName =>
+  name !== null && Object.hasOwn(SEEDS, name);
+
+/** Take out of a fight what its record would lack. */
+function withGaps(detail: FightDetail, gaps: Plan["gaps"]): FightDetail {
+  const { fight } = detail;
+  if (gaps === "noEnd") {
+    return { ...detail, fight: { ...fight, endedAtUs: null } };
+  }
+  if (gaps === "noNames") {
+    return {
+      ...detail,
+      entries: detail.entries.map((entry) => {
+        if (entry.kind === "skill") return { ...entry, section: null, ability: null };
+        if (entry.kind === "hit") return { ...entry, effect: null, dealtBy: null, after: null };
+        return entry;
+      }),
+    };
+  }
+  // The first builds: no critical hits, Break bars, elements or effects, and
+  // no word about when the rate starts.
+  const { firstHitUs: _first, pausedBeforeHitUs: _paused, ...rest } = fight;
+  return {
+    ...detail,
+    fight: { ...rest, dropped: 12 },
+    entries: detail.entries.map((entry) => {
+      if (entry.kind !== "hit") return entry;
+      const { critical: _c, breakBar: _b, element: _e, ability: _a, ...hit } = entry;
+      return { ...hit, effect: null, dealtBy: hit.after };
+    }),
+  };
+}
 
 function make(id: number, plan: Plan, nowUs: number, random: () => number): FightDetail {
   const startedAtUs = Math.round(nowUs - plan.hoursAgo * HOUR);
@@ -324,7 +457,7 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
         enemy.defeated =
           plan.enemies.length > 1 &&
           done < plan.defeated &&
-          enemy.damage > 160_000 / plan.team.length;
+          enemy.damage > (plan.tough ?? 160_000 / plan.team.length);
         taken.set(target, enemy);
         entries.push({
           atUs: at(t + 0.25 + (index * pick.takes) / (pick.hits + 1)),
@@ -381,7 +514,7 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
     only.defeated = true;
   }
   const firstHitUs = hits[0]?.atUs ?? null;
-  return {
+  const detail: FightDetail = {
     id,
     sessionId: plan.capture ? 40 - Math.floor(plan.hoursAgo) : null,
     rereadAtUs: null,
@@ -407,6 +540,23 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
     videoKeptUntilUs: plan.video === "there" ? endedAtUs + KEPT_FOR : null,
     capture: plan.capture ? "C:\\Users\\you\\captures\\sample.pcap" : null,
   };
+  return plan.gaps ? withGaps(detail, plan.gaps) : detail;
+}
+
+/** The fights of a set, newest first, `again` more times on earlier days. */
+export function seedFights(seedName: SeedName, nowUs: number, again = 0): FightDetail[] {
+  let seed = 0x4649_4748;
+  const random = () => {
+    seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
+    return seed / 0x1_0000_0000;
+  };
+  const set: Plan[] = SEEDS[seedName];
+  const plans = Array.from({ length: again + 1 }, (_, round) =>
+    set.map((plan) => ({ ...plan, hoursAgo: plan.hoursAgo + round * 75 })),
+  )
+    .flat()
+    .sort((a, b) => a.hoursAgo - b.hoursAgo);
+  return plans.map((plan, index) => make(plans.length - index, plan, nowUs, random));
 }
 
 /** The part of the simulated backend that holds fights. */
@@ -414,21 +564,12 @@ export function createMockFights(
   nowUs: number,
   /** How many times to play all of the plans again, on earlier days. */
   again = 0,
+  seedName: SeedName = "mixed",
 ): Pick<
   Backend,
   "fights" | "fight" | "rereadFights" | "openFightVideo" | "showFightVideo" | "setFightLocked"
 > {
-  let seed = 0x4649_4748;
-  const random = () => {
-    seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
-    return seed / 0x1_0000_0000;
-  };
-  const plans = Array.from({ length: again + 1 }, (_, round) =>
-    PLANS.map((plan) => ({ ...plan, hoursAgo: plan.hoursAgo + round * 75 })),
-  )
-    .flat()
-    .sort((a, b) => a.hoursAgo - b.hoursAgo);
-  const fights = plans.map((plan, index) => make(plans.length - index, plan, nowUs, random));
+  const fights = seedFights(seedName, nowUs, again);
   let revision = 1;
   const shown = new Set<number>();
   const find = (id: number) => {

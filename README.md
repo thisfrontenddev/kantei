@@ -145,6 +145,10 @@ bun run dev            # desktop app with hot reload
 bun run build          # release build and installer
 bun run web:dev        # interface only, in a browser, on simulated data
 
+.\scripts\refresh-test-data.ps1         # copy the installed app's data to data\test
+.\scripts\start-test-app.ps1            # this checkout's app on that copy, next to the installed one
+.\scripts\start-test-app.ps1 -Seed long # the same on made-up data
+
 bun run check          # everything CI runs
 bun run lint           # Biome
 bun run typecheck
@@ -200,12 +204,66 @@ tool calls, in the main checkout and in every worktree:
   it is not sure, it lets the command through. A hook that fails by itself
   shows a notice and stops nothing.
 - They only watch Claude. A commit from your own terminal is not checked.
-
 - A listing of the installed data or of a folder in `repos/` is fine, also
   sorted or counted. Piped into something that opens the files, it is refused.
 
 The rules are in `.claude/hooks/rules.mjs`, their tests in `hooks.test.mjs`
 next to it (`bun run test:hooks`, part of `bun run check`).
+
+## Testing with real data
+
+The installed Kantei holds the real fights and is not for trying things out.
+Two scripts make a safe place next to it; both work while it runs and records.
+
+**`refresh-test-data.ps1`** copies its database to `data\test`, which git
+ignores. SQLite makes the copy, so fights that are only in the "-wal" file are
+in it. The source is opened with nothing written next to it, not even SQLite's
+helper files. In the copy, every path into the installed app's folder is
+changed to lead into `data\test`, and automatic capture and recording are off.
+`-Captures 1` and `-Videos 1` also copy that many files. The copy holds account
+identifiers: never commit or share it.
+
+**`start-test-app.ps1`** builds the app and starts it as
+`kantei.exe --test-data <folder>`. In this mode (`src-tauri/src/test_mode.rs`):
+
+- it refuses the installed app's folder, also through a link, and has its own
+  lock and its own interface storage (`%LOCALAPPDATA%\dev.kantei.test`);
+- it never captures or records, has no overlay and no notification-area icon,
+  and does not read keys or the screen;
+- it deletes no videos and leaves the sign-in task alone.
+
+Without the flag, the same program is the ordinary app: always start a test
+build through the script. While the game runs, the window opens behind all
+others. `-Port 9333` lets `scripts/test-data/look.ts` press, measure and take
+pictures in it without the mouse.
+
+**Made-up data** covers what the real data may not have, and is all that
+automatic tests and committed files use. The sets are `SEEDS` in
+`apps/desktop/src/lib/mockFights.ts`; `-Seed <name>` opens one in the test app
+and `bun run web:dev` shows it at `/?seed=<name>`:
+
+| Seed    | What it has                                                                |
+| ------- | -------------------------------------------------------------------------- |
+| `empty` | No database at all, a first start                                          |
+| `old`   | The first build's database and fight logs (test app only)                  |
+| `gaps`  | Missing values: no end, no names, no place, no critical hits or Break bars |
+| `quiet` | Fights without damage                                                      |
+| `short` | One fight of three seconds                                                 |
+| `long`  | One of twenty minutes                                                      |
+| `crowd` | One with more than fifty enemies                                           |
+| `mixed` | One of each kind, and pulls                                                |
+
+The seeds are written in the database shape of 28 December 2026
+(`scripts/test-data/schema-6.sql`) and stay in it, so opening one also tests
+the upgrade.
+
+Checked on 28 December 2026, with the installed app recording the game
+meanwhile: the copy had the fight that was still only in the "-wal" file, and
+all files in the installed folder kept their size, date and content, except the
+capture being recorded. Every command that captures, creates the sign-in task
+or restarts as administrator was called in the test app and refused, and a
+video dated 2020 was kept. Not checked: the test app started as administrator,
+and "Open video" and "Show in Explorer" in it.
 
 ## Pull history
 

@@ -19,13 +19,17 @@ const MUTEXES: [&str; 2] = [
     "Local\\dev.ntecompanion.desktop.running",
 ];
 
-/// Try to become the one running copy, waiting up to `patience` for an older
+/// Try to become the one running copy, or the one test app on its folder when
+/// `test` names that lock (see [`crate::test_mode`]), waiting up to `patience` for an older
 /// copy to leave (it does when the app restarts itself as administrator).
 /// Returns `false` when another copy keeps running.
 #[cfg(windows)]
-pub fn claim(patience: Duration) -> bool {
+pub fn claim(test: Option<&str>, patience: Duration) -> bool {
     let deadline = std::time::Instant::now() + patience;
-    MUTEXES.iter().all(|name| claim_mutex(name, deadline))
+    match test {
+        Some(name) => claim_mutex(name, deadline),
+        None => MUTEXES.iter().all(|name| claim_mutex(name, deadline)),
+    }
 }
 
 #[cfg(windows)]
@@ -68,21 +72,24 @@ fn claim_mutex(name: &str, deadline: std::time::Instant) -> bool {
 }
 
 #[cfg(not(windows))]
-pub fn claim(_patience: Duration) -> bool {
+pub fn claim(_test: Option<&str>, _patience: Duration) -> bool {
     true
 }
 
 /// Tell the user why nothing opened.
-#[cfg(windows)]
 pub fn tell_already_running() {
+    tell("Kantei is already running.\n\nOpen it from its icon in the notification area, next to the clock.");
+}
+
+/// Show a message in a window of its own: there is no other one yet.
+#[cfg(windows)]
+pub fn tell(text: &str) {
     use std::ptr;
 
     use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
 
     let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain(Some(0)).collect() };
-    let text = wide(
-        "Kantei is already running.\n\nOpen it from its icon in the notification area, next to the clock.",
-    );
+    let text = wide(text);
     let title = wide("Kantei");
     // SAFETY: both strings are NUL-terminated UTF-16 that outlive the call.
     unsafe {
@@ -96,6 +103,6 @@ pub fn tell_already_running() {
 }
 
 #[cfg(not(windows))]
-pub fn tell_already_running() {
-    eprintln!("Kantei is already running.");
+pub fn tell(text: &str) {
+    eprintln!("{text}");
 }

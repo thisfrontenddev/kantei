@@ -20,6 +20,7 @@ use ts_rs::TS;
 use crate::autostart::{self, AutostartStatus};
 use crate::elevation;
 use crate::overlay::{Drag, OverlayState};
+use crate::test_mode;
 
 /// Most packets returned by one `poll` call.
 const MAX_POLL_PACKETS: usize = 5_000;
@@ -34,15 +35,27 @@ pub struct AppState {
     pub autostart: Mutex<Option<(Instant, AutostartStatus)>>,
     /// What the overlay loop knows: see `overlay::tick`.
     pub overlay: Mutex<OverlayState>,
+    /// This is the test app: see [`test_mode`].
+    pub test: bool,
 }
 
 impl AppState {
-    pub fn new(engine: Engine) -> Self {
+    pub fn new(engine: Engine, test: bool) -> Self {
         let overlay = OverlayState::new(engine.overlay_settings().enabled);
         Self {
             engine,
             autostart: Mutex::new(None),
             overlay: Mutex::new(overlay),
+            test,
+        }
+    }
+
+    /// For the commands that reach outside the data folder.
+    fn not_in_test(&self) -> CommandResult<()> {
+        if self.test {
+            Err(test_mode::REFUSED.to_owned())
+        } else {
+            Ok(())
         }
     }
 
@@ -140,6 +153,7 @@ pub fn set_fight_locked(
 /// administrator rights.
 #[tauri::command(async)]
 pub fn set_autostart(state: State<'_, AppState>, enabled: bool) -> CommandResult<AppInfo> {
+    state.not_in_test()?;
     let result = autostart::set(enabled);
     state.forget_autostart();
     result?;
@@ -148,6 +162,7 @@ pub fn set_autostart(state: State<'_, AppState>, enabled: bool) -> CommandResult
 
 #[tauri::command(async)]
 pub fn start_capture(state: State<'_, AppState>, capture_all: bool) -> CommandResult<Status> {
+    state.not_in_test()?;
     state
         .engine
         .start_live(LiveOptions { capture_all })
@@ -378,6 +393,7 @@ pub fn quit(app: AppHandle) {
 /// Start an elevated copy of the app (Windows shows its UAC prompt) and quit this one.
 #[tauri::command]
 pub fn relaunch_elevated(app: AppHandle, state: State<'_, AppState>) -> CommandResult<()> {
+    state.not_in_test()?;
     elevation::relaunch_as_admin().map_err(message)?;
     state.engine.shut_down();
     app.exit(0);
