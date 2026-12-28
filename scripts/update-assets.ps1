@@ -8,7 +8,8 @@
   history. Run this after a game update:
 
     1. it fetches the newest snapshot of upstream's main branch and, when
-       there is one, merges it into the subtree as one commit;
+       there is one, merges it into the subtree (a squashed commit and its
+       merge). This is committed before the tables are made;
     2. it runs `nte tables`, which rewrites the tables the app embeds
        (crates\nte-engine\data\names.json, instances.json, source.json, kits.json),
        and `nte tables --icons`, which copies the pictures the app shows
@@ -108,23 +109,39 @@ function Invoke-Git {
 
 if (Invoke-Git status --porcelain) { throw 'The working tree has changes. Commit or stash them first.' }
 
+$updated = $false
 if (-not $SkipFetch) {
-    $before = Invoke-Git rev-parse nte-assets/main
-    # Only the newest snapshot: the subtree is kept without upstream's history.
-    Invoke-Git fetch --quiet --depth 1 --no-tags nte-assets main
-    $after = Invoke-Git rev-parse nte-assets/main
+    # What the folder holds is in the message of its last merge. The remote's
+    # own branch in this checkout can be missing, or ahead of the folder.
+    $merged = (Invoke-Git log -1 --format=%B '--grep=^git-subtree-dir: repos/NTE_Assets/*$') -join "`n"
+    if ($merged -notmatch 'git-subtree-split: ([0-9a-f]{40})') { throw 'No commit says which version repos\NTE_Assets is.' }
+    $before = $Matches[1]
+    $newest = Invoke-Git ls-remote --exit-code nte-assets refs/heads/main | Where-Object { $_ -match '^[0-9a-f]{40}\s' }
+    $after = "$newest".Substring(0, 40)
     if ($before -eq $after) {
         "repos\NTE_Assets is up to date ($($after.Substring(0, 7)))."
     }
     else {
-        Invoke-Git subtree merge --prefix repos/NTE_Assets nte-assets/main --squash -m "Update repos/NTE_Assets to $($after.Substring(0, 7))"
+        # Only the newest snapshot: the subtree is kept without upstream's history.
+        Invoke-Git fetch --quiet --depth 1 --no-tags nte-assets main
+        # Upstream can have moved on since it was asked: take what arrived.
+        $after = Invoke-Git rev-parse FETCH_HEAD
+        # What `git subtree merge --squash` does, without the old upstream commit
+        # it asks for: that one was never kept here.
+        $squash = Invoke-Git log -1 --format=%H '--grep=^git-subtree-dir: repos/NTE_Assets/*$'
+        $new = Invoke-Git commit-tree "$after^{tree}" -p $squash -m "Squashed 'repos/NTE_Assets/' changes from $($before.Substring(0, 8))..$($after.Substring(0, 8))" -m "git-subtree-dir: repos/NTE_Assets`ngit-subtree-split: $after"
+        Invoke-Git merge --quiet --no-ff --no-stat '-Xsubtree=repos/NTE_Assets' -m "Update repos/NTE_Assets to $($after.Substring(0, 7))" $new
         "repos\NTE_Assets updated from $($before.Substring(0, 7)) to $($after.Substring(0, 7))."
+        $updated = $true
     }
 }
 
+# The rule of a clean tree is why the generator is committed first.
+$next = if ($updated) { ' The game data is updated and committed, the app''s tables are not: teach the generator, commit that, then run this again with -SkipFetch.' }
+
 ''
 if ($Nte) { & $Nte tables } else { cargo run --quiet -p nte-cli -- tables }
-if ($LASTEXITCODE -ne 0) { throw 'Generating the tables failed; see the messages above.' }
+if ($LASTEXITCODE -ne 0) { throw "Generating the tables failed; see the messages above.$next" }
 $icons = 'apps/desktop/src/assets/game'
 if ($Nte) { & $Nte tables --icons $icons } else { cargo run --quiet -p nte-cli -- tables --icons $icons }
 if ($LASTEXITCODE -ne 0) { throw 'Copying the pictures failed; see the messages above.' }
