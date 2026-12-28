@@ -34,6 +34,7 @@ typography:
     fontFamily: "Barlow Condensed, Barlow, sans-serif"
     fontWeight: 800
 rounded:
+  window: "28px"
   card: "12px"
   menu: "8px"
   pill: "9999px"
@@ -108,13 +109,17 @@ and for a player who asked Windows for less motion.
 
 ## Shapes
 
-Controls are full pills; cards have 12px corners; characters, abilities and
+The window has 28px corners: a card's 12px and the 16px of space around it, so
+the two curves run side by side. Controls are full pills; cards have 12px corners; characters, abilities and
 checkboxes are circles.
 
 ## Components
 
 - **Buttons**: 28px high pills. The main one is striped paper with a double
   ring; the others are dark with a thin border.
+- **Window buttons**: 28px circles like the quiet buttons. Close turns red under
+  the mouse only, because the red button beside it stops the capture. The whole
+  header moves the window, so a new control there must be a real button.
 - **Tabs**: plain words; the chosen one is a paper pill.
 - **Checkbox**: a ringed grey dot, pink with a white tick when on. A setting on
   the Settings page is a switch.

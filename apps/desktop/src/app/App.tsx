@@ -1,5 +1,6 @@
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { Button } from "../components/ui";
+import { useMaximized, WindowControls } from "../components/WindowControls";
 import { isTauri } from "../lib/backend";
 import { combatLabel } from "../lib/combat";
 import { hearsNothing, placeDetail, placeLabel } from "../lib/overlay";
@@ -52,7 +53,7 @@ function StatusPill() {
   const combat = status?.mode === "live" ? combatLabel(status.combat, Date.now() * 1000) : null;
 
   return (
-    <div className="flex items-center gap-4 text-xs text-dim">
+    <div className="flex min-w-0 items-center gap-4 text-xs whitespace-nowrap text-dim">
       <span className="flex items-center gap-1.5">
         <span aria-hidden="true" className={`size-2 rounded-full ${tone}`} />
         <span className="text-ink">{text}</span>
@@ -67,7 +68,9 @@ function StatusPill() {
         </span>
       )}
       {status?.mode === "live" && (
-        <span title={placeDetail(status.location)}>{placeLabel(status.location)}</span>
+        <span className="min-w-0 truncate" title={placeDetail(status.location)}>
+          {placeLabel(status.location)}
+        </span>
       )}
       {status?.recording && (
         <span className="flex items-center gap-1.5" title={status.recording}>
@@ -75,13 +78,18 @@ function StatusPill() {
           <span className="text-ink">Recording the screen</span>
         </span>
       )}
-      <span>Game client: {gameRunning ? "running" : "not running"}</span>
-      {autoCapture && <span>Automatic capture: on</span>}
+      {/* While it captures, the game runs, and there is no room for the obvious. */}
+      {status?.mode !== "live" && (
+        <span>Game client: {gameRunning ? "running" : "not running"}</span>
+      )}
+      {status?.mode !== "live" && autoCapture && (
+        <span className="min-w-0 truncate">Automatic capture: on</span>
+      )}
     </div>
   );
 }
 
-function Controls() {
+function Controls({ children }: { children: ReactNode }) {
   const live = useStore((state) => state.status?.mode === "live");
   const busy = useStore((state) => state.busy);
   const elevated = useStore((state) => state.info?.diagnostics.elevated ?? false);
@@ -121,6 +129,8 @@ function Controls() {
           Start capture
         </Button>
       )}
+      <span className="h-5 w-px bg-line" />
+      {children}
     </div>
   );
 }
@@ -222,6 +232,7 @@ export function App() {
   const refreshInfo = useStore((state) => state.refreshInfo);
   const version = useStore((state) => state.info?.version);
   const Page = PAGES[view];
+  const maximized = useMaximized();
 
   useEffect(() => startPolling(), []);
   useEffect(() => {
@@ -231,10 +242,16 @@ export function App() {
   }, [refreshInfo]);
 
   return (
-    <div className="relative isolate flex h-full flex-col">
+    <div
+      className={`window relative isolate flex h-full flex-col ${maximized ? "" : "window-round"}`}
+    >
       <Bands />
-      <header className="flex h-13 shrink-0 items-center justify-between gap-4 px-4">
-        <div className="flex items-center gap-5">
+      {/* Everything in the header that is not a button moves the window. */}
+      <header
+        data-tauri-drag-region="deep"
+        className="flex h-14 shrink-0 items-center justify-between gap-4 px-4 select-none"
+      >
+        <div className="flex min-w-0 items-center gap-5">
           <h1 className="text-base font-bold whitespace-nowrap">
             Kantei {version && <span className="text-[11px] font-normal text-dim">v{version}</span>}
           </h1>
@@ -265,7 +282,9 @@ export function App() {
             </span>
           )}
         </div>
-        <Controls />
+        <Controls>
+          <WindowControls maximized={maximized} />
+        </Controls>
       </header>
       <Notices />
       <main className="flex min-h-0 flex-1 flex-col">

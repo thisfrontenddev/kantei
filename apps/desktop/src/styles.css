@@ -136,12 +136,36 @@ html {
 body {
   margin: 0;
   overflow: hidden;
-  background: var(--color-plane);
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * The main window has no Windows frame and is transparent: the page paints it,
+ * corners included. Their radius is a card's (12px) and the space around it
+ * (16px), so that the two curves run side by side. The edge lies above the
+ * content; it takes the place of the shadow such a window does not get.
+ */
+.window {
+  overflow: hidden;
+  background: var(--color-plane);
+}
+
+.window-round {
+  border-radius: 28px;
+}
+
+.window-round::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  border: 1px solid var(--color-line);
+  border-radius: inherit;
+  pointer-events: none;
 }
 
 ::selection {
@@ -1163,4 +1187,9 @@ input:focus-visible,
 }
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* A page's own scroll bar ends above the window's round corner. */
+main > ::-webkit-scrollbar-track {
+  margin-bottom: 20px;
 }
