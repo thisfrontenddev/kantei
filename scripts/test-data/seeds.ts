@@ -170,7 +170,8 @@ await run(async () => {
     const folder = join(TEST_DATA, "seeds", name);
     mustBeOurs(folder);
     try {
-      rmSync(folder, { recursive: true, force: true });
+      // The page's own processes end a moment after a test app was closed.
+      rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     } catch {
       throw new Error(
         `The test Kantei has the seed "${name}" open. Close it, then run this again.`,

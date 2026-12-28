@@ -68,7 +68,9 @@ await run(async () => {
     return result.value;
   };
 
-  const size = option("size")?.match(/^(\d+)x(\d+)$/);
+  const asked = option("size");
+  const size = asked?.match(/^(\d+)x(\d+)$/);
+  if (asked && !size) throw new Error("--size takes a width and a height, like 1180x700");
   if (size) {
     await send("Emulation.setDeviceMetricsOverride", {
       width: Number(size[1]),

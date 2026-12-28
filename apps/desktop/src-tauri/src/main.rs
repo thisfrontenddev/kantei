@@ -20,7 +20,7 @@ use std::time::Duration;
 use nte_engine::{Engine, EngineConfig};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 use commands::AppState;
 
@@ -47,32 +47,36 @@ fn show_main(app: &AppHandle) {
     }
 }
 
-/// Show the main window without taking the keyboard, behind all others.
-fn show_main_behind(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
-        return;
-    };
-    // Before as well: it must not flash up in front.
-    test_mode::send_behind(&window);
-    if let Err(e) = window.show() {
-        tracing::warn!("could not show the main window: {e}");
-    }
-    test_mode::send_behind(&window);
-}
-
-/// What sets the test app apart before any window exists.
-fn set_up_test(config: &mut tauri::Config, folder: &std::path::Path, behind: bool) {
-    // Also the name of the folder with the interface's storage.
-    config.identifier = test_mode::IDENTIFIER.to_owned();
-    // No overlay: it would lie over the installed app's.
-    config
+/// Open the test app's only window, in front or behind all others.
+///
+/// It is made here and not from the configuration, so that its storage goes
+/// to the test folder. Behind, it has to be visible from the start: a window
+/// shown later takes the keyboard, whatever it was told.
+fn open_test_window(
+    app: &tauri::App,
+    folder: &std::path::Path,
+    behind: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut config = app
+        .config()
         .app
         .windows
-        .retain(|window| window.label == MAIN_WINDOW);
-    for window in &mut config.app.windows {
-        window.title = format!("Kantei test: {}", folder.display());
-        window.focus = !behind;
+        .iter()
+        .find(|window| window.label == MAIN_WINDOW)
+        .cloned()
+        .ok_or("the configuration has no main window")?;
+    config.title = format!("Kantei test: {}", folder.display());
+    config.visible = true;
+    config.focus = !behind;
+    config.always_on_bottom = behind;
+    let window = WebviewWindowBuilder::from_config(app, &config)?
+        .data_directory(folder.join(test_mode::WEB_VIEW))
+        .build()?;
+    if behind {
+        // From here on a click brings it up like any other window.
+        window.set_always_on_bottom(false)?;
     }
+    Ok(())
 }
 
 /// The notification-area icon: the way back to the window while it is hidden,
@@ -116,33 +120,41 @@ fn main() {
     } else {
         Duration::ZERO
     };
-    // A test app that must not disturb puts no message in the way either:
-    // whoever started it reads its output.
+    // Whoever starts a test app waits for its exit code, not for a message in
+    // the way of a game.
     let behind = has_flag(test_mode::BEHIND_FLAG);
-    let tell_tester = |text: &str| {
-        if behind {
+    let tester = behind || has_flag(test_mode::FLAG);
+    let refuse = |text: &str, code: i32| {
+        if tester {
             eprintln!("{text}");
         } else {
             instance::tell(text);
         }
-        std::process::exit(2);
+        std::process::exit(code);
     };
     let test: Option<PathBuf> = match test_mode::folder(std::env::args_os().skip(1)) {
         Ok(folder) => folder,
-        Err(e) => tell_tester(&e),
+        Err(e) => refuse(&e, test_mode::EXIT_REFUSED),
     };
-    match &test {
-        Some(folder) => test_mode::log_to(folder),
-        None => tracing_subscriber::fmt().with_target(false).init(),
+    if test.is_none() {
+        tracing_subscriber::fmt().with_target(false).init();
     }
     let lock = test.as_deref().map(test_mode::mutex_name);
     if !instance::claim(lock.as_deref(), patience) {
         if test.is_some() {
-            tell_tester("A test Kantei already has this folder open.");
+            refuse(
+                "A test Kantei already has this folder open.",
+                test_mode::EXIT_OPEN,
+            );
         } else if !background {
             instance::tell_already_running();
         }
         return;
+    }
+
+    if let Some(folder) = &test {
+        // Only now: the log of a test app that has the folder open is its own.
+        test_mode::log_to(folder);
     }
 
     // Before any window opens: the interface's storage is copied too. If it
@@ -154,8 +166,14 @@ fn main() {
     }
 
     let mut context = tauri::generate_context!();
-    if let Some(folder) = &test {
-        set_up_test(context.config_mut(), folder, behind);
+    if test.is_some() {
+        let config = context.config_mut();
+        config.identifier = test_mode::IDENTIFIER.to_owned();
+        // `open_test_window` makes the only one. No overlay: it would lie over
+        // the installed app's.
+        for window in &mut config.app.windows {
+            window.create = false;
+        }
     }
 
     let app = tauri::Builder::default()
@@ -163,18 +181,14 @@ fn main() {
         .setup(move |app| {
             if let Some(folder) = test {
                 tracing::info!("test app, data directory: {}", folder.display());
-                let engine = Engine::new(EngineConfig::new(folder))?;
+                let engine = Engine::new(EngineConfig::new(folder.clone()))?;
                 // Automatic capture may be switched on in a copy of the real
                 // data. An engine that is shut down starts none.
                 engine.shut_down();
                 app.manage(AppState::new(engine, true));
-                if behind {
-                    show_main_behind(app.handle());
-                } else {
-                    show_main(app.handle());
-                }
+                open_test_window(app, &folder, behind)?;
                 // None of the loops below: they capture, delete old videos,
-                // and look at the game.
+                // and read the keys and the screen.
                 return Ok(());
             }
             let data_dir = match nte_engine::default_data_dir() {
