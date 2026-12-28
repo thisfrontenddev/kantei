@@ -9,6 +9,7 @@ import type {
   FightSummary,
   FightView,
   RereadReport,
+  ShownVideo,
 } from "./types";
 
 const SECOND = 1_000_000;
@@ -51,6 +52,17 @@ export function attackName(hit: FightHit): string {
 }
 
 const HOUR_US = 3_600_000_000;
+
+/** What "Show in Explorer" did, for the line under a fight's buttons. */
+export function shownText(shown: ShownVideo): string {
+  if (shown.small === null) {
+    return `No small copy to send was made: ${shown.problem ?? "no reason given"}.`;
+  }
+  const size = `${(shown.smallBytes / 1_048_576).toFixed(1)} MB`;
+  return shown.made
+    ? `Made a small copy to send, ${size}: ${shown.small}.`
+    : `The small copy to send is ${shown.small}, ${size}.`;
+}
 
 /** What will become of a fight's video, for the line next to its buttons. */
 export function videoFate(

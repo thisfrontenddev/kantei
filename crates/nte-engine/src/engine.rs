@@ -32,6 +32,7 @@ use crate::pulls::{
 use crate::recorder::{self, RecorderStatus, RECORD_FIGHTS_SETTING};
 use crate::ring::Ring;
 use crate::sample;
+use crate::share::{self, Shared};
 use crate::state::{self, Inner};
 
 /// Key of the "capture while the game runs" setting in the database.
@@ -88,6 +89,8 @@ pub enum EngineError {
     Store(#[from] StoreError),
     #[error(transparent)]
     Io(#[from] io::Error),
+    #[error("{0}")]
+    Video(String),
     #[error("the names file {path} is not valid: {reason}")]
     Names { path: String, reason: String },
 }
@@ -340,6 +343,29 @@ impl Engine {
     /// The video a stored fight is on, when there is one.
     pub fn fight_video(&self, id: i64) -> Result<Option<PathBuf>, EngineError> {
         fights::video(&self.store, &self.recordings_dir(), id)
+    }
+
+    /// Make a fight's video ready to send: an MP4, and a small copy next to
+    /// it; see [`crate::share`]. Takes as long as the video does when the
+    /// copy is not there yet.
+    pub fn share_fight_video(&self, id: i64) -> Result<Shared, EngineError> {
+        let video = self.fight_video(id)?.ok_or_else(|| {
+            EngineError::Video(
+                "this fight's video is not in the recordings folder any more".to_owned(),
+            )
+        })?;
+        // The recorder turns its file into an MP4 itself when it is done.
+        let recording = self.status().recording;
+        if recording.is_some_and(|name| {
+            Some(share::stem(&name)) == video.file_stem().and_then(|stem| stem.to_str())
+        }) {
+            return Err(EngineError::Video(
+                "this video is still being recorded".to_owned(),
+            ));
+        }
+        let ffmpeg = recorder::find_ffmpeg()
+            .ok_or_else(|| EngineError::Video("ffmpeg was not found on PATH".to_owned()))?;
+        share::share_video(&ffmpeg, &video).map_err(EngineError::Video)
     }
 
     /// Read a stored fight's hits and skill calls again from its capture, or

@@ -132,6 +132,13 @@ enum Command {
         #[arg(value_parser = ["on", "off"])]
         switch: Option<String>,
     },
+    /// Make a fight video ready to send, as "Show in Explorer" does in the
+    /// app: a Matroska recording becomes an MP4 in its place, and a small
+    /// copy (about 9 MB) is made next to it.
+    Share {
+        /// The video: `fight-….mkv` or `fight-….mp4`.
+        video: PathBuf,
+    },
     /// Record the game's monitor for a few seconds, the way a fight is
     /// recorded. For trying the fight recorder; the game must be running.
     Record {
@@ -252,6 +259,7 @@ fn main() -> Result<()> {
         ),
         Command::Kit { character, active } => print_kit(character.as_deref(), active),
         Command::Record { out, seconds } => record(&out, seconds),
+        Command::Share { video } => share(&video),
         Command::RecordFights { switch } => record_fights(open_engine(cli.data_dir)?, switch),
         Command::Sessions => sessions(open_engine(cli.data_dir)?),
         Command::Tables {
@@ -817,6 +825,31 @@ fn record_fights(engine: Engine, switch: Option<String>) -> Result<()> {
     Ok(())
 }
 
+fn share(video: &Path) -> Result<()> {
+    let ffmpeg = nte_engine::find_ffmpeg().context("ffmpeg was not found on PATH")?;
+    let megabytes = |path: &Path| {
+        let bytes = std::fs::metadata(path).map(|file| file.len()).unwrap_or(0);
+        bytes as f64 / 1_048_576.0
+    };
+    let shared = nte_engine::share_video(&ffmpeg, video).map_err(anyhow::Error::msg)?;
+    println!(
+        "Video:      {} ({:.1} MB)",
+        shared.video.display(),
+        megabytes(&shared.video)
+    );
+    println!(
+        "Small copy: {} ({:.1} MB{})",
+        shared.small.display(),
+        megabytes(&shared.small),
+        if shared.made {
+            ""
+        } else {
+            ", was there already"
+        }
+    );
+    Ok(())
+}
+
 fn record(out: &Path, seconds: u64) -> Result<()> {
     let ffmpeg = nte_engine::find_ffmpeg().context("ffmpeg was not found on PATH")?;
     println!(
@@ -824,10 +857,12 @@ fn record(out: &Path, seconds: u64) -> Result<()> {
         ffmpeg.display()
     );
     let names = nte_engine::EngineConfig::new(PathBuf::new()).process_names;
-    nte_engine::record_sample(names, out, std::time::Duration::from_secs(seconds))
+    let video = nte_engine::record_sample(names, out, std::time::Duration::from_secs(seconds))
         .context("could not record")?;
-    let size = std::fs::metadata(out).map(|meta| meta.len()).unwrap_or(0);
-    println!("Wrote {} ({size} bytes)", out.display());
+    let size = std::fs::metadata(&video)
+        .map(|meta| meta.len())
+        .unwrap_or(0);
+    println!("Wrote {} ({size} bytes)", video.display());
     Ok(())
 }
 

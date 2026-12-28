@@ -18,6 +18,7 @@ import {
   rateAmount,
   rereadAllText,
   rereadText,
+  shownText,
   timelineLines,
   timeTicks,
   videoFate,
@@ -90,6 +91,22 @@ describe("a fight's video", () => {
     expect(fate(false, 5.5 * 3_600 * SECOND)).toBe("Its video is deleted in 5 hours");
     expect(fate(false, 1_800 * SECOND)).toBe("Its video is deleted within the hour");
     expect(fate(false, -DAY)).toBe("Its video is deleted within the hour");
+  });
+
+  it("says what Show in Explorer made", () => {
+    const copy = { small: "fight-1-small.mp4", smallBytes: 9_240_000, made: true, problem: null };
+    expect(shownText(copy)).toBe("Made a small copy to send, 8.8 MB: fight-1-small.mp4.");
+    expect(shownText({ ...copy, made: false })).toBe(
+      "The small copy to send is fight-1-small.mp4, 8.8 MB.",
+    );
+    expect(
+      shownText({
+        small: null,
+        smallBytes: 0,
+        made: false,
+        problem: "ffmpeg was not found on PATH",
+      }),
+    ).toBe("No small copy to send was made: ffmpeg was not found on PATH.");
   });
 
   it("names the choices for keeping videos", () => {

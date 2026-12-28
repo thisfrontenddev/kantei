@@ -14,6 +14,7 @@ import type {
   PullReport,
   RereadReport,
   SessionRow,
+  ShownVideo,
   Status,
 } from "./types";
 
@@ -53,8 +54,11 @@ export interface Backend {
   rereadFights(id: number | null): Promise<RereadReport>;
   /** Open a fight's video in the program Windows opens such files with. */
   openFightVideo(id: number): Promise<void>;
-  /** Show a fight's video in its folder in Explorer, selected. */
-  showFightVideo(id: number): Promise<void>;
+  /**
+   * Show a fight's video in its folder in Explorer, with its small copy to
+   * send selected; that copy is made first when it is not there yet.
+   */
+  showFightVideo(id: number): Promise<ShownVideo>;
   /** Lock a fight, so the clean-up keeps its video, or unlock it. */
   setFightLocked(id: number, locked: boolean): Promise<FightDetail>;
   /** Switch the overlay on or off; the setting is kept. */

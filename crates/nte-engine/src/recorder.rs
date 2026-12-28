@@ -29,6 +29,7 @@ use serde::Serialize;
 use crate::clock;
 use crate::combat::{CombatEvent, Fight};
 use crate::location::Place;
+use crate::share;
 
 /// Database key of the "record fights" setting.
 pub(crate) const RECORD_FIGHTS_SETTING: &str = "record_fights";
@@ -243,6 +244,8 @@ impl Screen for FfmpegScreen {
         Ok(Box::new(FfmpegTake {
             child,
             started: Instant::now(),
+            program,
+            output: output.to_path_buf(),
         }))
     }
 
@@ -259,6 +262,9 @@ impl Screen for FfmpegScreen {
 struct FfmpegTake {
     child: Child,
     started: Instant,
+    program: PathBuf,
+    /// The Matroska file ffmpeg writes.
+    output: PathBuf,
 }
 
 impl Take for FfmpegTake {
@@ -279,15 +285,22 @@ impl Take for FfmpegTake {
                     let _ = stdin.write_all(b"q\n");
                 }
                 let asked = Instant::now();
-                while asked.elapsed() < STOP_PATIENCE {
-                    if !matches!(self.child.try_wait(), Ok(None)) {
-                        return;
+                let mut closed = false;
+                while !closed && asked.elapsed() < STOP_PATIENCE {
+                    closed = !matches!(self.child.try_wait(), Ok(None));
+                    if !closed {
+                        std::thread::sleep(Duration::from_millis(50));
                     }
-                    std::thread::sleep(Duration::from_millis(50));
                 }
-                tracing::warn!("ffmpeg did not finish its file in time; ending it");
-                let _ = self.child.kill();
-                let _ = self.child.wait();
+                if !closed {
+                    tracing::warn!("ffmpeg did not finish its file in time; ending it");
+                    let _ = self.child.kill();
+                    let _ = self.child.wait();
+                }
+                // The fight is listed with an MP4; see [`crate::share`].
+                if let Err(error) = share::to_mp4(&self.program, &self.output) {
+                    tracing::warn!("the recording stays a Matroska file: {error}");
+                }
             });
         if let Err(e) = spawned {
             tracing::warn!("could not stop the fight recording cleanly: {e}");
@@ -296,12 +309,14 @@ impl Take for FfmpegTake {
 }
 
 /// Record the game's monitor for `duration` into `output`, the way a fight
-/// would be recorded. For trying the recorder without a fight.
+/// would be recorded, and say where the video is: like a fight's, a `.mkv`
+/// becomes the `.mp4` of the same name. For trying the recorder without a
+/// fight.
 pub fn record_sample(
     process_names: Vec<String>,
     output: &Path,
     duration: Duration,
-) -> io::Result<()> {
+) -> io::Result<PathBuf> {
     let mut screen = FfmpegScreen::new(process_names);
     let mut take = screen.start(output)?;
     let started = Instant::now();
@@ -315,18 +330,25 @@ pub fn record_sample(
         std::thread::sleep(Duration::from_millis(100));
     }
     take.stop();
-    // The file is closed in the background.
+    // The file is closed, and turned into an MP4, in the background: done
+    // when the recording is gone and the MP4 has stopped growing.
+    let finished = output.with_extension("mp4");
     let asked = Instant::now();
     let mut size = None;
-    while asked.elapsed() < STOP_PATIENCE {
+    while asked.elapsed() < STOP_PATIENCE * 3 {
         std::thread::sleep(Duration::from_millis(300));
-        let now = fs::metadata(output).map(|meta| meta.len()).ok();
-        if now.is_some() && now == size {
+        let converting = finished != output && output.exists();
+        let now = fs::metadata(&finished).map(|meta| meta.len()).ok();
+        if !converting && now.is_some() && now == size {
             break;
         }
         size = now;
     }
-    Ok(())
+    Ok(if finished.is_file() {
+        finished
+    } else {
+        output.to_path_buf()
+    })
 }
 
 /// One line of the fight log.
@@ -434,9 +456,13 @@ impl FightRecorder {
     }
 
     fn start(&mut self, started_at_us: i64) {
-        let file = format!("fight-{}.mkv", clock::file_stamp(started_at_us));
-        let started = fs::create_dir_all(&self.directory)
-            .and_then(|()| self.screen.start(&self.directory.join(&file)));
+        // ffmpeg writes a Matroska file, which becomes the MP4 the fight is
+        // listed with once the recording is finished; see [`crate::share`].
+        let stamp = clock::file_stamp(started_at_us);
+        let file = format!("fight-{stamp}.mp4");
+        let working = self.directory.join(format!("fight-{stamp}.mkv"));
+        let started =
+            fs::create_dir_all(&self.directory).and_then(|()| self.screen.start(&working));
         match started {
             Ok(take) => {
                 self.running = Some(Running {
@@ -582,7 +608,7 @@ mod tests {
             .on_event(&CombatEvent::Entered(fight(start, None)), start);
         assert_eq!(
             bench.recorder.recording(),
-            Some("fight-20261227-120000.mkv")
+            Some("fight-20261227-120000.mp4")
         );
         bench.recorder.tick(start + 5 * SECOND);
         bench
@@ -602,7 +628,7 @@ mod tests {
 
         let log = bench.log();
         assert_eq!(log.len(), 1);
-        assert_eq!(log[0]["video"], "fight-20261227-120000.mkv");
+        assert_eq!(log[0]["video"], "fight-20261227-120000.mp4");
         assert_eq!(log[0]["startedAtUs"], start);
         assert_eq!(log[0]["endedAtUs"], end);
         assert_eq!(log[0]["startedBy"], "stateCall");
@@ -687,7 +713,7 @@ mod tests {
             .collect();
         assert_eq!(
             videos,
-            ["fight-20261227-120000.mkv", "fight-20261227-120000.mkv"]
+            ["fight-20261227-120000.mp4", "fight-20261227-120000.mp4"]
         );
     }
 

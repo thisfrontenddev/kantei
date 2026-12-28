@@ -144,6 +144,7 @@ cargo run -p nte-cli -- log 12 --reread       # its hits again from its capture;
 cargo run -p nte-cli -- kit Zankou            # what the game says a character's abilities do
 cargo run -p nte-cli -- record-fights on      # the debug setting; `off`, or nothing to show it
 cargo run -p nte-cli -- record <out.mkv>      # 4 s test video of the game's monitor
+cargo run -p nte-cli -- share <video>         # a recording as MP4, plus a small copy to send
 cargo run -p nte-cli -- pulls                 # stored pull history and what is missing
 cargo run -p nte-cli -- pulls --limit 0 --csv exports/pulls.csv
 cargo run -p nte-cli -- pulls <file.pcap>     # the pages of one capture file only
@@ -992,8 +993,34 @@ To compare a video with its fight, `nte log <number> --json <file>` writes
 the whole record to a file, with times in microseconds on the capture's
 clock.
 
-Videos (`fight-<UTC date>-<time>.mkv`) and the log go to `recordings` in the
+Videos (`fight-<UTC date>-<time>.mp4`) and the log go to `recordings` in the
 data folder; a minute of 2560×1440 takes roughly 80 MB.
+
+#### MP4, and a small copy to send
+
+- **While it records**, ffmpeg writes a Matroska file (`.mkv`), which stays
+  readable when the app is ended in the middle of a fight. As soon as the
+  recording is finished it becomes the `.mp4` of the same name and the
+  `.mkv` is removed. The pictures are copied as they are, so this takes a
+  second and loses nothing.
+- **A recording that stayed `.mkv`** (made by an older build, cut off, or
+  ended by the 10-minute limit) is still found and opened. It becomes an
+  MP4 the first time "Show in Explorer" is used on its fight.
+- **"Show in Explorer"** first makes `fight-…-small.mp4` next to the video
+  when it is not there yet, then opens the folder with that copy selected.
+  The copy is the video encoded again (H.264, two passes) to fit in about
+  9 MB, for chat programs that take 10 MB. Making it takes up to as long as
+  the video plays; ffmpeg runs at low priority, behind the game.
+- **The longer the video, the lower the copy's resolution**: 1080p up to
+  about 33 seconds, 720p up to about 73 seconds, 480p beyond. Past three and
+  a half minutes it no longer fits and is larger than 9 MB.
+- Both files carry the date of the recording, so the clean-up below treats
+  them as one.
+- `nte share <video>` does the same to any recording.
+
+Measured on one 28-second boss fight at 2560×1440: the recording 54 MB, its
+small copy 8.8 MB at 1080p, made in 9 seconds. In the copy the scenery is
+visibly softer and damage numbers stay readable.
 
 #### Old videos are deleted
 
@@ -1009,7 +1036,8 @@ size.
 - **Lock** on a fight's page keeps that fight's video for as long as the lock
   is on; the list marks locked fights with a padlock. Next to the button the
   page says what will happen to the video ("deleted in 6 days", "kept").
-- Only files named `fight-….mkv` are counted and deleted. A video from
+- Only files named `fight-….mp4` or `fight-….mkv` are counted and deleted,
+  small copies included; a lock holds a fight's video and its small copy. A video from
   before fights were stored belongs to no fight, so it cannot be locked: it
   goes by its age like the others.
 - Only the video goes. The fight stays on the Fights page with its numbers
@@ -1037,7 +1065,8 @@ How it works and what it needs:
 - If the app is killed during a fight, ffmpeg keeps recording until its
   10-minute limit.
 
-`nte record <out.mkv>` makes a 4-second test video the same way, without a
+`nte record <out.mkv>` makes a 4-second test video the same way (it comes out as
+`<out>.mp4`, like a fight's), without a
 fight.
 
 First live run (27 December 2026, one fight): the app logged the fight's
@@ -1102,7 +1131,9 @@ Damage per second is the overlay's, from the same functions
 "Open video" opens the fight's video while the file is in `recordings`. The
 app asks Explorer to open it, so the player does not run as administrator.
 The arrow next to it has "Show in Explorer": the recordings folder with the
-file selected, to send or copy it from there.
+video's small copy selected, to send it from there. The copy is made first
+when it is not there yet, and the page says so while that runs (see "MP4,
+and a small copy to send").
 
 #### Where fights are stored
 

@@ -287,7 +287,7 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
       // On the summary the app sends; the overlay's own type may lack them.
       ...{ firstHitUs, pausedBeforeHitUs: 0 },
       place: plan.place,
-      ...(plan.video ? { video: `fight-sample-${id}.mkv` } : {}),
+      ...(plan.video ? { video: `fight-sample-${id}.mp4` } : {}),
       dropped: 0,
       enemies: [...taken.values()].sort((a, b) => b.damage - a.damage),
     },
@@ -313,6 +313,7 @@ export function createMockFights(
   };
   const fights = PLANS.map((plan, index) => make(PLANS.length - index, plan, nowUs, random));
   let revision = 1;
+  const shown = new Set<number>();
   const find = (id: number) => {
     const fight = fights.find((one) => one.id === id);
     if (!fight) throw new Error(`no fight ${id} is stored`);
@@ -367,8 +368,18 @@ export function createMockFights(
       revision += 1;
       return { ...fight };
     },
-    showFightVideo: async () => {
-      throw new Error("the browser preview has no videos to show");
+    showFightVideo: async (id) => {
+      // As long as making a small copy takes for a short fight.
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      const name = find(id).fight.video ?? "fight-sample.mp4";
+      const made = !shown.has(id);
+      shown.add(id);
+      return {
+        small: name.replace(".mp4", "-small.mp4"),
+        smallBytes: 9_240_000,
+        made,
+        problem: null,
+      };
     },
   };
 }
