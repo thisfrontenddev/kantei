@@ -12,9 +12,11 @@ mod commands;
 mod elevation;
 mod instance;
 mod overlay;
+mod test_mode;
 #[cfg(test)]
 mod wire_types;
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use nte_engine::{Engine, EngineConfig};
@@ -44,6 +46,34 @@ fn show_main(app: &AppHandle) {
         .and_then(|()| window.set_focus());
     if let Err(e) = shown {
         tracing::warn!("could not show the main window: {e}");
+    }
+}
+
+/// Show the main window without taking the keyboard, behind all others.
+fn show_main_behind(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
+    // Before as well: it must not flash up in front.
+    test_mode::send_behind(&window);
+    if let Err(e) = window.show() {
+        tracing::warn!("could not show the main window: {e}");
+    }
+    test_mode::send_behind(&window);
+}
+
+/// What sets the test app apart before any window exists.
+fn set_up_test(config: &mut tauri::Config, folder: &std::path::Path, behind: bool) {
+    // Also the name of the folder with the interface's storage.
+    config.identifier = test_mode::IDENTIFIER.to_owned();
+    // No overlay: it would lie over the installed app's.
+    config
+        .app
+        .windows
+        .retain(|window| window.label == MAIN_WINDOW);
+    for window in &mut config.app.windows {
+        window.title = format!("Kantei test: {}", folder.display());
+        window.focus = !behind;
     }
 }
 
@@ -80,8 +110,6 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 fn main() {
-    tracing_subscriber::fmt().with_target(false).init();
-
     let has_flag = |flag: &str| std::env::args().skip(1).any(|argument| argument == flag);
     // Started by the sign-in task: stay in the notification area.
     let background = has_flag(autostart::BACKGROUND_FLAG);
@@ -90,8 +118,30 @@ fn main() {
     } else {
         Duration::ZERO
     };
-    if !instance::claim(patience) {
-        if !background {
+    // A test app that must not disturb puts no message in the way either:
+    // whoever started it reads its output.
+    let behind = has_flag(test_mode::BEHIND_FLAG);
+    let tell_tester = |text: &str| {
+        if behind {
+            eprintln!("{text}");
+        } else {
+            instance::tell(text);
+        }
+        std::process::exit(2);
+    };
+    let test: Option<PathBuf> = match test_mode::folder(std::env::args_os().skip(1)) {
+        Ok(folder) => folder,
+        Err(e) => tell_tester(&e),
+    };
+    match &test {
+        Some(folder) => test_mode::log_to(folder),
+        None => tracing_subscriber::fmt().with_target(false).init(),
+    }
+    let lock = test.as_deref().map(test_mode::mutex_name);
+    if !instance::claim(lock.as_deref(), patience) {
+        if test.is_some() {
+            tell_tester("A test Kantei already has this folder open.");
+        } else if !background {
             instance::tell_already_running();
         }
         return;
@@ -99,20 +149,43 @@ fn main() {
 
     // Before any window opens: the interface's storage is copied too. If it
     // fails the app goes on with the old folder and tries again next time.
-    if let Err(e) = nte_engine::take_over_old_data() {
-        tracing::error!("could not copy the data of NTE Companion: {e}");
+    if test.is_none() {
+        if let Err(e) = nte_engine::take_over_old_data() {
+            tracing::error!("could not copy the data of NTE Companion: {e}");
+        }
+    }
+
+    let mut context = tauri::generate_context!();
+    if let Some(folder) = &test {
+        set_up_test(context.config_mut(), folder, behind);
     }
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
+            if let Some(folder) = test {
+                tracing::info!("test app, data directory: {}", folder.display());
+                let engine = Engine::new(EngineConfig::new(folder))?;
+                // Automatic capture may be switched on in a copy of the real
+                // data. An engine that is shut down starts none.
+                engine.shut_down();
+                app.manage(AppState::new(engine, true));
+                if behind {
+                    show_main_behind(app.handle());
+                } else {
+                    show_main(app.handle());
+                }
+                // None of the loops below: they capture, delete old videos,
+                // and look at the game.
+                return Ok(());
+            }
             let data_dir = match nte_engine::default_data_dir() {
                 Some(dir) => dir,
                 None => app.path().app_data_dir()?,
             };
             tracing::info!("data directory: {}", data_dir.display());
             let engine = Engine::new(EngineConfig::new(data_dir))?;
-            app.manage(AppState::new(engine));
+            app.manage(AppState::new(engine, false));
             build_tray(app)?;
             if !background {
                 show_main(app.handle());
@@ -169,7 +242,7 @@ fn main() {
                 let app = window.app_handle();
                 let stay = app
                     .try_state::<AppState>()
-                    .is_some_and(|state| state.engine.auto_capture_enabled());
+                    .is_some_and(|state| !state.test && state.engine.auto_capture_enabled());
                 if stay {
                     api.prevent_close();
                     if let Err(e) = window.hide() {
@@ -207,7 +280,7 @@ fn main() {
             commands::relaunch_elevated,
             commands::quit,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to start the application");
 
     app.run(|handle, event| {
