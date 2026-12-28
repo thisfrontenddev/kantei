@@ -1922,13 +1922,18 @@ prints one row with its text fields resolved.
 
 The script (the working tree must be clean):
 
-1. fetches the newest snapshot from the remote `nte-assets` and merges it
-   into the subtree as one commit, when there is one;
+1. asks the remote `nte-assets` for its newest version and, when the folder
+   holds an older one, fetches that snapshot and merges it into the subtree.
+   This is committed at once;
 2. runs `nte tables`, which rewrites the generated files, and
    `nte tables --icons`, which copies the pictures;
 3. writes `repos/CLAUDE.md`, a map of the folders (`-MapOnly` does only
    this);
 4. lists what changed in them.
+
+If step 2 stops, the game data is already updated but the app's tables are
+not: teach the generator, commit that, and run the script again with
+`-SkipFetch`.
 
 Then look at the diff, rebuild and install the app
 (`scripts\update.ps1`), and commit the tables and the map. To regenerate without
@@ -1948,9 +1953,10 @@ Things to know:
   the new version, and its English text can trail its data tables. Until
   then a new id is shown as it is; a Beyond the Rails stage is still
   recognised as one by its id (`Abyss_17`).
-- **The update itself is untested**: no new upstream version has appeared
-  since the folder was added. Regenerating from the current folder is
-  tested.
+- **The update is tested with made-up versions only**: no new upstream
+  version has appeared since the folder was added. The script does the merge
+  itself, because `git subtree merge --squash` needs the old upstream commit,
+  which was never kept here.
 - **It is about 4.1 GB**, and git keeps a second, packed copy, so the project
   takes roughly twice that on disk.
 - **No licence.** Upstream has no licence file and the content is the game
