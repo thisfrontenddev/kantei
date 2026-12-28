@@ -66,9 +66,10 @@ It works when the player finishes a fight, sees the result at a glance, and can 
 
 ## Evidence on Hand
 
-- Made-up fights, pulls and overlay data for design work: `src/lib/mockFights.ts`, `src/lib/mockPulls.ts`, `src/lib/mockOverlay.ts`, shown by `bun run web:dev`.
+- Made-up fights, pulls and overlay data: `src/lib/mockFights.ts`, `src/lib/mockPulls.ts`, `src/lib/mockOverlay.ts`, shown by `bun run web:dev`. Its sets of fights (`SEEDS`) cover what real data may not have: no fights, no damage, very short, very long, many enemies, missing values.
+- A copy of the maker's real data for checks on this computer: `scripts/refresh-test-data.ps1` makes it in `data/test`, `scripts/start-test-app.ps1` opens the app on it.
 - The game's own ability texts and attack names: `crates/nte-engine/data/kits.json` and `effects.json`.
-- Real captures, videos and logs contain account identifiers. Do not use them in pictures, tests or examples.
+- Real data is fine for local checks, and a design should be looked at with it before it is called done. It contains account identifiers, so it stays in `data/test`: committed files, automatic tests, examples and pictures that leave this computer use made-up data only.
 - There are no testimonials, user numbers or reviews. Do not invent any.
 
 ## Product Principles
