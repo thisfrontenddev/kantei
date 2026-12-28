@@ -451,7 +451,10 @@ mod tests {
                 "GALevelUpArray":[
                   {"Desc":{"TableId":"/Game/Text/ST.ST","Key":"ratio"},
                    "DescValue":{"CultureInvariantString":"{0}% *4 + {1}%"},
-                   "LevelUpData":{"DamageGEList":["GE_Player_Zankou_Skill2_Damage","GE_Player_Zankou_Skill2_1_Damage"]}}]},
+                   "LevelUpData":{"DamageGEList":["GE_Player_Zankou_Skill2_Damage","GE_Player_Zankou_Skill2_1_Damage"]}},
+                  {"Desc":{"TableId":"/Game/Text/ST.ST","Key":"ratio"},
+                   "DescValue":{"TableId":"/Game/Text/ST.ST","Key":"not_in_en","SourceString":"{0}秒"},
+                   "LevelUpData":null}]},
               "GA_Zankou_Passive1":{"AbilityDescription":[],"GALevelUpArray":[]}
             }}]"#,
         );
@@ -544,6 +547,8 @@ mod tests {
         assert_eq!(skill.ratios[0].label, "Sanguine Dash DMG Ratio");
         assert_eq!(skill.ratios[0].formula, "{0}% *4 + {1}%");
         assert_eq!(skill.ratios[0].effects.len(), 2);
+        // No text in this language: the figures of the source text.
+        assert_eq!(skill.ratios[1].formula, "{0}s");
         assert_eq!(
             kit.terms,
             [Term {
@@ -569,6 +574,9 @@ mod tests {
             parsed["characters"]["1036"]["abilities"][0]["ratios"][0]["effects"][1],
             "GE_Player_Zankou_Skill2_1_Damage"
         );
+        // Every field it reads is one the shape check knows.
+        crate::shape::prune(&root);
+        assert_eq!(rendered, generate(&root, "en").unwrap().render());
         let _ = fs::remove_dir_all(root);
     }
 }

@@ -26,11 +26,15 @@ version yet. Tell the user and stop.
 - **It stopped: "not in the shape the generator reads".** No file was
   written. Each line names the table, the field, what was expected and what
   was found. Go to step 3.
-- **`LARGE DROP`.** The files were written, but hold far fewer of something
-  (more than a tenth less, or none). Treat it as a mistake until you know
-  why. The run compares with the files on disk, so a second run no longer
-  says it: to see it again, put the old files back first
-  (`git restore crates/nte-engine/data apps/desktop/src/assets/game`).
+- **`LARGE DROP`.** The files were written, but more than a tenth of the ids
+  of one kind are gone from them (or all). Treat it as a mistake until you
+  know why.
+  - Data: the run compares with the files on disk, so a second run no longer
+    says it. To see it again, put the old files back first
+    (`git restore crates/nte-engine/data apps/desktop/src/assets/game/characters.json`).
+  - Pictures: the old ones stay in the folder, so every run says it again.
+    When the game really has them no more and the app does not use them,
+    delete them there; then it stops.
 - **`No name`, `no en text yet`.** Normal for new content: upstream's English
   often comes later. Add a fallback only for a name you know.
 - **`Fallback unused`.** Delete that entry from the fallback file it names.
@@ -43,7 +47,9 @@ version yet. Tell the user and stop.
 2. Change the code that reads it (`crates/nte-gamedata/src/`) and the
    expected fields in `src/shape.rs`, both. Do not loosen the check just to
    get past it: a field that is really gone needs another source, or the
-   user's decision to lose what it gave.
+   user's decision to lose what it gave. One exception: when only a few new
+   rows lack the field or hold `null`, and the code that reads it passes
+   over such rows, change that field from `Always` to `Somewhere`.
 3. Change the small tables in the tests to the new shape.
 4. The fetch is already committed, so commit the fix and run the script
    again with `-SkipFetch`, or run the two commands it runs:
@@ -61,7 +67,6 @@ parts). Expect mostly added lines. Look for:
 - the new game version in `source.json`.
 
 The check cannot see a value that changed its meaning but not its kind.
-Pictures the game no longer has stay in the folder; they are not deleted.
 
 ## 5. Finish
 

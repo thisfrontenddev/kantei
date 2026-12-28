@@ -105,7 +105,9 @@ mod tests {
     fn a_picture_is_found_by_ability_and_a_lost_one_is_told() {
         let root = std::env::temp_dir().join(format!("nte-icons-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(root.join("DataTable/Skill")).unwrap();
+        for folder in ["Skill/Buffer", "Character", "Reaction"] {
+            fs::create_dir_all(root.join("DataTable").join(folder)).unwrap();
+        }
         fs::create_dir_all(root.join("UI_Icon/Skill")).unwrap();
         fs::write(root.join("UI_Icon/Skill/A.png"), "png").unwrap();
         fs::write(
@@ -124,6 +126,23 @@ mod tests {
             [("GA_A".to_owned(), root.join("UI_Icon/Skill/A.png"))]
         );
         assert_eq!(icons.missing, ["GA_B"]);
+
+        for (table, field) in [
+            ("Character/DT_Character", "ItemIconBig"),
+            ("Skill/Buffer/GameplayEffectTipsDataTable", "icon"),
+            ("Reaction/DT_ReactionElementTypeData", "ActiveReactionImage"),
+        ] {
+            let icon = serde_json::json!({ "AssetPathName": "/Game/UI/UI_Icon/Skill/A.A" });
+            let rows = serde_json::json!([{ "Rows": { "1": { field: icon } } }]);
+            let path = root.join(format!("DataTable/{table}.json"));
+            fs::write(path, rows.to_string()).unwrap();
+        }
+        // Every field it reads is one the shape check knows.
+        crate::shape::prune(&root);
+        assert_eq!(abilities(&root, |_| true).unwrap().files.len(), 2);
+        assert_eq!(faces(&root, |_| true).unwrap().files.len(), 1);
+        assert_eq!(buffs(&root, |_| true).unwrap().files.len(), 1);
+        assert_eq!(elements(&root).unwrap().files.len(), 1);
         fs::remove_dir_all(&root).unwrap();
     }
 }

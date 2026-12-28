@@ -517,6 +517,9 @@ mod tests {
         // The same every run, and JSON.
         assert_eq!(monsters.render(), generate(&root, "en").unwrap().render());
         serde_json::from_str::<Value>(&monsters.render()).unwrap();
+        // Every field it reads is one the shape check knows.
+        crate::shape::prune(&root);
+        assert_eq!(monsters.render(), generate(&root, "en").unwrap().render());
         fs::remove_dir_all(root).ok();
     }
 }
