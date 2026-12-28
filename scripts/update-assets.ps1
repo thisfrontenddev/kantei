@@ -13,9 +13,10 @@
        (crates\nte-engine\data\names.json, instances.json, source.json, kits.json),
        and `nte tables --icons`, which copies the pictures the app shows
        (apps\desktop\src\assets\game);
-    3. it lists what changed in those tables.
+    3. it writes repos\CLAUDE.md, a short map of the folder;
+    4. it lists what changed in the tables and the map.
 
-  The tables are left uncommitted for you to look at. Rebuild and install
+  The tables and the map are left uncommitted for you to look at. Rebuild and install
   the app afterwards to use them.
 
   The working tree must be clean (commit or stash your changes first).
@@ -25,14 +26,77 @@
   built and run with cargo.
 
 .PARAMETER SkipFetch
-  Only regenerate the tables from the folder as it is.
+  Only regenerate the tables and the map from the folder as it is.
+
+.PARAMETER MapOnly
+  Only write repos\CLAUDE.md. The working tree need not be clean.
+
+.PARAMETER Assets
+  With -MapOnly: the game data folder to describe. A worktree without
+  repos\NTE_Assets can name the one of the main checkout.
+
+.EXAMPLE
+  .\scripts\update-assets.ps1 -MapOnly
 #>
 param(
     [string]$Nte,
-    [switch]$SkipFetch
+    [switch]$SkipFetch,
+    [switch]$MapOnly,
+    [string]$Assets = (Join-Path $PSScriptRoot '..\repos\NTE_Assets')
 )
 $ErrorActionPreference = 'Stop'
+if (-not $MapOnly -and $PSBoundParameters.ContainsKey('Assets')) { throw '-Assets goes with -MapOnly.' }
+$Assets = (Resolve-Path $Assets).ProviderPath
 Set-Location (Join-Path $PSScriptRoot '..')
+
+# What each folder of the game data holds. A new one is listed without words.
+$about = @{
+    'DataTable'    = 'the game''s data tables; `nte tables --find` lists them'
+    'DataTable_4N' = 'a few more data tables'
+    'Localization' = 'every text the game shows: `<language>/game.json`; `nte tables --text` searches the English one'
+    'Text'         = 'dialogue and interface text tables'
+    'UI'           = 'interface images'
+    'UI_Icon'      = 'item, skill and character icons'
+}
+
+# A map of the game data: its folders two levels deep, no file names.
+function Write-AssetMap {
+    $lines = @(
+        '# Game data: map of NTE_Assets'
+        ''
+        'Written by `scripts/update-assets.ps1`: change the script, not this file.'
+        ''
+        '1. Ask `nte tables` first (`--find`, `--describe`, `--text`; see the skill `game-data`).'
+        '2. Only when that cannot answer, open one known file. Read a part of it: some have many MB.'
+        '3. Never search or list the whole folder, and never edit it.'
+    )
+    foreach ($folder in Get-ChildItem -LiteralPath $Assets -Directory | Sort-Object Name) {
+        $files = @(Get-ChildItem -LiteralPath $folder.FullName -Recurse -File)
+        $size = ($files | Measure-Object Length -Sum).Sum / 1MB
+        $kinds = ($files | Group-Object Extension | Sort-Object Count -Descending | Select-Object -First 1).Name
+        # The same digits on every machine, whatever its language.
+        $facts = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:N0} files, mostly `{1}`, {2:N0} MB', $files.Count, $kinds, $size)
+        $lines += ''
+        $lines += "## $($folder.Name)"
+        $lines += ''
+        $words = $about[$folder.Name]
+        $lines += if ($words) { "$($words.Substring(0, 1).ToUpper())$($words.Substring(1)). $facts." } else { "$facts." }
+        $inside = @(Get-ChildItem -LiteralPath $folder.FullName -Directory | Sort-Object Name | ForEach-Object Name)
+        if ($inside) {
+            $lines += ''
+            $lines += "Folders: $($inside -join ', ')."
+        }
+    }
+    # Line feeds and no byte order mark: git keeps repos/ byte for byte.
+    $text = ($lines -join "`n") + "`n"
+    [IO.File]::WriteAllText((Join-Path (Get-Location).ProviderPath 'repos\CLAUDE.md'), $text, (New-Object Text.UTF8Encoding $false))
+    'Map written: repos\CLAUDE.md'
+}
+
+if ($MapOnly) {
+    Write-AssetMap
+    return
+}
 
 # git reports progress on its error stream, which Windows PowerShell treats
 # as a failure when errors stop the script. Only the exit code counts here.
@@ -64,16 +128,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Generating the tables failed; see the messages
 $icons = 'apps/desktop/src/assets/game'
 if ($Nte) { & $Nte tables --icons $icons } else { cargo run --quiet -p nte-cli -- tables --icons $icons }
 if ($LASTEXITCODE -ne 0) { throw 'Copying the pictures failed; see the messages above.' }
+Write-AssetMap
 
 ''
-$changed = Invoke-Git status --porcelain -- crates/nte-engine/data $icons
+$changed = Invoke-Git status --porcelain -- crates/nte-engine/data $icons repos/CLAUDE.md
 if ($changed) {
-    'Changed tables (git diff --stat):'
+    'Changed tables, pictures and map (git diff --stat):'
     $changed
-    Invoke-Git --no-pager diff --stat -- crates/nte-engine/data $icons
+    Invoke-Git --no-pager diff --stat -- crates/nte-engine/data $icons repos/CLAUDE.md
     ''
-    'Next: look at the diff, rebuild and install the app, then commit the tables.'
+    'Next: look at the diff, rebuild and install the app, then commit the tables and the map.'
 }
 else {
-    'The tables did not change: nothing to rebuild.'
+    'Neither the tables nor the map changed: nothing to rebuild.'
 }

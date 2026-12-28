@@ -11,7 +11,9 @@
       "!bun.lock",
       "!!repos",
       "!crates/*/data",
-      "!apps/desktop/DESIGN.md"
+      "!apps/desktop/DESIGN.md",
+      "!.claude/skills",
+      "!.claude/agents"
     ]
   },
   "formatter": {
