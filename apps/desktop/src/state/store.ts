@@ -72,6 +72,7 @@ interface Store {
   setAutoCapture(enabled: boolean): Promise<void>;
   setAutostart(enabled: boolean): Promise<void>;
   setRecordFights(enabled: boolean): Promise<void>;
+  setVideoKeepDays(days: number | null): Promise<void>;
   refreshSessions(): Promise<void>;
   /** Read the list of fights, and the picked one again when the list changed. */
   refreshFights(): Promise<void>;
@@ -80,6 +81,9 @@ interface Store {
   /** Read one fight's hits again from its capture, or every fight's (null). */
   rereadFights(id: number | null): Promise<void>;
   openFightVideo(id: number): Promise<void>;
+  showFightVideo(id: number): Promise<void>;
+  /** Lock a fight, so its video is kept, or unlock it. */
+  setFightLocked(id: number, locked: boolean): Promise<void>;
   /** Read pull history: the stored one (null) or one capture's pages. */
   loadPulls(session: number | null): Promise<void>;
   /** Read the same history again without showing it as loading. */
@@ -163,6 +167,10 @@ export const useStore = create<Store>()((set, get) => {
       run(async () => {
         set({ info: await backend.setRecordFights(enabled) });
       }),
+    setVideoKeepDays: (days) =>
+      run(async () => {
+        set({ info: await backend.setVideoKeepDays(days) });
+      }),
     refreshSessions: async () => {
       try {
         set({ sessions: await backend.sessions() });
@@ -220,6 +228,22 @@ export const useStore = create<Store>()((set, get) => {
     openFightVideo: async (id) => {
       try {
         await backend.openFightVideo(id);
+      } catch (error) {
+        set({ error: errorMessage(error) });
+      }
+    },
+    setFightLocked: async (id, locked) => {
+      try {
+        const fight = await backend.setFightLocked(id, locked);
+        if (get().fightId === id) set({ fight });
+        await get().refreshFights();
+      } catch (error) {
+        set({ error: errorMessage(error) });
+      }
+    },
+    showFightVideo: async (id) => {
+      try {
+        await backend.showFightVideo(id);
       } catch (error) {
         set({ error: errorMessage(error) });
       }

@@ -469,6 +469,11 @@ export interface RecorderStatus {
   ffmpeg: string | null;
   /** Where videos and the fight log go. */
   directory: string;
+  /** Days a fight's video is kept before the clean-up deletes it; null keeps all. */
+  keepDays: number | null;
+  /** How many fight videos are in that folder now, and their size. */
+  videos: number;
+  videoBytes: number;
 }
 
 // Stored fights: mirrors crates/nte-engine/src/fights.rs and the records
@@ -550,6 +555,8 @@ export interface StoredFight {
   sessionId: number | null;
   /** When it was last read again from that capture. */
   rereadAtUs: number | null;
+  /** Its video is kept when old videos are cleaned up. */
+  locked: boolean;
   fight: FightSummary;
 }
 
@@ -566,6 +573,8 @@ export interface FightDetail extends StoredFight {
   entries: FightEntry[];
   /** Its video is there to be opened. */
   videoExists: boolean;
+  /** When the clean-up will delete that video; null when it will not. */
+  videoKeptUntilUs: number | null;
   /** Path of the capture it was seen in, when the file is still there. */
   capture: string | null;
 }

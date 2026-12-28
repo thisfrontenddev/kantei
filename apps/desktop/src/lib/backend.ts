@@ -25,6 +25,8 @@ export interface Backend {
   setAutostart(enabled: boolean): Promise<AppInfo>;
   /** Switch the screen recording of fights on or off; the setting is kept. */
   setRecordFights(enabled: boolean): Promise<AppInfo>;
+  /** Choose how many days a fight's video is kept; null keeps every video. */
+  setVideoKeepDays(days: number | null): Promise<AppInfo>;
   startCapture(captureAll: boolean): Promise<Status>;
   stopCapture(): Promise<Status>;
   /** Status, statistics and up to `limit` packets newer than `after` (null = from the oldest). */
@@ -51,6 +53,10 @@ export interface Backend {
   rereadFights(id: number | null): Promise<RereadReport>;
   /** Open a fight's video in the program Windows opens such files with. */
   openFightVideo(id: number): Promise<void>;
+  /** Show a fight's video in its folder in Explorer, selected. */
+  showFightVideo(id: number): Promise<void>;
+  /** Lock a fight, so the clean-up keeps its video, or unlock it. */
+  setFightLocked(id: number, locked: boolean): Promise<FightDetail>;
   /** Switch the overlay on or off; the setting is kept. */
   setOverlay(visible: boolean): Promise<AppInfo>;
   /** What the overlay page draws: status, keys, the latest fights and a drag in progress. */
@@ -75,6 +81,7 @@ const tauriBackend: Backend = {
   setAutoCapture: (enabled) => invoke("set_auto_capture", { enabled }),
   setAutostart: (enabled) => invoke("set_autostart", { enabled }),
   setRecordFights: (enabled) => invoke("set_record_fights", { enabled }),
+  setVideoKeepDays: (days) => invoke("set_video_keep_days", { days }),
   startCapture: (captureAll) => invoke("start_capture", { captureAll }),
   stopCapture: () => invoke("stop_capture"),
   poll: (after, limit) => invoke("poll", { after, limit }),
@@ -96,6 +103,8 @@ const tauriBackend: Backend = {
   fight: (id) => invoke("fight", { id }),
   rereadFights: (id) => invoke("reread_fights", { id }),
   openFightVideo: (id) => invoke("open_fight_video", { id }),
+  showFightVideo: (id) => invoke("show_fight_video", { id }),
+  setFightLocked: (id, locked) => invoke("set_fight_locked", { id, locked }),
   setOverlay: (visible) => invoke("set_overlay", { visible }),
   overlayState: () => invoke("overlay_state"),
   setOverlayRegions: (regions, scale) => invoke("set_overlay_regions", { regions, scale }),

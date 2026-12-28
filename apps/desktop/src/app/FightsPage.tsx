@@ -1,7 +1,7 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { DamageChart, seriesColor } from "../components/DamageChart";
 import { FightTimeline } from "../components/FightTimeline";
-import { Button, EmptyState, Panel, Segmented } from "../components/ui";
+import { Button, EmptyState, LockMark, Panel, Segmented, SplitButton } from "../components/ui";
 import { activeUs, amount, lastedUs } from "../lib/combatLog";
 import {
   type AttackRow,
@@ -24,6 +24,7 @@ import {
   rateAmount,
   rereadAllText,
   rereadText,
+  videoFate,
 } from "../lib/fights";
 import { formatClock, formatCount, formatDateTime, formatDuration } from "../lib/format";
 import { placeLabel } from "../lib/overlay";
@@ -95,7 +96,14 @@ function FightCard({
         <span className="truncate">
           {formatClock(fight.startedAtUs)} · {placeOf(fight)}
         </span>
-        <span className="shrink-0">{formatDuration(lastedUs(view(fight), endUs(fight)))}</span>
+        <span className="flex shrink-0 items-center gap-1.5">
+          {stored.locked && (
+            <span title="Locked: its video is kept">
+              <LockMark locked />
+            </span>
+          )}
+          {formatDuration(lastedUs(view(fight), endUs(fight)))}
+        </span>
       </span>
     </button>
   );
@@ -453,6 +461,8 @@ function FightHeader({ detail }: { detail: FightDetail }) {
   const reread = useStore((state) => state.reread);
   const rereadFights = useStore((state) => state.rereadFights);
   const openVideo = useStore((state) => state.openFightVideo);
+  const showVideo = useStore((state) => state.showFightVideo);
+  const setLocked = useStore((state) => state.setFightLocked);
   const said = reread?.id === detail.id ? rereadText(reread.report, detail.id) : null;
   return (
     <header className="flex shrink-0 flex-col gap-1">
@@ -472,9 +482,29 @@ function FightHeader({ detail }: { detail: FightDetail }) {
             </span>
           )}
           {detail.videoExists && (
-            <Button onClick={() => void openVideo(detail.id)} title={fight.video}>
-              Open video
+            <span className="text-[11px] text-dim">{videoFate(detail, Date.now() * 1_000)}</span>
+          )}
+          {detail.videoExists && (
+            <Button
+              variant={detail.locked ? "chosen" : "quiet"}
+              className="inline-flex items-center gap-1.5"
+              aria-pressed={detail.locked}
+              onClick={() => void setLocked(detail.id, !detail.locked)}
+              title="A locked fight keeps its video when old videos are cleaned up (Settings, Delete old videos)."
+            >
+              <LockMark locked={detail.locked} />
+              {detail.locked ? "Locked" : "Lock"}
             </Button>
+          )}
+          {detail.videoExists && (
+            <SplitButton
+              onClick={() => void openVideo(detail.id)}
+              title={fight.video ?? undefined}
+              menuLabel="More ways to open the video"
+              items={[{ label: "Show in Explorer", onPick: () => void showVideo(detail.id) }]}
+            >
+              Open video
+            </SplitButton>
           )}
           <Button
             onClick={() => void rereadFights(detail.id)}

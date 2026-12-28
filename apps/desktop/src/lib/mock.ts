@@ -211,6 +211,9 @@ export function createMockBackend(): Backend {
       enabled: false,
       ffmpeg: "C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe",
       directory: "C:\\Users\\you\\AppData\\Roaming\\dev.ntecompanion.desktop\\recordings",
+      keepDays: 7,
+      videos: 4,
+      videoBytes: 412_000_000,
     },
     overlay: { enabled: true },
   };
@@ -290,6 +293,10 @@ export function createMockBackend(): Backend {
     },
     setRecordFights: async (enabled) => {
       info = { ...info, recorder: { ...info.recorder, enabled } };
+      return info;
+    },
+    setVideoKeepDays: async (keepDays) => {
+      info = { ...info, recorder: { ...info.recorder, keepDays } };
       return info;
     },
     setAutostart: async (enabled) => {

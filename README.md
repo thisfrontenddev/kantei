@@ -993,7 +993,27 @@ the whole record to a file, with times in microseconds on the capture's
 clock.
 
 Videos (`fight-<UTC date>-<time>.mkv`) and the log go to `recordings` in the
-data folder. Nothing deletes them; a minute of 2560×1440 takes roughly 80 MB.
+data folder; a minute of 2560×1440 takes roughly 80 MB.
+
+#### Old videos are deleted
+
+Videos are kept for 7 days, then deleted for good (not to the Recycle Bin).
+Settings → Debugging → "Delete old videos" changes that: after 1, 3, 7, 14 or
+30 days, or never; the line under it says how many videos there are and their
+size.
+
+- The app looks when it starts and then once an hour, so a new choice applies
+  within the hour. The command line never deletes videos.
+- A video's age is counted from when its file was last written, which is the
+  end of the fight.
+- **Lock** on a fight's page keeps that fight's video for as long as the lock
+  is on; the list marks locked fights with a padlock. Next to the button the
+  page says what will happen to the video ("deleted in 6 days", "kept").
+- Only files named `fight-….mkv` are counted and deleted. A video from
+  before fights were stored belongs to no fight, so it cannot be locked: it
+  goes by its age like the others.
+- Only the video goes. The fight stays on the Fights page with its numbers
+  and timeline, and says its video was deleted.
 
 Every frame carries the UTC time of day, to the millisecond, and the video time in a black box in
 the bottom-left corner. That is the clock packets are stamped with, so a
@@ -1081,6 +1101,8 @@ Damage per second is the overlay's, from the same functions
 
 "Open video" opens the fight's video while the file is in `recordings`. The
 app asks Explorer to open it, so the player does not run as administrator.
+The arrow next to it has "Show in Explorer": the recordings folder with the
+file selected, to send or copy it from there.
 
 #### Where fights are stored
 
@@ -1097,7 +1119,9 @@ Both parts are JSON: they are the overlay's own record of the fight, and a
 field added to that needs no change to the table. The `.log.json` files
 earlier builds wrote are taken in the first time the app or `nte log` reads
 the list; the files stay where they are and no new ones are written.
-Nothing deletes stored fights. A fight that is still on when the app is
+Nothing deletes stored fights; only their videos have a limit (see "Old
+videos are deleted"). Whether a fight is locked is a column of its own
+(`locked`), so reading the fight again keeps it. A fight that is still on when the app is
 killed is lost, though its capture has it, and fights from before there were
 logs are not looked for in old captures.
 

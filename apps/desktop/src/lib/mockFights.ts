@@ -6,6 +6,8 @@ import type { Backend } from "./backend";
 import type { EnemyTaken, FightDetail, FightEntry, Place, StoredFight } from "./types";
 
 const SECOND = 1_000_000;
+/** How long the made-up clean-up keeps a video. */
+const KEPT_FOR = 7 * 24 * 3_600 * SECOND;
 /** A full Break bar in the made-up fights. */
 const BREAK_BAR = 40;
 const HOUR = 3_600 * SECOND;
@@ -290,7 +292,9 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
       enemies: [...taken.values()].sort((a, b) => b.damage - a.damage),
     },
     entries,
+    locked: false,
     videoExists: plan.video === "there",
+    videoKeptUntilUs: plan.video === "there" ? endedAtUs + KEPT_FOR : null,
     capture: plan.capture ? "C:\\Users\\you\\captures\\sample.pcap" : null,
   };
 }
@@ -298,7 +302,10 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
 /** The part of the simulated backend that holds fights. */
 export function createMockFights(
   nowUs: number,
-): Pick<Backend, "fights" | "fight" | "rereadFights" | "openFightVideo"> {
+): Pick<
+  Backend,
+  "fights" | "fight" | "rereadFights" | "openFightVideo" | "showFightVideo" | "setFightLocked"
+> {
   let seed = 0x4649_4748;
   const random = () => {
     seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
@@ -314,10 +321,11 @@ export function createMockFights(
   return {
     fights: async (limit, known) => {
       if (known === String(revision)) return null;
-      const listed: StoredFight[] = fights.map(({ id, sessionId, rereadAtUs, fight }) => ({
+      const listed: StoredFight[] = fights.map(({ id, sessionId, rereadAtUs, locked, fight }) => ({
         id,
         sessionId,
         rereadAtUs,
+        locked,
         fight,
       }));
       return { revision: String(revision), total: fights.length, fights: listed.slice(0, limit) };
@@ -350,6 +358,17 @@ export function createMockFights(
     },
     openFightVideo: async () => {
       throw new Error("the browser preview has no videos to open");
+    },
+    setFightLocked: async (id, locked) => {
+      const fight = find(id);
+      fight.locked = locked;
+      const until = (fight.fight.endedAtUs ?? fight.fight.startedAtUs) + KEPT_FOR;
+      fight.videoKeptUntilUs = fight.videoExists && !locked ? until : null;
+      revision += 1;
+      return { ...fight };
+    },
+    showFightVideo: async () => {
+      throw new Error("the browser preview has no videos to show");
     },
   };
 }

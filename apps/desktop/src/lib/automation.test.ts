@@ -15,7 +15,14 @@ const startup = (enabled: boolean, pointsHere = enabled): AutostartStatus => ({
 });
 
 describe("recorderLine", () => {
-  const recorder = { enabled: true, ffmpeg: "C:\\ffmpeg.exe", directory: "C:\\recordings" };
+  const recorder = {
+    enabled: true,
+    ffmpeg: "C:\\ffmpeg.exe",
+    directory: "C:\\recordings",
+    keepDays: 7,
+    videos: 0,
+    videoBytes: 0,
+  };
 
   it("says when the next fight will be recorded", () => {
     expect(recorderLine(recorder, true)).toBe("On: the next fight will be recorded.");
