@@ -17,6 +17,7 @@ use nte_protocol::attributes::{
 };
 use nte_protocol::hits::Unit;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::hits::Hit;
 
@@ -27,8 +28,9 @@ const WAIT_US: i64 = 250_000;
 const MAX_UNITS: usize = 4096;
 
 /// What a hit did to its target's Break bar.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename = "BreakTaken")]
 pub struct BreakBar {
     /// What the bar lost since its last value. `None` when that value came
     /// before the capture began.

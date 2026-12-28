@@ -12,6 +12,7 @@ import {
   fightsLike,
   hiddenSpans,
   keepDaysName,
+  lacksText,
   lineAt,
   moment,
   outcome,
@@ -23,6 +24,7 @@ import {
   shownText,
   timelineLines,
   timeTicks,
+  unreadableText,
   verdict,
   videoFate,
   whenText,
@@ -63,6 +65,10 @@ function fight(overrides: Partial<FightSummary> = {}): FightSummary {
     hits: 0,
     damage: 0,
     dealt: [],
+    pausedUs: 0,
+    pausedSinceUs: null,
+    firstHitUs: null,
+    pausedBeforeHitUs: 0,
     place: null,
     dropped: 0,
     enemies: [],
@@ -79,6 +85,36 @@ describe("a fight's rate", () => {
 
   it("is none without damage", () => {
     expect(rate(fight())).toBeNull();
+  });
+});
+
+describe("fights that cannot be read", () => {
+  it("are counted in one line, and not mentioned when there are none", () => {
+    expect(unreadableText(0)).toBeNull();
+    expect(unreadableText(1)).toBe(
+      "1 stored fight cannot be read and is not in this list. It is kept as it is.",
+    );
+    expect(unreadableText(12)).toContain("12 stored fights cannot be read");
+  });
+});
+
+describe("what an old record lacks", () => {
+  it("is said, with what can be done about it", () => {
+    expect(lacksText([hit(1), hit(2)], true)).toBe(
+      'Stored by an older version, without critical hits, Break data, or the ability and element of its hits. "Read again" gets them from its capture.',
+    );
+    expect(lacksText([hit(1), hit(2, { critical: false })], false)).toBe(
+      "Stored by an older version, without the ability and element of its hits. Its capture is not there any more, so they cannot be added.",
+    );
+  });
+
+  it("is nothing for a new record, one without rolled hits too", () => {
+    expect(lacksText([hit(1), hit(2, { ability: "GA_Sample" })], true)).toBeNull();
+    expect(lacksText([hit(1, { element: 0 })], true)).toBeNull();
+  });
+
+  it("is nothing without a hit by the player's characters", () => {
+    expect(lacksText([shows(1, true), hit(2, { byPlayer: false })], true)).toBeNull();
   });
 });
 

@@ -52,6 +52,8 @@ interface Store {
   fightId: number | null;
   /** That fight with its timeline; null while loading. */
   fight: FightDetail | null;
+  /** Why the picked fight cannot be shown; null while nothing is wrong. */
+  fightProblem: string | null;
   rereading: boolean;
   /** What the latest reading again came to, and of which fight (null = all). */
   reread: { id: number | null; report: RereadReport } | null;
@@ -133,6 +135,7 @@ export const useStore = create<Store>()((set, get) => {
     fightQuery: NO_QUERY,
     fightId: null,
     fight: null,
+    fightProblem: null,
     rereading: false,
     reread: null,
     showing: null,
@@ -215,12 +218,15 @@ export const useStore = create<Store>()((set, get) => {
     searchFights: (query) => set({ fightQuery: query }),
     pickFight: async (id) => {
       // The same fight again: keep it on screen until its new record is here.
-      if (get().fightId !== id) set({ fightId: id, fight: null });
+      if (get().fightId !== id) set({ fightId: id, fight: null, fightProblem: null });
       try {
         const fight = await backend.fight(id);
-        if (get().fightId === id) set({ fight });
+        if (get().fightId === id) set({ fight, fightProblem: null });
       } catch (error) {
-        if (get().fightId === id) set({ error: errorMessage(error) });
+        if (get().fightId !== id) return;
+        // Without an earlier record on screen, the page says it in its place.
+        if (get().fight) set({ error: errorMessage(error) });
+        else set({ fightProblem: errorMessage(error) });
       }
     },
     rereadFights: async (id) => {

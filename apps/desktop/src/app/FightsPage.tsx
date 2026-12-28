@@ -17,6 +17,7 @@ import {
   fightName,
   fightsLike,
   hiddenSpans,
+  lacksText,
   moment,
   outcome,
   percent,
@@ -24,6 +25,7 @@ import {
   rate,
   rereadText,
   shownText,
+  unreadableText,
   verdict,
   videoFate,
   whenText,
@@ -61,9 +63,7 @@ const whereOf = (fight: FightSummary) =>
 const namesOf = (fight: FightSummary) =>
   [...fight.dealt].sort((a, b) => b.damage - a.damage).map((dealt) => dealt.name);
 
-/** A stored fight as the meter's helpers take one. */
-const view = (fight: FightSummary) => ({ ...fight, actions: [] });
-const lengthOf = (fight: FightSummary) => formatDuration(lastedUs(view(fight), endUs(fight)));
+const lengthOf = (fight: FightSummary) => formatDuration(lastedUs(fight, endUs(fight)));
 
 /** The lock, the video and what is seldom needed, on the fight's last line. */
 function FightActions({ detail }: { detail: FightDetail }) {
@@ -178,7 +178,7 @@ function Result({
             </p>
             <p className="mt-1 text-sm text-[#c9c9c9] tabular-nums edged">
               damage per second, over{" "}
-              {formatDuration(Math.max(1_000_000, activeUs(view(fight), endUs(fight))))}
+              {formatDuration(Math.max(1_000_000, activeUs(fight, endUs(fight))))}
             </p>
           </div>
         )}
@@ -595,9 +595,11 @@ function FightView({ detail }: { detail: FightDetail }) {
   const reread = useStore((state) => state.reread);
   const colors = useMemo(() => teamColors(namesOf(fight)), [fight]);
   const said = reread?.id === detail.id ? rereadText(reread.report, detail.id) : null;
+  const lacks = useMemo(() => lacksText(entries, detail.capture !== null), [entries, detail]);
   return (
     <div className="flex min-h-0 page-scroll min-w-0 flex-1 flex-col gap-3.5">
       <Result detail={detail} said={said} colors={colors} />
+      {lacks && <p className="shrink-0 text-sm text-[#c9c9c9] edged">{lacks}</p>}
       {fight.hits > 0 ? (
         <FightBody detail={detail} />
       ) : (
@@ -622,6 +624,7 @@ export function FightsPage() {
   const list = useStore((state) => state.fights);
   const picked = useStore((state) => state.fightId);
   const detail = useStore((state) => state.fight);
+  const problem = useStore((state) => state.fightProblem);
 
   if (!list) return <EmptyState title="Reading your fights…" />;
   if (list.total === 0) {
@@ -634,13 +637,21 @@ export function FightsPage() {
       </EmptyState>
     );
   }
+  const leftOut = unreadableText(list.unreadable);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 px-gutter pt-3">
         <FightPicker />
+        {leftOut && <p className="pt-2 text-sm text-[#c9c9c9] edged">{leftOut}</p>}
       </div>
       {detail ? (
         <FightView key={detail.id} detail={detail} />
+      ) : problem ? (
+        <EmptyState title="This fight cannot be shown">
+          <p className="first-letter:uppercase">{problem}</p>
+        </EmptyState>
+      ) : list.fights.length === 0 ? (
+        <EmptyState title="No fight can be shown" />
       ) : (
         <EmptyState title={picked === null ? "Pick a fight" : "Reading the fight…"} />
       )}

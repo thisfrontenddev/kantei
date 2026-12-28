@@ -152,6 +152,8 @@ function fightAt(index: number, startUs: number, nowUs: number, newest: boolean)
     damage: totals.reduce((sum, one) => sum + one.damage, 0),
     dealt: totals,
     firstHitUs,
+    pausedUs: 0,
+    pausedSinceUs: null,
     pausedBeforeHitUs: 0,
     breakBar:
       hitsSoFar > 0 ? { target: "Octowpus", left, max: 40, broken: hitsSoFar % 24 === 23 } : null,

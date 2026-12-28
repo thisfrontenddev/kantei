@@ -1,14 +1,15 @@
-//! Data shapes exposed to front ends. Serialized as camelCase JSON; keep
-//! `apps/desktop/src/lib/types.ts` in sync when changing anything here.
+//! Data shapes exposed to front ends. Serialized as camelCase JSON; run
+//! `bun run types` after changing anything here.
 
 use nte_capture::{Direction, Transport};
 use nte_protocol::scan::FoundString;
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::combat::CombatStatus;
 use crate::location::Location;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     /// Not capturing. Packets from the last capture or replay may still be loaded.
@@ -17,7 +18,7 @@ pub enum Mode {
     Live,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub mode: Mode,
@@ -45,7 +46,7 @@ pub struct Status {
     pub location: Option<Location>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PacketSummary {
     /// Monotonic within one epoch, starting at 1.
@@ -62,7 +63,7 @@ pub struct PacketSummary {
     pub strings: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PacketDetail {
     pub summary: PacketSummary,
@@ -75,7 +76,7 @@ pub struct PacketDetail {
 }
 
 /// Traffic within one wall-clock second.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RateBucket {
     /// Second since the Unix epoch.
@@ -86,7 +87,7 @@ pub struct RateBucket {
     pub bytes_out: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct FlowStat {
     pub transport: Transport,
@@ -99,7 +100,7 @@ pub struct FlowStat {
     pub last_ts_us: i64,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Stats {
     pub packets_in: u64,
@@ -113,7 +114,7 @@ pub struct Stats {
     pub flow_count: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PollResult {
     /// Bumps whenever the loaded packets are replaced; ids restart at 1.

@@ -168,7 +168,7 @@ function FightOption({
             <LockMark locked />
           </span>
         )}
-        {formatDuration(lastedUs({ ...fight, actions: [] }, endUs(fight)))}
+        {formatDuration(lastedUs(fight, endUs(fight)))}
       </span>
     </div>
   );

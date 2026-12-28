@@ -18,6 +18,7 @@ use nte_capture::{parse_ipv4, Transport};
 use nte_protocol::pulls::{decode_pull_page, PullPage, PullRecord};
 use nte_store::{BoardStateRow, PullBoard};
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::clock;
 use crate::engine::EngineError;
@@ -31,7 +32,7 @@ use crate::pull_cache::{HistoryEvent, HistoryWatcher, PAGE_SIZE};
 /// character is guaranteed within 90 rolls, the rate goes up after 70 rolls
 /// without one, and every 10 rolls grant a Points Gift. All limited boards
 /// share one counter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PullRules {
     pub guarantee: u32,
@@ -56,7 +57,7 @@ const SELECTOR_PERMANENT: u32 = 4;
 /// capture (such rows come every 10 dice rolls and are all A-rank). -1 as a
 /// "Chase Reward" is taken from the `nte-exporter` project's notes and has not
 /// been checked against the game.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum PullOrigin {
     /// A dice roll of 1 to 6.
@@ -80,7 +81,7 @@ impl PullOrigin {
 }
 
 /// One line of the in-game history.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PullEntry {
     /// Which kind of board the history belongs to (8 = limited character
@@ -122,7 +123,7 @@ pub struct PullEntry {
     pub time: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PullHistory {
     /// Distinct pages decoded.
@@ -139,7 +140,7 @@ pub struct PullHistory {
 }
 
 /// An S-rank character in the history, with what it took to get there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SRankPull {
     pub time: String,
@@ -162,7 +163,7 @@ pub struct SRankPull {
 /// case is untested: a character granted by the 90-roll guarantee, where the
 /// rule text says the piece "will not move". If the game records that with a
 /// roll of 0 it would be counted here as a Points Gift.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PullSummary {
     pub selector: Option<u32>,
@@ -207,7 +208,7 @@ pub struct PullSummary {
 /// Which number is which was worked out from one login (see
 /// `nte_protocol::boards`): for the limited boards all three agreed with
 /// the stored history.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct GameBoard {
     /// The kind of board as the game names it, e.g. `CardPool_Character`.

@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use nte_capture::window::ScreenRect;
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::clock;
 use crate::combat::{CombatEvent, Fight};
@@ -38,7 +39,7 @@ pub(crate) const RECORD_FIGHTS_SETTING: &str = "record_fights";
 pub const POST_ROLL_US: i64 = 3_000_000;
 /// No video is longer than this: ffmpeg stops by itself, whatever happens to
 /// the app.
-const MAX_SECONDS: u32 = 600;
+pub(crate) const MAX_SECONDS: u32 = 600;
 const FRAMES_PER_SECOND: u32 = 20;
 /// Window class of an Unreal Engine game's main window.
 #[cfg(windows)]
@@ -52,7 +53,7 @@ const FAILED_WITHIN: Duration = Duration::from_secs(3);
 const STOP_PATIENCE: Duration = Duration::from_secs(5);
 
 /// The "record fights" setting and what it needs, for front ends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RecorderStatus {
     pub enabled: bool,

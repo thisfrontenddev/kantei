@@ -81,6 +81,8 @@ pub enum EngineError {
     UnknownSession(i64),
     #[error("no stored fight with id {0}")]
     UnknownFight(i64),
+    #[error("the record of fight {id} cannot be read: {reason}")]
+    UnreadableFight { id: i64, reason: String },
     #[error(transparent)]
     Capture(#[from] CaptureError),
     #[error(transparent)]
@@ -903,7 +905,7 @@ impl Engine {
 }
 
 /// Pull history together with where it was read from.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PullReport {
     /// The one capture the history was read from; `None` for the history

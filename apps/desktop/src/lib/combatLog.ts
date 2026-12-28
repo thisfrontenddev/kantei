@@ -16,26 +16,24 @@ export function clock(us: number): string {
 }
 
 /** How long a fight lasted: to its end, or to `nowUs` while it is on. */
-export function lastedUs(fight: FightView, nowUs: number): number {
+export function lastedUs(
+  fight: Pick<FightView, "startedAtUs" | "endedAtUs">,
+  nowUs: number,
+): number {
   return Math.max(0, (fight.endedAtUs ?? nowUs) - fight.startedAtUs);
 }
 
-/** What the rate reads of a fight: one the overlay is given, or a saved log. */
-export type RatedFight = Pick<
-  FightView,
-  | "startedAtUs"
-  | "endedAtUs"
-  | "damage"
-  | "pausedUs"
-  | "pausedSinceUs"
-  | "firstHitUs"
-  | "pausedBeforeHitUs"
-> & {
-  /** A saved log's lines, oldest first. */
-  entries?: readonly { atUs: number; kind: string; byPlayer?: boolean; shown?: boolean }[];
-  /** How many lines a very long log lost from its front. */
-  dropped?: number;
-};
+/**
+ * What the rate reads of a fight: one the overlay is given, a stored one or
+ * a saved log, which lacks what was not kept yet when it was written.
+ */
+export type RatedFight = Pick<FightView, "startedAtUs" | "endedAtUs" | "damage"> &
+  Partial<Pick<FightView, "pausedUs" | "pausedSinceUs" | "firstHitUs" | "pausedBeforeHitUs">> & {
+    /** A saved log's lines, oldest first. */
+    entries?: readonly { atUs: number; kind: string; byPlayer?: boolean; shown?: boolean }[];
+    /** How many lines a very long log lost from its front. */
+    dropped?: number;
+  };
 
 /** Where the clock of the rate starts, and the hidden time that came before. */
 interface RateStart {

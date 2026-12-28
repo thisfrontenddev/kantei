@@ -45,7 +45,6 @@ const SILENT_US = 10_000_000;
  */
 export function hearsNothing(status: Status, nowUs: number): boolean {
   if (status.mode !== "live" || !status.filtering || status.gamePids.length === 0) return false;
-  if (status.lastPacketUs === undefined) return false;
   const since = Math.max(status.lastPacketUs ?? 0, status.startedAtUs ?? 0);
   return nowUs - since >= SILENT_US;
 }
