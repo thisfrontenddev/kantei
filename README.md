@@ -123,6 +123,7 @@ bun run check          # everything CI runs
 bun run lint           # Biome
 bun run typecheck
 bun run test:web       # Vitest
+bun run test:hooks     # the guards for Claude Code, see below
 bun run test:rust      # cargo test
 ```
 
@@ -173,13 +174,11 @@ tool calls, in the main checkout and in every worktree:
   shows a notice and stops nothing.
 - They only watch Claude. A commit from your own terminal is not checked.
 
-The rules are in `.claude/hooks/rules.mjs`. After a change there:
+- A listing of the installed data or of a folder in `repos/` is fine, also
+  sorted or counted. Piped into something that opens the files, it is refused.
 
-```powershell
-bun test ./.claude/hooks/hooks.test.mjs
-```
-
-It is not part of `bun run check`.
+The rules are in `.claude/hooks/rules.mjs`, their tests in `hooks.test.mjs`
+next to it (`bun run test:hooks`, part of `bun run check`).
 
 ## Pull history
 

@@ -50,6 +50,18 @@ const INTERPRETERS = /^(python[\d.]*|py|node|bun|deno|ruby|perl|sqlite3)$/;
 const READERS = new Set(
   "cat head tail less more bat nl jq sed awk strings sort get-content gc type".split(" "),
 );
+const LISTS = /^(ls|dir|gci|get-childitem|gi|get-item|find)$/;
+// Commands that open the files they are given.
+const OPENS_FILES = new Set(
+  (
+    "cat head tail less more bat nl jq sed awk strings get-content gc type " +
+    "grep egrep fgrep rg select-string sls cp copy copy-item cpi mv move move-item mi " +
+    "rm del remove-item ri sqlite3 python python3 node bun nte cargo"
+  ).split(" "),
+);
+// PowerShell hands these the files of a listing; Bash only pipes the names.
+const TAKES_FILES =
+  /^(get-content|gc|cat|type|select-string|sls|(copy|move|remove)-item|copy|cp|cpi|move|mv|mi|rm|del|ri)$/;
 const WRAPPERS = new Set(
   "if then do else elif while until ! time sudo command env nohup exec builtin".split(" "),
 );
@@ -100,6 +112,12 @@ class Context {
     this.project = this.resolve(this.env.get("claude_project_dir") ?? cwd);
     this.added = [];
     this.lints = false;
+    // The protected folder whose listing the current pipe carries, if any,
+    // and the one that a surrounding loop or block works through.
+    this.pipe = null;
+    this.outer = null;
+    this.blocks = [];
+    this.last = "";
   }
 
   /** A path as one full, lower-case spelling with forward slashes. */
@@ -119,14 +137,33 @@ class Context {
   command(text, powershell) {
     const scopes = [];
     for (const part of split(text, powershell)) {
-      if (part.scope === "open") scopes.push(this.cwd);
-      else if (part.scope === "close") this.cwd = scopes.pop() ?? this.cwd;
+      if (part.scope === "open") scopes.push([this.cwd, this.pipe]);
+      else if (part.scope === "close") [this.cwd, this.pipe] = scopes.pop() ?? [this.cwd, null];
+      else if (part.scope === "{") this.openBlock();
+      else if (part.scope === "}") this.closeBlock();
       else {
+        if (!powershell && part.words[0] === "done") this.closeBlock();
+        if (!part.piped) this.pipe = this.outer;
         const reason = this.part(part, powershell);
         if (reason) return reason;
+        if (!powershell && /^(while|until|for)$/.test(part.words[0] ?? "")) this.openBlock();
       }
     }
     return null;
+  }
+
+  openBlock() {
+    // ForEach-Object prints something of its own; Where-Object passes the
+    // files on.
+    const prints = /^(%|foreach|foreach-object)$/.test(this.last);
+    this.blocks.push({ outer: this.outer, prints });
+    this.outer = this.pipe;
+  }
+
+  closeBlock() {
+    const block = this.blocks.pop();
+    this.pipe = this.outer && block?.prints ? { ...this.outer, text: true } : this.outer;
+    this.outer = block?.outer ?? null;
   }
 
   part(part, powershell) {
@@ -134,6 +171,7 @@ class Context {
     const raw = [...part.words];
     const own = new Map();
     let exported = false;
+    let fromList = false;
 
     if (powershell) {
       const variable = /^\$(?:env:)?(\w+)(?:=(.*))?$/is.exec(raw[0] ?? "");
@@ -152,8 +190,10 @@ class Context {
       if (assignment) own.set(assignment[1].toLowerCase(), fill(assignment[2]));
       else if (raw[0] === "export") exported = true;
       else if (raw[0] === "timeout") while (/^-|^\d/.test(raw[1] ?? "")) raw.splice(1, 1);
-      else if (raw[0] === "xargs") while (/^-|^\d+$/.test(raw[1] ?? "")) raw.splice(1, 1);
-      else if (!WRAPPERS.has(raw[0])) break;
+      else if (raw[0] === "xargs") {
+        fromList = true;
+        while (/^-/.test(raw[1] ?? "")) raw.splice(1, /^-[IdnPLsE]$/.test(raw[1]) ? 2 : 1);
+      } else if (!WRAPPERS.has(raw[0])) break;
       raw.shift();
     }
     if (raw.length === 0 || exported) {
@@ -167,6 +207,10 @@ class Context {
     if (words.length === 0) return null;
     const name = programName(words[0]);
     const args = words.slice(1);
+    this.last = name;
+
+    const opened = this.listed(name, args, part.piped, powershell, fromList);
+    if (opened) return opened;
 
     const inner = nestedCommand(name, args);
     if (inner) return this.command(inner.text, inner.powershell);
@@ -188,6 +232,51 @@ class Context {
       this.git(name, args) ??
       this.noteLint(words)
     );
+  }
+
+  // --- Listings piped into a command that opens the files ----------------
+
+  /** A listing alone is fine; opening every file of it is not. */
+  listed(name, args, piped, powershell, fromList) {
+    if (this.pipe) {
+      const { reason, text } = this.pipe;
+      if (fromList && !HARMLESS.has(name) && name !== "wc") return reason;
+      if (piped && powershell && TAKES_FILES.test(name)) {
+        // Select-String on printed names searches the names.
+        if (!(text && /^(select-string|sls)$/.test(name))) return reason;
+      }
+      if (!piped && OPENS_FILES.has(name) && args.some((word) => word.includes("$"))) {
+        return reason;
+      }
+      if (/^out-string$/.test(name) || args.some((word) => /^-expand/i.test(word))) {
+        this.pipe = { reason, text: true };
+      }
+    }
+    if (!LISTS.test(name)) return null;
+    const reason = this.protectedFolder(name, args);
+    if (!reason) return null;
+    if (name === "find") {
+      const run = args.findIndex((word) => /^-(exec|execdir|ok)$/.test(word));
+      if (run >= 0 && OPENS_FILES.has(programName(args[run + 1] ?? ""))) return reason;
+    }
+    this.pipe = { reason, text: args.some((word) => /^-name$/i.test(word)) };
+    return null;
+  }
+
+  protectedFolder(name, args) {
+    if (args.some((word) => /(^|[\\/])app\.log$/i.test(word))) return null;
+    const first = args.findIndex((word) => /^[-(!]/.test(word));
+    const paths =
+      name === "find" && first >= 0
+        ? args.slice(0, first)
+        : args.filter((word) => !/^-/.test(word)).flatMap((word) => word.split(","));
+    for (const text of paths.length > 0 ? paths : ["."]) {
+      const target = this.resolve(text);
+      if (isInstalledData(target) || this.opensInstalled(text)) return INSTALLED_DATA;
+      const folder = target?.replace(/\/[^/]*[*?].*$/, "") ?? null;
+      if (inRepos(folder) && (folder !== target || !isFile(target))) return BROAD_INSIDE;
+    }
+    return null;
   }
 
   // --- The installed app's data -------------------------------------------

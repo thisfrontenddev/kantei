@@ -1,4 +1,4 @@
-// Run with: bun test ./.claude/hooks/hooks.test.mjs
+// Run with: bun run test:hooks
 // Commands the hooks must refuse and commands they must let through. No
 // command is run: the guard only reads it. The folders are made up.
 
@@ -267,6 +267,81 @@ describe("the installed app's data", () => {
     expect(call("Grep", { pattern: "x", path: `${data}\\app.log` })).toBeNull();
     expect(call("Read", { file_path: path.join(root, "data/test/a.json") })).toBeNull();
   });
+});
+
+describe("listings piped into something that opens the files", () => {
+  const data = "$APPDATA/dev.kantei.desktop";
+  const folder = "repos/NTE_Assets/DataTable/Reaction";
+  shell(
+    "Bash",
+    [
+      `ls "${data}/captures" | xargs cat`,
+      `ls "${data}"/captures/*.pcap | head -3 | xargs -I {} cp {} data/test/`,
+      `ls -d "${data}"/captures/* | xargs -n 1 sh -c 'cat "$0"'`,
+      `ls "${data}/captures" | while read -r f; do cat "$f"; done`,
+      `find "${data}/captures" -name '*.pcap' | while read f; do ${NTE} hits "$f"; done`,
+      `find "${data}/captures" -name '*.pcap' -exec cat {} +`,
+      `find "${data}" -type f -print0 | xargs -0 grep -l Zankou`,
+      `cd "${data}/captures" && ls | xargs cat`,
+      `ls ${folder} | xargs cat`,
+      `ls ${folder}/*.json | xargs grep Zankou`,
+      `find ${folder} -maxdepth 1 -exec grep Zankou {} +`,
+      `ls ${folder} | while read f; do cat "${folder}/$f"; done`,
+    ],
+    [
+      `ls "${data}/captures" | wc -l`,
+      `ls -t "${data}/captures" | sort | head -5`,
+      `ls "${data}/captures" | grep 2026-12`,
+      `ls "${data}/captures" | cat`,
+      `ls "${data}"/captures/* | xargs du -ch | tail -1`,
+      `ls "${data}/captures" | while read f; do echo "$f"; done | sort`,
+      `ls "${data}/captures"; cat README.md`,
+      `ls "${data}/captures" | wc -l; for f in a b; do cat "$f"; done`,
+      `ls "${data}/app.log" | xargs tail -5`,
+      `find "${data}" -type f | sort`,
+      `ls ${folder} | head`,
+      `ls ${folder}/DT_ReactionData.json | xargs head -5`,
+      "ls crates | xargs cat",
+      "find crates -name '*.rs' | xargs grep -n Zankou",
+      "find crates -name '*.rs' -exec cat {} +",
+      'ls data/test/captures | while read f; do cat "$f"; done',
+    ],
+  );
+  const windows = "$env:APPDATA\\dev.kantei.desktop";
+  const table = "repos\\NTE_Assets\\DataTable\\Reaction";
+  shell(
+    "PowerShell",
+    [
+      `gci ${windows}\\captures | % { Get-Content $_ }`,
+      `gci ${windows}\\captures | ForEach-Object { gc $_.FullName -TotalCount 1 }`,
+      `Get-ChildItem ${windows}\\captures | foreach { Copy-Item $_ data\\test }`,
+      `Get-ChildItem ${windows}\\captures | Sort-Object Length | Select-Object -First 1 | Get-Content`,
+      `gci ${windows}\\recordings | Copy-Item -Destination data\\test`,
+      `gci ${windows} | Select-String Zankou`,
+      `ls ${windows} | cat`,
+      `gci ${windows}\\captures | ? { $_.Length -gt 1 } | sls Zankou`,
+      `gci ${windows}\\captures | % { $n = $_.Name; ${NTE} hits $_.FullName }`,
+      `gci ${table} | Select-String Zankou`,
+      `gci ${table} -Filter *.json | % { Get-Content $_.FullName }`,
+      `powershell -Command "gci '${windows}\\captures' | gc"`,
+    ],
+    [
+      `gci ${windows}\\captures | Sort-Object Length | Select-Object -First 5`,
+      `gci ${windows}\\captures | Measure-Object Length -Sum`,
+      `gci ${windows}\\captures | % { $_.Name }`,
+      `gci ${windows}\\captures | % { $_.Name } | Select-String 2026`,
+      `gci ${windows}\\captures -Name | Select-String 2026`,
+      `gci ${windows}\\captures | Where-Object { $_.Length -gt 1MB } | Format-Table Name`,
+      `gci ${windows}\\captures | Select-Object Name, @{n='MB';e={$_.Length/1MB}}`,
+      `gci ${windows}\\captures | Get-FileHash`,
+      `gci ${windows}\\captures; Get-Content README.md`,
+      `gci ${windows}\\app.log | Get-Content -Tail 5`,
+      `gci ${windows} -Filter app.log | Get-Content -Tail 5`,
+      `gci ${table} | Select-Object Name`,
+      "gci crates -Recurse -Filter *.rs | Select-String Zankou",
+      "gci data\\test\\captures | % { Get-Content $_ }",
+    ],
+  );
 });
 
 describe("commits", () => {

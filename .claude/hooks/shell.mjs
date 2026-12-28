@@ -21,8 +21,8 @@ function closing(text, start) {
 
 /**
  * Split a command into its parts, in order. A part is a simple command
- * `{ words, redirects, heredoc, piped }`, or `{ scope: "open" | "close" }`
- * around a Bash subshell.
+ * `{ words, redirects, heredoc, piped }`, or a `{ scope }`: "open" and
+ * "close" around a Bash subshell, "{" and "}" around a block.
  */
 export function split(command, powershell) {
   const parts = [];
@@ -157,7 +157,10 @@ export function split(command, powershell) {
       i++;
     } else if ((c === "{" || c === "}") && (powershell || word === null)) {
       if (!powershell && c === "{" && !/\s/.test(command[i + 1] ?? " ")) add(c);
-      else endPart();
+      else {
+        endPart();
+        parts.push({ scope: c });
+      }
       i++;
     } else {
       add(c);
