@@ -23,6 +23,7 @@ use std::path::Path;
 use nte_protocol::combat::{signal, CombatSignal};
 use nte_protocol::unreal::{parse_packet, Assembler, Sender};
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::calls::{busiest_flow, find_server, read_udp, Captured};
 use crate::engine::EngineError;
@@ -39,7 +40,7 @@ pub const AFTERMATH_US: i64 = 6_000_000;
 const MAX_ENDPOINTS: usize = 4;
 
 /// What told the tracker a fight had started.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum FightStart {
     /// The game's own fight state call.
@@ -49,7 +50,7 @@ pub enum FightStart {
 }
 
 /// How a fight ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum FightEnd {
     /// The game's own fight state call.
@@ -60,7 +61,7 @@ pub enum FightEnd {
     CaptureEnded,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Fight {
     pub started_at_us: i64,
@@ -80,7 +81,7 @@ pub enum CombatEvent {
 }
 
 /// The live view of combat for front ends.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CombatStatus {
     /// The fight in progress, if any.

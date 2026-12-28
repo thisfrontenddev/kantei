@@ -11,6 +11,7 @@
       "!bun.lock",
       "!!repos",
       "!crates/*/data",
+      "!apps/desktop/src/lib/wire.ts",
       "!apps/desktop/DESIGN.md"
     ]
   },

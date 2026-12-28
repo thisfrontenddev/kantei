@@ -56,8 +56,8 @@ pub use diagnostics::{diagnose, Diagnostics};
 pub use effects::{effect, label as effect_label, Effect};
 pub use engine::{Engine, EngineConfig, EngineError, LiveOptions, PullReport, DEFAULT_KEEP_DAYS};
 pub use fights::{
-    enemies, Cleaned, EnemyTaken, FightDetail, FightList, NotReread, Reread, RereadReport,
-    StoredFight,
+    enemies, Cleaned, EnemyTaken, FightDetail, FightList, FightSummary, NotReread, Reread,
+    RereadReport, StoredFight,
 };
 pub use hits::{
     read_hits, skill_label, CharacterSkills, Hit, HitCounts, HitList, HitTracker, Owner, SkillRef,

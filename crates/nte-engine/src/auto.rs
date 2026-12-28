@@ -15,6 +15,7 @@
 //! - a capture the user started by hand is never stopped from here.
 
 use serde::Serialize;
+use ts_rs::TS;
 
 /// Pause after a start that failed or a capture that ended on its own.
 const RETRY_AFTER_US: i64 = 15_000_000;
@@ -42,7 +43,7 @@ pub(crate) enum Action {
 }
 
 /// Where automatic capture stands, for display.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum AutoState {
     /// The setting is off.
@@ -60,7 +61,7 @@ pub enum AutoState {
     Starting,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct AutoCaptureStatus {
     pub enabled: bool,

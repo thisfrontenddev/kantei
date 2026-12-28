@@ -13,3 +13,4 @@ workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+ts-rs.workspace = true

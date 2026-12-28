@@ -1866,37 +1866,44 @@ fn fight_log(
     if let Some(video) = engine.fight_video(id)? {
         println!("       video {}", video.display());
     }
-    let total = record["damage"].as_i64().unwrap_or(0);
-    let table = |title: &str, rows: &serde_json::Value| {
-        let mut rows: Vec<(&str, i64, i64, bool)> = rows
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|row| {
-                (
-                    row["name"].as_str().unwrap_or("?"),
-                    row["damage"].as_i64().unwrap_or(0),
-                    row["hits"].as_i64().unwrap_or(0),
-                    row["defeated"].as_bool().unwrap_or(false),
-                )
-            })
-            .collect();
+    let table = |title: &str, mut rows: Vec<(&str, i64, u32, bool)>| {
         rows.sort_by_key(|row| std::cmp::Reverse(row.1));
         println!("  {title:<28} {:>5} {:>12}   share", "hits", "damage");
         for (name, damage, hits, defeated) in rows {
             println!(
                 "  {name:<28} {hits:>5} {:>12}  {:>5.1}%{}",
                 grouped(damage),
-                100.0 * damage as f64 / total.max(1) as f64,
+                100.0 * damage as f64 / record.damage.max(1) as f64,
                 if defeated { "  defeated" } else { "" },
             );
         }
     };
-    table("Dealt by", &record["dealt"]);
-    table("Taken by", &record["enemies"]);
+    let dealt = record.dealt.iter();
+    table(
+        "Dealt by",
+        dealt
+            .map(|one| (one.name.as_str(), one.damage, one.hits, false))
+            .collect(),
+    );
+    let enemies = record.enemies.iter();
+    table(
+        "Taken by",
+        enemies
+            .map(|one| (one.name.as_str(), one.damage, one.hits, one.defeated))
+            .collect(),
+    );
     if let Some(path) = json {
-        let mut whole = record.clone();
-        whole["entries"] = detail.entries;
+        /// The fight as one record: the summary's fields and the timeline.
+        #[derive(serde::Serialize)]
+        struct Whole<'a> {
+            #[serde(flatten)]
+            summary: &'a nte_engine::FightSummary,
+            entries: &'a [nte_engine::Entry],
+        }
+        let whole = Whole {
+            summary: record,
+            entries: &detail.entries,
+        };
         std::fs::write(path, serde_json::to_string_pretty(&whole)?)
             .with_context(|| format!("could not write {}", path.display()))?;
         println!("Wrote the fight's record to {}", path.display());
@@ -1924,30 +1931,25 @@ fn list_fights(engine: &Engine, limit: usize) -> Result<()> {
 
 fn print_fight_line(stored: &nte_engine::StoredFight) {
     let fight = &stored.fight;
-    let started = fight["startedAtUs"].as_i64().unwrap_or(0);
-    let ended = fight["endedAtUs"].as_i64().unwrap_or(started);
-    let names = |rows: &serde_json::Value| -> Vec<String> {
-        rows.as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|row| row["name"].as_str().map(str::to_owned))
-            .collect()
-    };
-    let enemies = names(&fight["enemies"]);
-    let place = serde_json::from_value::<nte_engine::Place>(fight["place"].clone())
-        .map_or_else(|_| "place not known".to_owned(), |place| place.label());
+    let started = fight.started_at_us;
+    let ended = fight.ended_at_us.unwrap_or(started);
+    let place = fight
+        .place
+        .as_ref()
+        .map_or_else(|| "place not known".to_owned(), |place| place.label());
+    let dealt: Vec<&str> = fight.dealt.iter().map(|one| one.name.as_str()).collect();
     println!(
         "{:>5}  {}  {:>6.1}s  {:>12}  {}  ·  {}  ·  {place}",
         stored.id,
         utc_date_time(started),
         (ended - started) as f64 / 1_000_000.0,
-        grouped(fight["damage"].as_i64().unwrap_or(0)),
-        match enemies.as_slice() {
+        grouped(fight.damage),
+        match fight.enemies.as_slice() {
             [] => "no hits".to_owned(),
-            [only] => only.clone(),
-            [main, rest @ ..] => format!("{main} +{}", rest.len()),
+            [only] => only.name.clone(),
+            [main, rest @ ..] => format!("{} +{}", main.name, rest.len()),
         },
-        names(&fight["dealt"]).join(", "),
+        dealt.join(", "),
     );
 }
 

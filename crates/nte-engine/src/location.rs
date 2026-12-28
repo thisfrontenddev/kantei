@@ -30,6 +30,7 @@ use nte_protocol::instance::{self, GameplayUpdate, InstanceUpdate};
 use nte_protocol::unreal::{parse_packet, Assembler, Sender};
 use nte_store::Store;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// Game servers followed at once; more than one only around a server change.
 const MAX_ENDPOINTS: usize = 4;
@@ -82,7 +83,7 @@ pub fn instance_category(id: &str) -> Option<&'static str> {
 }
 
 /// A place the player can be in.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -164,7 +165,7 @@ impl Place {
 }
 
 /// Where the player is, and since when.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Location {
     pub place: Place,
