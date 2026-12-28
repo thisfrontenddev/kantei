@@ -5,8 +5,9 @@ description: Build Kantei and install it over the running app with no administra
 
 # Install Kantei
 
-Only when the user asks for an install. It closes the running app, so a capture in progress is cut. Do the
-steps in order and stop at the first one that fails.
+Only when the user asks for an install. It closes the running app, so a
+capture in progress is cut. Do the steps in order and stop at the first one
+that fails.
 
 1. **Is a fight in progress?** Read the last lines of
    `%APPDATA%\dev.kantei.desktop\app.log`. If a fight or a recording started

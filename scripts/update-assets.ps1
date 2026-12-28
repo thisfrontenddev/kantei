@@ -20,7 +20,9 @@
   The tables and the map are left uncommitted for you to look at. Rebuild and install
   the app afterwards to use them.
 
-  The working tree must be clean (commit or stash your changes first).
+  The working tree must be clean (commit or stash your changes first), and
+  the remote must be known. In a new clone, add it once:
+    git remote add nte-assets https://github.com/Waifus-Grace/NTE_Assets.git
 
 .PARAMETER Nte
   A built nte.exe to generate the tables with. Without it the tool is
@@ -48,6 +50,8 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $MapOnly -and $PSBoundParameters.ContainsKey('Assets')) { throw '-Assets goes with -MapOnly.' }
 $Assets = (Resolve-Path $Assets).ProviderPath
+# Before the folder changes, and before anything is merged.
+if ($Nte) { $Nte = (Resolve-Path $Nte).ProviderPath }
 Set-Location (Join-Path $PSScriptRoot '..')
 
 # What each folder of the game data holds. A new one is listed without words.
@@ -74,9 +78,9 @@ function Write-AssetMap {
     foreach ($folder in Get-ChildItem -LiteralPath $Assets -Directory | Sort-Object Name) {
         $files = @(Get-ChildItem -LiteralPath $folder.FullName -Recurse -File)
         $size = ($files | Measure-Object Length -Sum).Sum / 1MB
-        $kinds = ($files | Group-Object Extension | Sort-Object Count -Descending | Select-Object -First 1).Name
+        $kind = ($files | Group-Object Extension | Sort-Object Count -Descending | Select-Object -First 1).Name
         # The same digits on every machine, whatever its language.
-        $facts = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:N0} files, mostly `{1}`, {2:N0} MB', $files.Count, $kinds, $size)
+        $facts = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:N0} files, mostly `{1}`, {2:N0} MB', $files.Count, $kind, $size)
         $lines += ''
         $lines += "## $($folder.Name)"
         $lines += ''
@@ -99,12 +103,19 @@ if ($MapOnly) {
     return
 }
 
-# git reports progress on its error stream, which Windows PowerShell treats
-# as a failure when errors stop the script. Only the exit code counts here.
+# Programs also write progress and warnings to their error stream, which
+# Windows PowerShell can treat as a failure. Only the exit code counts here.
 function Invoke-Git {
     $ErrorActionPreference = 'Continue'
-    & git @args 2>&1 | ForEach-Object { "$_" }
-    if ($LASTEXITCODE -ne 0) { throw "git $($args[0]) failed; see the messages above." }
+    $messages = @()
+    & git @args 2>&1 | ForEach-Object {
+        if ($_ -is [Management.Automation.ErrorRecord]) { $messages += "$($_.Exception.Message)" } else { $_ }
+    }
+    if ($LASTEXITCODE -ne 0) { throw "git $($args[0]) failed: $($messages -join "`n")" }
+}
+function Invoke-Nte {
+    $ErrorActionPreference = 'Continue'
+    if ($Nte) { & $Nte @args } else { cargo run --quiet -p nte-cli -- @args }
 }
 
 if (Invoke-Git status --porcelain) { throw 'The working tree has changes. Commit or stash them first.' }
@@ -130,7 +141,14 @@ if (-not $SkipFetch) {
         # it asks for: that one was never kept here.
         $squash = Invoke-Git log -1 --format=%H '--grep=^git-subtree-dir: repos/NTE_Assets/*$'
         $new = Invoke-Git commit-tree "$after^{tree}" -p $squash -m "Squashed 'repos/NTE_Assets/' changes from $($before.Substring(0, 8))..$($after.Substring(0, 8))" -m "git-subtree-dir: repos/NTE_Assets`ngit-subtree-split: $after"
-        Invoke-Git merge --quiet --no-ff --no-stat '-Xsubtree=repos/NTE_Assets' -m "Update repos/NTE_Assets to $($after.Substring(0, 7))" $new
+        try {
+            Invoke-Git merge --quiet --no-ff --no-stat '-Xsubtree=repos/NTE_Assets' -m "Update repos/NTE_Assets to $($after.Substring(0, 7))" $new
+        }
+        catch {
+            $why = "$_"
+            try { Invoke-Git merge --abort } catch { $why += "`n$_" }
+            throw "The new game data could not be merged, and nothing was changed. Was a file in repos\NTE_Assets edited here?`n$why"
+        }
         "repos\NTE_Assets updated from $($before.Substring(0, 7)) to $($after.Substring(0, 7))."
         $updated = $true
     }
@@ -140,10 +158,10 @@ if (-not $SkipFetch) {
 $next = if ($updated) { ' The game data is updated and committed, the app''s tables are not: teach the generator, commit that, then run this again with -SkipFetch.' }
 
 ''
-if ($Nte) { & $Nte tables } else { cargo run --quiet -p nte-cli -- tables }
+Invoke-Nte tables
 if ($LASTEXITCODE -ne 0) { throw "Generating the tables failed; see the messages above.$next" }
 $icons = 'apps/desktop/src/assets/game'
-if ($Nte) { & $Nte tables --icons $icons } else { cargo run --quiet -p nte-cli -- tables --icons $icons }
+Invoke-Nte tables --icons $icons
 if ($LASTEXITCODE -ne 0) { throw 'Copying the pictures failed; see the messages above.' }
 Write-AssetMap
 

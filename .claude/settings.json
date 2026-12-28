@@ -26,7 +26,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Read|Edit|Write|NotebookEdit|Glob|Grep",
+        "matcher": "Bash|PowerShell|Monitor|Read|Edit|Write|NotebookEdit|Glob|Grep",
         "hooks": [
           {
             "type": "command",
