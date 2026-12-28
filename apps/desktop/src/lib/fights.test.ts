@@ -9,6 +9,7 @@ import {
   dayLabel,
   enemyRows,
   hiddenSpans,
+  keepDaysName,
   lineAt,
   mainEnemy,
   percent,
@@ -19,6 +20,7 @@ import {
   rereadText,
   timelineLines,
   timeTicks,
+  videoFate,
 } from "./fights";
 import { createMockFights } from "./mockFights";
 import type { FightEntry, FightHit, FightSummary } from "./types";
@@ -73,6 +75,25 @@ describe("a fight's rate", () => {
   it("is none without damage", () => {
     expect(rate(fight())).toBeNull();
     expect(rateAmount(rate(fight()))).toBe("–");
+  });
+});
+
+describe("a fight's video", () => {
+  const DAY = 24 * 3_600 * SECOND;
+  it("says when the clean-up will delete it, or that it will not", () => {
+    const fate = (locked: boolean, left: number | null) =>
+      videoFate({ locked, videoKeptUntilUs: left === null ? null : START + left }, START);
+    expect(fate(true, 6 * DAY)).toBe("Its video is kept");
+    expect(fate(false, null)).toBe("Videos are kept for good");
+    expect(fate(false, 6.9 * DAY)).toBe("Its video is deleted in 6 days");
+    expect(fate(false, 1.5 * DAY)).toBe("Its video is deleted in 1 day");
+    expect(fate(false, 5.5 * 3_600 * SECOND)).toBe("Its video is deleted in 5 hours");
+    expect(fate(false, 1_800 * SECOND)).toBe("Its video is deleted within the hour");
+    expect(fate(false, -DAY)).toBe("Its video is deleted within the hour");
+  });
+
+  it("names the choices for keeping videos", () => {
+    expect([1, 7, null].map(keepDaysName)).toEqual(["After 1 day", "After 7 days", "Never"]);
   });
 });
 

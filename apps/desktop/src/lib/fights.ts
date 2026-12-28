@@ -50,6 +50,30 @@ export function attackName(hit: FightHit): string {
   return hit.dealtBy ?? hit.after ?? "Unknown attack";
 }
 
+const HOUR_US = 3_600_000_000;
+
+/** What will become of a fight's video, for the line next to its buttons. */
+export function videoFate(
+  fight: { locked: boolean; videoKeptUntilUs: number | null },
+  nowUs: number,
+): string {
+  if (fight.locked) return "Its video is kept";
+  if (fight.videoKeptUntilUs === null) return "Videos are kept for good";
+  const hours = Math.floor((fight.videoKeptUntilUs - nowUs) / HOUR_US);
+  if (hours < 1) return "Its video is deleted within the hour";
+  if (hours < 24) return `Its video is deleted in ${hours} ${hours === 1 ? "hour" : "hours"}`;
+  const days = Math.floor(hours / 24);
+  return `Its video is deleted in ${days} ${days === 1 ? "day" : "days"}`;
+}
+
+/** The choices for how long videos are kept, in days; null keeps them for good. */
+export const KEEP_DAYS: readonly (number | null)[] = [1, 3, 7, 14, 30, null];
+
+export function keepDaysName(days: number | null): string {
+  if (days === null) return "Never";
+  return days === 1 ? "After 1 day" : `After ${days} days`;
+}
+
 /** Critical hits among the hits that rolled for one. */
 export interface Rolls {
   rolled: number;

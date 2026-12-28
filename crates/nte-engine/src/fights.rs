@@ -18,9 +18,10 @@
 //! interface. A reading that finds fewer hits than are stored is turned
 //! down (see [`merge`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nte_capture::Direction;
 use nte_protocol::unreal::Sender;
@@ -92,6 +93,8 @@ pub struct StoredFight {
     pub session_id: Option<i64>,
     /// When it was last read again from that capture.
     pub reread_at_us: Option<i64>,
+    /// Its video is kept when old videos are cleaned up.
+    pub locked: bool,
     /// The fight's record ([`FightLog`]) without its entries, plus
     /// `enemies` ([`EnemyTaken`]).
     pub fight: Value,
@@ -118,6 +121,9 @@ pub struct FightDetail {
     pub entries: Value,
     /// Its video is there to be opened.
     pub video_exists: bool,
+    /// When the clean-up will delete that video; `None` when it will not:
+    /// the fight is locked, or videos are kept for good.
+    pub video_kept_until_us: Option<i64>,
     /// Path of the capture it was seen in, when the file is still there.
     pub capture: Option<String>,
 }
@@ -300,6 +306,7 @@ fn stored(row: FightRow) -> Result<StoredFight, EngineError> {
         id: row.id,
         session_id: row.session_id,
         reread_at_us: row.reread_at_us,
+        locked: row.locked,
         fight: serde_json::from_str(&row.summary).map_err(json_error)?,
     })
 }
@@ -350,9 +357,102 @@ pub(crate) fn video(
     Ok(video_path(recordings, &stored(row)?.fight))
 }
 
+/// What a clean-up of old videos removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Cleaned {
+    pub videos: u32,
+    pub bytes: u64,
+}
+
+fn days(count: u32) -> Duration {
+    Duration::from_secs(u64::from(count) * 86_400)
+}
+
+/// The fight videos in the recordings folder: `fight-20261227-212615.mkv`.
+/// Anything else in there is not the app's to count or delete.
+fn fight_videos(recordings: &Path) -> Vec<(String, PathBuf, fs::Metadata)> {
+    let Ok(directory) = fs::read_dir(recordings) else {
+        // Nothing was ever recorded.
+        return Vec::new();
+    };
+    directory
+        .flatten()
+        .filter_map(|file| {
+            let name = file.file_name().to_string_lossy().into_owned();
+            let metadata = file.metadata().ok()?;
+            (name.starts_with("fight-") && name.ends_with(".mkv") && metadata.is_file())
+                .then(|| (name, file.path(), metadata))
+        })
+        .collect()
+}
+
+/// How many fight videos there are, and their size.
+pub(crate) fn video_usage(recordings: &Path) -> (u32, u64) {
+    fight_videos(recordings)
+        .iter()
+        .fold((0, 0), |(count, bytes), (_, _, metadata)| {
+            (count + 1, bytes + metadata.len())
+        })
+}
+
+/// Delete the fight videos written more than `keep_days` days before `now`,
+/// except those of locked fights. A video no stored fight names goes by its
+/// age too. The fights themselves stay: only the files go, for good.
+pub(crate) fn clean_videos(
+    store: &Store,
+    recordings: &Path,
+    keep_days: u32,
+    now: SystemTime,
+) -> Result<Cleaned, EngineError> {
+    let locked: HashSet<String> = store
+        .locked_fights()?
+        .iter()
+        .filter_map(|summary| {
+            let fight: Value = serde_json::from_str(summary).ok()?;
+            Some(fight["video"].as_str()?.to_owned())
+        })
+        .collect();
+    let mut cleaned = Cleaned::default();
+    for (name, path, metadata) in fight_videos(recordings) {
+        // A file from the future (the clock was set back) has no age: it stays.
+        let old = metadata
+            .modified()
+            .ok()
+            .and_then(|written| now.duration_since(written).ok())
+            .is_some_and(|age| age >= days(keep_days));
+        if !old || locked.contains(&name) {
+            continue;
+        }
+        match fs::remove_file(&path) {
+            Ok(()) => {
+                cleaned.videos += 1;
+                cleaned.bytes += metadata.len();
+            }
+            Err(error) => tracing::warn!("could not delete the old video {name}: {error}"),
+        }
+    }
+    Ok(cleaned)
+}
+
+/// When the clean-up will delete a video: `keep_days` after it was written.
+fn kept_until_us(video: &Path, keep_days: u32) -> Option<i64> {
+    let until = fs::metadata(video).ok()?.modified().ok()? + days(keep_days);
+    i64::try_from(until.duration_since(UNIX_EPOCH).ok()?.as_micros()).ok()
+}
+
+/// Lock a fight or unlock it; see [`clean_videos`].
+pub(crate) fn set_locked(store: &Store, id: i64, locked: bool) -> Result<(), EngineError> {
+    if store.set_fight_locked(id, locked, clock::now_us())? {
+        Ok(())
+    } else {
+        Err(EngineError::UnknownFight(id))
+    }
+}
+
 pub(crate) fn detail(
     store: &Store,
     recordings: &Path,
+    keep_days: Option<u32>,
     id: i64,
 ) -> Result<FightDetail, EngineError> {
     let (row, entries) = store.fight(id)?.ok_or(EngineError::UnknownFight(id))?;
@@ -361,8 +461,13 @@ pub(crate) fn detail(
         Some(session) => store.session(session)?.map(|session| session.pcap_path),
         None => None,
     };
+    let video = video_path(recordings, &fight.fight);
     Ok(FightDetail {
-        video_exists: video_path(recordings, &fight.fight).is_some(),
+        video_kept_until_us: match (&video, keep_days) {
+            (Some(video), Some(keep_days)) if !fight.locked => kept_until_us(video, keep_days),
+            _ => None,
+        },
+        video_exists: video.is_some(),
         capture: capture.filter(|path| Path::new(path).is_file()),
         entries: serde_json::from_str(&entries).map_err(json_error)?,
         stored: fight,
@@ -672,7 +777,7 @@ mod tests {
     use nte_protocol::unreal::{synth_call_block, synth_packet, synth_part_call_block, SynthBunch};
 
     use super::*;
-    use crate::engine::{Engine, EngineConfig};
+    use crate::engine::{Engine, EngineConfig, DEFAULT_KEEP_DAYS};
 
     const SECOND: i64 = 1_000_000;
     /// 2026-12-27 12:00:00 UTC.
@@ -928,6 +1033,68 @@ mod tests {
         // The front of a very long fight is lost.
         let cut = start(|log| log["dropped"] = 3.into());
         assert_eq!(cut, Some((10 * SECOND, 0)));
+    }
+
+    #[test]
+    fn old_videos_are_deleted_except_a_locked_fights() {
+        let directory = TempDir::new("clean");
+        let recordings = directory.0.join("recordings");
+        write_log(&directory, "fight-20261227-120010.log.json", &old_log());
+        let now = SystemTime::now();
+        let aged = |name: &str, old: u32| {
+            let path = recordings.join(name);
+            fs::write(&path, b"video").unwrap();
+            let file = fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(now - days(old)).unwrap();
+            path
+        };
+        let of_the_fight = aged("fight-20261227-120010.mkv", 30);
+        let old = aged("fight-20261101-080000.mkv", 8);
+        let recent = aged("fight-20261227-130000.mkv", 6);
+        let not_ours = aged("holiday.mkv", 30);
+
+        let engine = directory.engine();
+        assert_eq!(engine.video_keep_days(), Some(DEFAULT_KEEP_DAYS));
+        assert_eq!(engine.recorder_status().videos, 3);
+        assert_eq!(engine.recorder_status().video_bytes, 15);
+        let id = engine.fights(10, None).unwrap().unwrap().fights[0].id;
+        // Unlocked, its video has a last day.
+        let detail = engine.fight(id).unwrap();
+        assert!(!detail.stored.locked && detail.video_kept_until_us.is_some());
+        let detail = engine.set_fight_locked(id, true).unwrap();
+        assert!(detail.stored.locked && detail.video_kept_until_us.is_none());
+        assert!(engine.fights(10, None).unwrap().unwrap().fights[0].locked);
+
+        let clean = || clean_videos(&directory.store(), &recordings, 7, now).unwrap();
+        assert_eq!(
+            clean(),
+            Cleaned {
+                videos: 1,
+                bytes: 5
+            }
+        );
+        assert!(of_the_fight.is_file() && recent.is_file() && not_ours.is_file());
+        assert!(!old.is_file());
+        assert_eq!(clean(), Cleaned::default());
+
+        // Kept for good: nothing has a last day, and nothing is deleted.
+        engine.set_video_keep_days(None).unwrap();
+        engine.set_fight_locked(id, false).unwrap();
+        assert_eq!(engine.video_keep_days(), None);
+        assert_eq!(engine.fight(id).unwrap().video_kept_until_us, None);
+        assert_eq!(engine.clean_videos().unwrap(), Cleaned::default());
+        assert!(of_the_fight.is_file());
+
+        // Unlocked and with a limit again, its turn comes. The fight stays.
+        engine.set_video_keep_days(Some(3)).unwrap();
+        assert_eq!(engine.video_keep_days(), Some(3));
+        assert_eq!(engine.clean_videos().unwrap().videos, 2);
+        assert!(!of_the_fight.is_file() && !recent.is_file() && not_ours.is_file());
+        assert!(!engine.fight(id).unwrap().video_exists);
+        assert!(matches!(
+            engine.set_fight_locked(99, true),
+            Err(EngineError::UnknownFight(99))
+        ));
     }
 
     #[test]

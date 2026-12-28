@@ -2,6 +2,8 @@ import { type ReactNode, useState } from "react";
 import { Button, Panel, Switch } from "../components/ui";
 import { autoCaptureLine, automationGap, autostartLine, recorderLine } from "../lib/automation";
 import { backend, isTauri } from "../lib/backend";
+import { KEEP_DAYS, keepDaysName } from "../lib/fights";
+import { formatBytes, formatCount } from "../lib/format";
 import { HUD_STYLE_NAMES, HUD_STYLES, type HudStyle, loadStyle, saveStyle } from "../lib/hudStyle";
 import {
   KEY_LAYOUT_NAMES,
@@ -75,6 +77,7 @@ export function SettingsPage() {
   const setAutoCapture = useStore((state) => state.setAutoCapture);
   const setAutostart = useStore((state) => state.setAutostart);
   const setRecordFights = useStore((state) => state.setRecordFights);
+  const setVideoKeepDays = useStore((state) => state.setVideoKeepDays);
   const capturing = useStore((state) => state.status?.mode === "live");
   const [hudStyle, setHudStyle] = useState<HudStyle>(loadStyle);
   const chooseStyle = (style: HudStyle) => {
@@ -231,8 +234,8 @@ export function SettingsPage() {
               Records the monitor the game is on from the moment a fight starts until 3 seconds
               after it ends, to compare what the game showed with what was decoded. Everything on
               that monitor is recorded, without sound. Videos go to{" "}
-              <span className="font-mono">{recorder.directory}</span>; nothing deletes them, and a
-              minute takes roughly 80 MB.
+              <span className="font-mono">{recorder.directory}</span>, and a minute takes roughly 80
+              MB.
             </>
           }
           status={recorderLine(recorder, capturing)}
@@ -243,6 +246,42 @@ export function SettingsPage() {
               disabled={busy}
               onChange={(enabled) => void setRecordFights(enabled)}
             />
+          }
+        />
+        <Setting
+          title="Delete old videos"
+          about={
+            <>
+              Fight videos older than this are deleted for good, when the app starts and then once
+              an hour. A fight you lock on the Fights page keeps its video. Only the video files go:
+              the fights stay on the Fights page with their numbers and timelines.
+            </>
+          }
+          status={
+            recorder.videos === 0
+              ? "No videos in the folder."
+              : `${formatCount(recorder.videos)} ${recorder.videos === 1 ? "video" : "videos"} in the folder, ${formatBytes(recorder.videoBytes)}.`
+          }
+          control={
+            <select
+              aria-label="Delete old videos"
+              className="h-7 rounded border border-line bg-raised px-2 text-xs font-medium text-ink hover:border-axis"
+              disabled={busy}
+              value={String(recorder.keepDays)}
+              onChange={(event) => {
+                const days = event.target.value === "null" ? null : Number(event.target.value);
+                void setVideoKeepDays(days);
+              }}
+            >
+              {(KEEP_DAYS.includes(recorder.keepDays)
+                ? KEEP_DAYS
+                : [recorder.keepDays, ...KEEP_DAYS]
+              ).map((days) => (
+                <option key={String(days)} value={String(days)}>
+                  {keepDaysName(days)}
+                </option>
+              ))}
+            </select>
           }
         />
       </Panel>

@@ -115,6 +115,26 @@ pub fn set_record_fights(state: State<'_, AppState>, enabled: bool) -> CommandRe
     Ok(state.info())
 }
 
+/// Choose how many days a fight's video is kept; `None` keeps every video.
+#[tauri::command(async)]
+pub fn set_video_keep_days(
+    state: State<'_, AppState>,
+    days: Option<u32>,
+) -> CommandResult<AppInfo> {
+    state.engine.set_video_keep_days(days).map_err(message)?;
+    Ok(state.info())
+}
+
+/// Lock a fight, so the clean-up keeps its video, or unlock it.
+#[tauri::command(async)]
+pub fn set_fight_locked(
+    state: State<'_, AppState>,
+    id: i64,
+    locked: bool,
+) -> CommandResult<FightDetail> {
+    state.engine.set_fight_locked(id, locked).map_err(message)
+}
+
 /// Create or remove the task that starts the app at sign-in. Needs
 /// administrator rights.
 #[tauri::command(async)]
@@ -200,21 +220,39 @@ pub fn reread_fights(state: State<'_, AppState>, id: Option<i64>) -> CommandResu
     state.engine.reread_fights(id).map_err(message)
 }
 
-/// Open a fight's video in the program Windows opens such files with.
-#[tauri::command(async)]
-pub fn open_fight_video(state: State<'_, AppState>, id: i64) -> CommandResult<()> {
-    let video = state
+/// Where a fight's video is, while the file is still there.
+fn fight_video(state: &State<'_, AppState>, id: i64) -> CommandResult<std::path::PathBuf> {
+    state
         .engine
         .fight_video(id)
         .map_err(message)?
-        .ok_or("this fight's video is not in the recordings folder any more")?;
+        .ok_or_else(|| "this fight's video is not in the recordings folder any more".to_string())
+}
+
+/// Open a fight's video in the program Windows opens such files with.
+#[tauri::command(async)]
+pub fn open_fight_video(state: State<'_, AppState>, id: i64) -> CommandResult<()> {
     // Asking Explorer, not the player: the app runs as administrator, and a
     // player it started itself would too.
     std::process::Command::new("explorer.exe")
-        .arg(video)
+        .arg(fight_video(&state, id)?)
         .spawn()
         .map(drop)
         .map_err(|error| format!("could not open the video: {error}"))
+}
+
+/// Show a fight's video in its folder with the file selected, to send or
+/// copy it from there.
+#[tauri::command(async)]
+pub fn show_fight_video(state: State<'_, AppState>, id: i64) -> CommandResult<()> {
+    // The path goes in an argument of its own: Explorer reads what follows
+    // the comma, quotes included.
+    std::process::Command::new("explorer.exe")
+        .arg("/select,")
+        .arg(fight_video(&state, id)?)
+        .spawn()
+        .map(drop)
+        .map_err(|error| format!("could not show the video in Explorer: {error}"))
 }
 
 #[tauri::command(async)]

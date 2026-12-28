@@ -83,6 +83,8 @@ const MIGRATIONS: &[&str] = &[
          entries       TEXT    NOT NULL
      ) STRICT;
      CREATE INDEX fight_saved ON fight (saved_at_us);",
+    // 6: a locked fight keeps its video when old videos are cleaned up.
+    "ALTER TABLE fight ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;",
 ];
 
 /// Separates item ids in the `pull.items` column.
@@ -160,6 +162,8 @@ pub struct FightRow {
     /// the live run recorded it.
     pub reread_at_us: Option<i64>,
     pub summary: String,
+    /// Its video is kept when old videos are cleaned up.
+    pub locked: bool,
 }
 
 impl FightRow {
@@ -170,11 +174,12 @@ impl FightRow {
             session_id: row.get(2)?,
             reread_at_us: row.get(3)?,
             summary: row.get(4)?,
+            locked: row.get(5)?,
         })
     }
 }
 
-const FIGHT_COLUMNS: &str = "id, started_at_us, session_id, reread_at_us, summary";
+const FIGHT_COLUMNS: &str = "id, started_at_us, session_id, reread_at_us, summary, locked";
 
 /// A fight to store.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -451,6 +456,26 @@ impl Store {
         Ok(())
     }
 
+    /// Lock a fight or unlock it: a locked fight keeps its video. False when
+    /// there is no such fight.
+    pub fn set_fight_locked(&self, id: i64, locked: bool, now_us: i64) -> Result<bool, StoreError> {
+        let changed = self.lock().execute(
+            "UPDATE fight SET locked = ?2, saved_at_us = ?3 WHERE id = ?1",
+            params![id, locked, now_us],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// The summaries of the locked fights.
+    pub fn locked_fights(&self) -> Result<Vec<String>, StoreError> {
+        let connection = self.lock();
+        let mut statement = connection.prepare("SELECT summary FROM fight WHERE locked = 1")?;
+        let rows = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     /// The latest `limit` fights, newest first.
     pub fn fights(&self, limit: usize) -> Result<Vec<FightRow>, StoreError> {
         let connection = self.lock();
@@ -473,7 +498,7 @@ impl Store {
             .query_row(
                 &format!("SELECT {FIGHT_COLUMNS}, entries FROM fight WHERE id = ?1"),
                 params![id],
-                |row| Ok((FightRow::from_row(row)?, row.get(5)?)),
+                |row| Ok((FightRow::from_row(row)?, row.get(6)?)),
             )
             .optional()?)
     }
@@ -802,6 +827,21 @@ mod tests {
         assert_eq!((row.started_at_us, row.reread_at_us), (100, Some(2_000)));
         assert_eq!(store.fights_state().unwrap(), (2, 2_000));
         assert!(store.fight(99).unwrap().is_none());
+
+        // A lock is the row's own: it changes the list, and a new reading
+        // of the fight keeps it.
+        assert!(!row.locked);
+        assert!(store.locked_fights().unwrap().is_empty());
+        assert!(store.set_fight_locked(first, true, 3_000).unwrap());
+        assert!(!store.set_fight_locked(99, true, 3_000).unwrap());
+        assert_eq!(store.fights_state().unwrap(), (2, 3_000));
+        store
+            .replace_fight(first, session, "best", "[]", 4_000)
+            .unwrap();
+        assert!(store.fight(first).unwrap().unwrap().0.locked);
+        assert_eq!(store.locked_fights().unwrap(), ["best"]);
+        assert!(store.set_fight_locked(first, false, 5_000).unwrap());
+        assert!(store.locked_fights().unwrap().is_empty());
     }
 
     #[test]

@@ -118,6 +118,9 @@ fn main() {
                 .spawn(move || loop {
                     if let Some(state) = handle.try_state::<AppState>() {
                         state.engine.auto_tick();
+                        // Old fight videos go here too: at the start, then
+                        // once an hour.
+                        state.engine.clean_videos_when_due();
                     }
                     std::thread::sleep(AUTO_CAPTURE_EVERY);
                 })?;
@@ -187,6 +190,9 @@ fn main() {
             commands::fight,
             commands::reread_fights,
             commands::open_fight_video,
+            commands::show_fight_video,
+            commands::set_fight_locked,
+            commands::set_video_keep_days,
             commands::set_overlay,
             commands::overlay_state,
             commands::set_overlay_regions,

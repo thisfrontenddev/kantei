@@ -59,6 +59,12 @@ pub struct RecorderStatus {
     pub ffmpeg: Option<String>,
     /// Where videos and the fight log go.
     pub directory: String,
+    /// How many days a fight's video is kept before the clean-up deletes
+    /// it; `None` keeps every video.
+    pub keep_days: Option<u32>,
+    /// How many fight videos are in that folder now, and their size.
+    pub videos: u32,
+    pub video_bytes: u64,
 }
 
 /// The ffmpeg program on `PATH`, if any.

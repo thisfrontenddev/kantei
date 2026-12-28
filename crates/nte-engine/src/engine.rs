@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime};
 
 use nte_capture::pcap::{PcapError, PcapReader};
 use nte_capture::{parse_ipv4, CaptureError};
@@ -18,7 +19,7 @@ use nte_store::{SessionRow, Store, StoreError};
 use crate::auto::{Action, Auto, AutoCaptureStatus, Look};
 use crate::clock;
 use crate::combat_log::{CombatLog, CombatLogView};
-use crate::fights::{self, FightDetail, FightList, RereadReport};
+use crate::fights::{self, Cleaned, FightDetail, FightList, RereadReport};
 use crate::location;
 use crate::model::{Mode, PacketDetail, PollResult, Status};
 use crate::names::Names;
@@ -132,7 +133,17 @@ pub struct Engine {
     /// The fight logs of older builds were taken in, by this engine. Held
     /// while that is done, so it is done once.
     fight_logs_read: Mutex<bool>,
+    /// When old videos were last cleaned up by [`Engine::clean_videos_when_due`].
+    videos_cleaned: Mutex<Option<Instant>>,
 }
+
+/// The setting that holds how many days a fight's video is kept: `0` keeps
+/// every video.
+const KEEP_DAYS_SETTING: &str = "videos.keep_days";
+/// How long a fight's video is kept until the setting says otherwise.
+pub const DEFAULT_KEEP_DAYS: u32 = 7;
+/// How often a running app looks for videos to delete.
+const CLEAN_VIDEOS_EVERY: Duration = Duration::from_secs(3_600);
 
 impl Engine {
     pub fn new(config: EngineConfig) -> Result<Self, EngineError> {
@@ -157,6 +168,7 @@ impl Engine {
             record_fights,
             combat_log: Arc::new(Mutex::new(combat_log)),
             fight_logs_read: Mutex::new(false),
+            videos_cleaned: Mutex::new(None),
         })
     }
 
@@ -175,11 +187,75 @@ impl Engine {
 
     /// The "record fights" setting and what it needs.
     pub fn recorder_status(&self) -> RecorderStatus {
+        let (videos, video_bytes) = fights::video_usage(&self.recordings_dir());
         RecorderStatus {
             enabled: self.record_fights.load(Ordering::Relaxed),
             ffmpeg: recorder::find_ffmpeg().map(|path| path.to_string_lossy().into_owned()),
             directory: self.recordings_dir().to_string_lossy().into_owned(),
+            keep_days: self.video_keep_days(),
+            videos,
+            video_bytes,
         }
+    }
+
+    /// How many days a fight's video is kept before the clean-up deletes it;
+    /// `None` keeps every video. A setting that cannot be read keeps them.
+    pub fn video_keep_days(&self) -> Option<u32> {
+        match self.store.setting(KEEP_DAYS_SETTING) {
+            Ok(None) => Some(DEFAULT_KEEP_DAYS),
+            Ok(Some(text)) => text.parse().ok().filter(|days| *days > 0),
+            Err(_) => None,
+        }
+    }
+
+    /// Choose how long videos are kept. Nothing is deleted here: the next
+    /// clean-up applies it.
+    pub fn set_video_keep_days(&self, days: Option<u32>) -> Result<RecorderStatus, EngineError> {
+        self.store
+            .set_setting(KEEP_DAYS_SETTING, &days.unwrap_or(0).to_string())?;
+        Ok(self.recorder_status())
+    }
+
+    /// Delete the fight videos older than the setting allows, except those
+    /// of locked fights; see [`fights::clean_videos`].
+    pub fn clean_videos(&self) -> Result<Cleaned, EngineError> {
+        match self.video_keep_days() {
+            Some(days) => {
+                fights::clean_videos(&self.store, &self.recordings_dir(), days, SystemTime::now())
+            }
+            None => Ok(Cleaned::default()),
+        }
+    }
+
+    /// [`Engine::clean_videos`], the first time it is called and then once an
+    /// hour. For the app to call from a loop it runs anyway; the command
+    /// line never deletes videos.
+    pub fn clean_videos_when_due(&self) {
+        {
+            let mut last = self
+                .videos_cleaned
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if last.is_some_and(|at| at.elapsed() < CLEAN_VIDEOS_EVERY) {
+                return;
+            }
+            *last = Some(Instant::now());
+        }
+        match self.clean_videos() {
+            Ok(cleaned) if cleaned.videos > 0 => tracing::info!(
+                videos = cleaned.videos,
+                bytes = cleaned.bytes,
+                "old fight videos deleted"
+            ),
+            Ok(_) => {}
+            Err(error) => tracing::warn!("could not clean up old fight videos: {error}"),
+        }
+    }
+
+    /// Lock a fight, so its video is kept, or unlock it.
+    pub fn set_fight_locked(&self, id: i64, locked: bool) -> Result<FightDetail, EngineError> {
+        fights::set_locked(&self.store, id, locked)?;
+        self.fight(id)
     }
 
     /// Switch "record fights" on or off. The choice is kept in the database,
@@ -253,7 +329,12 @@ impl Engine {
 
     /// One stored fight with its whole timeline.
     pub fn fight(&self, id: i64) -> Result<FightDetail, EngineError> {
-        fights::detail(&self.store, &self.recordings_dir(), id)
+        fights::detail(
+            &self.store,
+            &self.recordings_dir(),
+            self.video_keep_days(),
+            id,
+        )
     }
 
     /// The video a stored fight is on, when there is one.
