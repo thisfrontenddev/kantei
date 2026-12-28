@@ -140,6 +140,9 @@ pub struct Engine {
     videos_cleaned: Mutex<Option<Instant>>,
 }
 
+/// The database's file name in the data directory.
+pub(crate) const DATABASE: &str = "companion.sqlite";
+
 /// The setting that holds how many days a fight's video is kept: `0` keeps
 /// every video.
 const KEEP_DAYS_SETTING: &str = "videos.keep_days";
@@ -151,7 +154,7 @@ const CLEAN_VIDEOS_EVERY: Duration = Duration::from_secs(3_600);
 impl Engine {
     pub fn new(config: EngineConfig) -> Result<Self, EngineError> {
         fs::create_dir_all(&config.data_dir)?;
-        let store = Store::open(&config.data_dir.join("companion.sqlite"))?;
+        let store = Store::open(&config.data_dir.join(DATABASE))?;
         let ring = Ring::new(config.ring_packets, config.ring_bytes);
         let auto_capture = store.setting(AUTO_CAPTURE_SETTING)?.as_deref() == Some("1");
         let record_fights = Arc::new(AtomicBool::new(

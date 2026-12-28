@@ -205,8 +205,7 @@ export function App() {
       <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-4">
         <div className="flex items-center gap-5">
           <h1 className="text-sm font-semibold">
-            NTE Companion{" "}
-            {version && <span className="text-[11px] font-normal text-dim">v{version}</span>}
+            Kantei {version && <span className="text-[11px] font-normal text-dim">v{version}</span>}
           </h1>
           <nav className="flex gap-1" aria-label="Views">
             {VIEWS.map((entry) => (

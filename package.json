@@ -1,5 +1,5 @@
 {
-  "name": "nte-companion",
+  "name": "kantei",
   "private": true,
   "workspaces": [
     "apps/*"

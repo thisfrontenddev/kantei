@@ -16,7 +16,7 @@ use std::path::Path;
 use serde::Serialize;
 
 /// Name of the scheduled task, as shown in Windows' Task Scheduler.
-pub const TASK_NAME: &str = "NTE Companion";
+pub const TASK_NAME: &str = "Kantei";
 
 /// Passed by the task: start without showing the window.
 pub const BACKGROUND_FLAG: &str = "--background";
@@ -52,7 +52,7 @@ fn task_xml(executable: &str, user_sid: &str) -> String {
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Starts NTE Companion in the background at sign-in, so it can record the game's network traffic. Created by the app; turn it off in the app's Settings.</Description>
+    <Description>Starts Kantei in the background at sign-in, so it can record the game's network traffic. Created by the app; turn it off in the app's Settings.</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
@@ -215,8 +215,7 @@ mod windows {
         // schtasks reads the definition as UTF-16 with a byte-order mark.
         let mut bytes = vec![0xff, 0xfe];
         bytes.extend(xml.encode_utf16().flat_map(u16::to_le_bytes));
-        let file =
-            std::env::temp_dir().join(format!("nte-companion-task-{}.xml", std::process::id()));
+        let file = std::env::temp_dir().join(format!("kantei-task-{}.xml", std::process::id()));
         std::fs::write(&file, bytes).map_err(|e: io::Error| e.to_string())?;
         let output = system_tool("schtasks.exe")
             .args(["/Create", "/TN", TASK_NAME, "/F", "/XML"])
@@ -281,12 +280,12 @@ mod tests {
 
     #[test]
     fn the_task_starts_the_executable_in_the_background_with_full_rights() {
-        let xml = task_xml(r"C:\Tools\R&D\nte-companion.exe", "S-1-5-21-1-2-3-1001");
+        let xml = task_xml(r"C:\Tools\R&D\kantei.exe", "S-1-5-21-1-2-3-1001");
         assert_eq!(
             command_in(&xml).as_deref(),
-            Some(r"C:\Tools\R&D\nte-companion.exe")
+            Some(r"C:\Tools\R&D\kantei.exe")
         );
-        assert!(xml.contains(r"<Command>C:\Tools\R&amp;D\nte-companion.exe</Command>"));
+        assert!(xml.contains(r"<Command>C:\Tools\R&amp;D\kantei.exe</Command>"));
         assert!(xml.contains("<Arguments>--background</Arguments>"));
         assert!(xml.contains("<RunLevel>HighestAvailable</RunLevel>"));
         assert!(xml.contains("<UserId>S-1-5-21-1-2-3-1001</UserId>"));
@@ -308,12 +307,9 @@ mod tests {
 
     #[test]
     fn compares_paths_the_way_windows_does() {
-        let here = Path::new(r"C:\Apps\NTE Companion\nte-companion.exe");
-        assert!(same_path(
-            r#""c:\apps\NTE companion/nte-companion.exe""#,
-            here
-        ));
-        assert!(!same_path(r"C:\Other\nte-companion.exe", here));
+        let here = Path::new(r"C:\Apps\Kantei\kantei.exe");
+        assert!(same_path(r#""c:\apps\Kantei/kantei.exe""#, here));
+        assert!(!same_path(r"C:\Other\kantei.exe", here));
     }
 
     #[test]

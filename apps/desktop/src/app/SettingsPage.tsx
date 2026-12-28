@@ -114,7 +114,7 @@ export function SettingsPage() {
               className="h-6"
               title="Stops any running capture and leaves the app, instead of hiding it in the notification area"
             >
-              Quit NTE Companion
+              Quit Kantei
             </Button>
           )
         }
@@ -143,8 +143,8 @@ export function SettingsPage() {
           title="Start with Windows"
           about={
             <>
-              Adds a task named “NTE Companion” to Windows' Task Scheduler that starts this app when
-              you sign in, already with administrator rights. Switching it off removes the task.
+              Adds a task named “Kantei” to Windows' Task Scheduler that starts this app when you
+              sign in, already with administrator rights. Switching it off removes the task.
               {!elevated && autostart.supported && " Changing this needs administrator rights."}
             </>
           }

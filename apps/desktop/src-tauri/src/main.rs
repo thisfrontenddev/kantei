@@ -48,11 +48,11 @@ fn show_main(app: &AppHandle) {
 /// The notification-area icon: the way back to the window while it is hidden,
 /// and the way to quit while automatic capture keeps the app running.
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open NTE Companion", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Kantei", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("NTE Companion")
+        .tooltip("Kantei")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -93,6 +93,12 @@ fn main() {
             instance::tell_already_running();
         }
         return;
+    }
+
+    // Before any window opens: the interface's storage is copied too. If it
+    // fails the app goes on with the old folder and tries again next time.
+    if let Err(e) = nte_engine::take_over_old_data() {
+        tracing::error!("could not copy the data of NTE Companion: {e}");
     }
 
     let app = tauri::Builder::default()

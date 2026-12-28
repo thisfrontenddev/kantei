@@ -1,4 +1,4 @@
-# NTE Companion
+# Kantei
 
 See [README.md](README.md) for what the project is, its layout and commands.
 

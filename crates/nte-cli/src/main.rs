@@ -17,7 +17,7 @@ use nte_engine::{
 #[command(
     name = "nte",
     version,
-    about = "NTE companion: capture and inspect game traffic"
+    about = "Kantei: capture and inspect game traffic"
 )]
 struct Cli {
     /// Where captures and the database live (defaults to the desktop app's folder).

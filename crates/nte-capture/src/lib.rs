@@ -1,4 +1,4 @@
-//! Passive network capture for the NTE companion.
+//! Passive network capture for Kantei.
 //!
 //! Everything here only *observes* traffic the operating system already hands
 //! to this machine. Nothing in this crate opens, reads or modifies the game
