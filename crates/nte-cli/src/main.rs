@@ -1920,10 +1920,14 @@ fn list_fights(engine: &Engine, limit: usize) -> Result<()> {
     for fight in &list.fights {
         print_fight_line(fight);
     }
-    if (list.fights.len() as i64) < list.total {
+    let more = list.total - list.fights.len() as i64 - i64::from(list.unreadable);
+    if more > 0 {
+        println!("  ... {more} more (--limit 0 lists all)");
+    }
+    if list.unreadable > 0 {
         println!(
-            "  ... {} more (--limit 0 lists all)",
-            list.total - list.fights.len() as i64
+            "Left out: {} with a record that cannot be read. They are kept as they are.",
+            list.unreadable
         );
     }
     Ok(())

@@ -24,6 +24,7 @@ import {
   shownText,
   timelineLines,
   timeTicks,
+  unreadableText,
   verdict,
   videoFate,
   whenText,
@@ -84,6 +85,16 @@ describe("a fight's rate", () => {
 
   it("is none without damage", () => {
     expect(rate(fight())).toBeNull();
+  });
+});
+
+describe("fights that cannot be read", () => {
+  it("are counted in one line, and not mentioned when there are none", () => {
+    expect(unreadableText(0)).toBeNull();
+    expect(unreadableText(1)).toBe(
+      "1 stored fight cannot be read and is not in this list. It is kept as it is.",
+    );
+    expect(unreadableText(12)).toContain("12 stored fights cannot be read");
   });
 });
 

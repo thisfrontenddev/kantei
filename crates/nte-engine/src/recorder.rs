@@ -39,7 +39,7 @@ pub(crate) const RECORD_FIGHTS_SETTING: &str = "record_fights";
 pub const POST_ROLL_US: i64 = 3_000_000;
 /// No video is longer than this: ffmpeg stops by itself, whatever happens to
 /// the app.
-const MAX_SECONDS: u32 = 600;
+pub(crate) const MAX_SECONDS: u32 = 600;
 const FRAMES_PER_SECOND: u32 = 20;
 /// Window class of an Unreal Engine game's main window.
 #[cfg(windows)]

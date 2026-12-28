@@ -118,6 +118,10 @@ check` fails when they disagree:
   of each older shape and checks that it opens with all it holds. A field
   added to a record is an `Option` or has a default; one that is renamed keeps
   its old name as an alias.
+  A record that cannot be read at all hides no other: the list leaves it out
+  and the Fights page and `nte log` say how many were. It is never
+  overwritten, and while it is locked the clean-up keeps every video that
+  could be its.
 
 ## Requirements
 

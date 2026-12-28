@@ -446,7 +446,12 @@ export function createMockFights(
         locked,
         fight,
       }));
-      return { revision: String(revision), total: fights.length, fights: listed.slice(0, limit) };
+      return {
+        revision: String(revision),
+        total: fights.length,
+        unreadable: 0,
+        fights: listed.slice(0, limit),
+      };
     },
     fight: async (id) => ({ ...find(id) }),
     rereadFights: async (id) => {
