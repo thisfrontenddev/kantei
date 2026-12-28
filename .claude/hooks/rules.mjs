@@ -107,6 +107,8 @@ class Context {
   constructor(cwd, env, powershell) {
     this.powershell = powershell;
     this.env = new Map(Object.entries(env).map(([name, value]) => [name.toLowerCase(), value]));
+    // Bash exports `_`; `$_` in a command is something else, not known here.
+    this.env.delete("_");
     this.cwd = this.resolve(cwd, "c:/");
     this.previous = this.cwd;
     this.project = this.resolve(this.env.get("claude_project_dir") ?? cwd);
