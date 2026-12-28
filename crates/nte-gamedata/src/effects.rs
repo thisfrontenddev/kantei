@@ -169,6 +169,10 @@ mod tests {
                 }
             }),
         );
+        write(
+            "DataTable/Skill/DT_GameplayAbilityTipsData.json",
+            json!({ "GA_Zankou_Melee": { "Name": { "CultureInvariantString": "Dreambound Blade" } } }),
+        );
         let effects = generate(&root).unwrap();
         assert_eq!(effects.by_number.len(), 2);
         assert_eq!(effects.with_damage, 1);
@@ -186,6 +190,16 @@ mod tests {
             effects.render(),
             "{\n  \"749\": { \"name\": \"GE_Common_Break\" },\n  \"5253\": { \"name\": \"GE_Player_Zankou_Branch1_Damage\", \"ability\": \"GA_Zankou_Melee\", \"source\": \"A\", \"element\": \"INCANTATION\" }\n}\n"
         );
+        let text = Localization::from_tables(BTreeMap::new(), "en");
+        let named = generate_named(&root, &text).unwrap();
+        assert_eq!(
+            named.by_number[&5253].ability_name.as_deref(),
+            Some("Dreambound Blade")
+        );
+        // Every field it reads is one the shape check knows.
+        crate::shape::prune(&root);
+        let pruned = generate_named(&root, &text).unwrap();
+        assert_eq!(named.render(), pruned.render());
         fs::remove_dir_all(root).ok();
     }
 }
