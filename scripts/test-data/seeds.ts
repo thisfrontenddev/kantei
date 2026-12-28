@@ -152,8 +152,9 @@ function writeOld(folder: string, fights: FightDetail[]) {
     const { enemies: _, video: __, ...log } = summary(fight);
     const lines = entries.map((entry) => {
       if (entry.kind === "skill") {
-        const { ability: _ability, ...skill } = entry;
-        return { part: 0, animation: 0, ...skill };
+        // `animation` is what `abilityId` was called then.
+        const { ability: _ability, abilityId, ...skill } = entry;
+        return { ...skill, animation: abilityId };
       }
       if (entry.kind !== "hit") return entry;
       const { dealtBy: _dealtBy, effect: _effect, ...hit } = entry;
