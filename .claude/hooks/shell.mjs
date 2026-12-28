@@ -4,47 +4,39 @@
 // Marks a `$` that the shell would not expand (single quotes, escapes).
 const LITERAL_DOLLAR = "\uE000";
 
-/** The index just after the bracket that closes the one opened before `start`. */
-function closing(text, start) {
-  let depth = 1;
-  let quote = "";
-  for (let i = start; i < text.length; i++) {
-    const c = text[i];
-    if (quote) {
-      if (c === quote) quote = "";
-    } else if (c === "'" || c === '"') quote = c;
-    else if (c === "(") depth++;
-    else if (c === ")" && --depth === 0) return i + 1;
-  }
-  return text.length;
-}
-
 /**
  * Split a command into its parts, in order. A part is a simple command
- * `{ words, redirects, heredoc, piped }`, or a `{ scope }`: "open" and
+ * `{ words, redirects, writes, heredoc, piped }`, or a `{ scope }`: "open" and
  * "close" around a Bash subshell, "{" and "}" around a block.
  */
 export function split(command, powershell) {
+  return read(command, powershell, 0, false).parts;
+}
+
+/** Read from `start`; a substitution ends at the bracket that closes it. */
+function read(command, powershell, start, inside) {
   const parts = [];
+  let brackets = 0;
   const escaping = powershell ? "`" : "\\";
-  let part = { words: [], redirects: [], heredoc: "", piped: false };
+  let part = { words: [], redirects: [], writes: [], heredoc: "", piped: false };
   let word = null;
-  let toRedirect = false;
+  let toRedirect = "";
   let heredocs = [];
 
   const endWord = () => {
     if (word !== null) {
       if (toRedirect) part.redirects.push(word);
       else part.words.push(word);
-      toRedirect = false;
+      if (toRedirect === ">") part.writes.push(word);
+      toRedirect = "";
     }
     word = null;
   };
   const endPart = (piped = false) => {
     endWord();
-    toRedirect = false;
+    toRedirect = "";
     if (part.words.length > 0 || part.redirects.length > 0) parts.push(part);
-    part = { words: [], redirects: [], heredoc: "", piped };
+    part = { words: [], redirects: [], writes: [], heredoc: "", piped };
   };
   const add = (text) => {
     word = (word ?? "") + text;
@@ -52,14 +44,13 @@ export function split(command, powershell) {
   const literal = (text) => add(text.replaceAll("$", LITERAL_DOLLAR));
   // What stands in $( ) runs first, on its own.
   const substitute = (from) => {
-    const end = closing(command, from);
-    parts.push({ scope: "open" }, ...split(command.slice(from, end - 1), powershell));
-    parts.push({ scope: "close" });
+    const inner = read(command, powershell, from, true);
+    parts.push({ scope: "open" }, ...inner.parts, { scope: "close" });
     add(`${LITERAL_DOLLAR}()`);
-    return end;
+    return inner.end;
   };
 
-  let i = 0;
+  let i = start;
   while (i < command.length) {
     const c = command[i];
     const rest = command.slice(i, i + 3);
@@ -111,6 +102,9 @@ export function split(command, powershell) {
       parts.push({ scope: "close" });
       add(`${LITERAL_DOLLAR}()`);
       i = stop + 1;
+    } else if (powershell && rest.startsWith("<#")) {
+      const end = command.indexOf("#>", i);
+      i = end < 0 ? command.length : end + 2;
     } else if (c === "#" && word === null) {
       const end = command.indexOf("\n", i);
       i = end < 0 ? command.length : end;
@@ -133,10 +127,10 @@ export function split(command, powershell) {
       endWord();
       i++;
     } else if (!powershell && rest.startsWith("<<") && rest !== "<<<") {
-      const start = /^<<(-?)\s*(['"\\]?)([\w.-]+)\2?/.exec(command.slice(i));
+      const opening = /^<<(-?)\s*(['"\\]?)([\w.-]+)\2?/.exec(command.slice(i));
       endWord();
-      if (start) heredocs.push({ mark: start[3], tabs: start[1] === "-" });
-      i += start ? start[0].length : 2;
+      if (opening) heredocs.push({ mark: opening[3], tabs: opening[1] === "-" });
+      i += opening ? opening[0].length : 2;
     } else if (c === ">" || c === "<") {
       if (word !== null && /^\d$|^&$/.test(word)) word = null;
       endWord();
@@ -144,7 +138,7 @@ export function split(command, powershell) {
       if (command[i] === "&") {
         i++;
         while (/[\d-]/.test(command[i] ?? "")) i++;
-      } else toRedirect = true;
+      } else toRedirect = c;
     } else if (c === "&" && command[i + 1] === ">") {
       i++;
     } else if (c === ";" || c === "&" || c === "|") {
@@ -152,6 +146,8 @@ export function split(command, powershell) {
       endPart(pipe);
       while (/[;&|]/.test(command[i] ?? "")) i++;
     } else if (c === "(" || c === ")") {
+      if (inside && c === ")" && brackets === 0) break;
+      brackets += c === "(" ? 1 : -1;
       endPart();
       if (!powershell) parts.push({ scope: c === "(" ? "open" : "close" });
       i++;
@@ -168,7 +164,7 @@ export function split(command, powershell) {
     }
   }
   endPart();
-  return parts;
+  return { parts, end: Math.min(i + 1, command.length) };
 }
 
 /** Fill in the variables a word names; one that is not known stays as it is. */
