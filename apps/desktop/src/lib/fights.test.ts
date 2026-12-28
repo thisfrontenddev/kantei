@@ -86,6 +86,10 @@ describe("a fight's rate", () => {
   it("is none without damage", () => {
     expect(rate(fight())).toBeNull();
   });
+
+  it("is none when the end was never seen", () => {
+    expect(rate(fight({ damage: 40_000, firstHitUs: START, endedAtUs: null }))).toBeNull();
+  });
 });
 
 describe("fights that cannot be read", () => {

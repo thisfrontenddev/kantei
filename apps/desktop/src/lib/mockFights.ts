@@ -308,10 +308,9 @@ function withGaps(detail: FightDetail, gaps: Plan["gaps"]): FightDetail {
   }
   // The first builds: no critical hits, Break bars, elements or effects, and
   // no word about when the rate starts.
-  const { firstHitUs: _first, pausedBeforeHitUs: _paused, ...rest } = fight;
   return {
     ...detail,
-    fight: { ...rest, dropped: 12 },
+    fight: { ...fight, firstHitUs: null, pausedBeforeHitUs: 0, dropped: 12 },
     entries: detail.entries.map((entry) => {
       if (entry.kind !== "hit") return entry;
       const { critical: _c, breakBar: _b, element: _e, ability: _a, ...hit } = entry;

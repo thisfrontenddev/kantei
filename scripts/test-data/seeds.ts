@@ -43,6 +43,14 @@ async function loadMocks() {
 const stored = (entry: FightEntry) =>
   entry.kind === "skill" ? { part: 0, abilityId: 0, ...entry } : entry;
 
+/** The first builds wrote no word about when the rate starts. */
+const summary = (fight: FightDetail["fight"]) => {
+  const { firstHitUs, pausedBeforeHitUs, ...rest } = fight;
+  return firstHitUs === null && fight.damage > 0
+    ? rest
+    : { firstHitUs, pausedBeforeHitUs, ...rest };
+};
+
 const stamp = (us: number) =>
   new Date(us / 1_000).toISOString().slice(0, 19).replaceAll(/[-:]/g, "").replace("T", "-");
 
@@ -86,7 +94,7 @@ function writeDatabase(
         fight.endedAtUs,
         sessionId,
         saved,
-        JSON.stringify(fight),
+        JSON.stringify(summary(fight)),
         JSON.stringify(entries.map(stored)),
         Number(locked),
       );
@@ -141,7 +149,7 @@ function writeOld(folder: string, fights: FightDetail[]) {
   const recordings = join(folder, "recordings");
   mkdirSync(recordings, { recursive: true });
   for (const { fight, entries } of fights) {
-    const { enemies: _, video: __, ...log } = fight;
+    const { enemies: _, video: __, ...log } = summary(fight);
     const lines = entries.map((entry) => {
       if (entry.kind === "skill") {
         const { ability: _ability, ...skill } = entry;

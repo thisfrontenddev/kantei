@@ -32,10 +32,11 @@ export function endUs(fight: FightSummary): number {
 
 /**
  * Damage per second, of the whole team or of one character's `damage`, on
- * the clock the overlay's meter uses. Null when nothing was dealt.
+ * the clock the overlay's meter uses. Null when nothing was dealt, and when
+ * the end was never seen: over what time is not known then.
  */
 export function rate(fight: FightSummary, damage = fight.damage): number | null {
-  if (damage <= 0) return null;
+  if (damage <= 0 || fight.endedAtUs === null) return null;
   return perSecond({ ...fight, damage }, endUs(fight));
 }
 
