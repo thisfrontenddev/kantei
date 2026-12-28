@@ -219,40 +219,144 @@ fn write_the_types() {
     std::fs::write(wire_file(), generate()).unwrap();
 }
 
-/// ts-rs takes a field that is left out when empty for one that is always
-/// there, unless told.
-#[test]
-fn a_field_that_can_be_left_out_is_marked_so() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let folders = std::fs::read_dir(root.join("../../../crates"))
-        .unwrap()
-        .map(|one| one.unwrap().path().join("src"))
-        .chain([root.join("src")]);
-    for file in folders.flat_map(|folder| std::fs::read_dir(folder).unwrap()) {
-        let path = file.unwrap().path();
-        if !path.is_file() || path.ends_with("wire_types.rs") {
+/// What in a type's code makes serde send something else than ts-rs writes
+/// down: it reads serde's attributes, but not these.
+fn unlike_what_is_sent(code: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    // A type, with its attributes, ends at the line that closes it.
+    for block in code.split("\n}") {
+        let Some(at) = block.find("#[derive(") else {
+            continue;
+        };
+        // The first derive of several may be of an earlier type without a body.
+        let start = block[..at].rfind("\n\n").map_or(0, |at| at + 2);
+        let block = &block[start..];
+        let derives = |name: &str| {
+            block.split("#[derive(").skip(1).any(|rest| {
+                let list = rest.split(")]").next().unwrap_or_default();
+                list.split(',')
+                    .any(|one| one.trim().rsplit("::").next() == Some(name))
+            })
+        };
+        if !derives("TS") {
             continue;
         }
-        let text = std::fs::read_to_string(&path).unwrap();
-        let lines: Vec<&str> = text.lines().collect();
-        let mut sent = false;
-        for (index, line) in lines.iter().enumerate() {
-            if line.contains("#[derive(") {
-                sent = line.contains("TS)");
+        let name = ["struct ", "enum "]
+            .iter()
+            .filter_map(|word| block.split(word).nth(1))
+            .filter_map(|rest| rest.split([' ', '<', '(', '{']).next())
+            .next()
+            .unwrap_or("?");
+        if !derives("Serialize") {
+            found.push(format!("{name}: is not sent by serde's own derive"));
+        }
+        for (index, _) in block.match_indices("#[serde(") {
+            let rest = &block[index + "#[serde(".len()..];
+            let end = rest.find(")]").unwrap_or(rest.len());
+            let words: Vec<&str> = rest[..end].split(',').map(str::trim).collect();
+            for word in words {
+                let word = word.split([' ', '=', '(']).next().unwrap_or_default();
+                let after = rest[end..].trim_start_matches(")]").trim_start();
+                let wrong = match word {
+                    "skip_serializing_if" => !after.starts_with("#[ts(optional)]"),
+                    "skip_serializing" | "serialize_with" | "with" | "into" | "remote"
+                    | "getter" => true,
+                    _ => false,
+                };
+                if wrong {
+                    found.push(format!("{name}: {word}"));
+                }
             }
-            assert!(
-                !sent
-                    || !line.contains("skip_serializing_if")
-                    || lines
-                        .get(index + 1)
-                        .is_some_and(|next| next.contains("ts(optional)")),
-                "{}:{}: write `#[ts(optional)]` below this line, or the pages are told the \
-                 field is always there",
-                path.display(),
-                index + 1
-            );
         }
     }
+    found
+}
+
+#[test]
+fn no_type_is_sent_in_another_shape_than_written_down() {
+    fn look(folder: &Path, found: &mut Vec<String>) {
+        for file in std::fs::read_dir(folder).unwrap() {
+            let path = file.unwrap().path();
+            if path.is_dir() {
+                look(&path, found);
+            } else if path.extension().is_some_and(|it| it == "rs")
+                && !path.ends_with("wire_types.rs")
+            {
+                let code = std::fs::read_to_string(&path)
+                    .unwrap()
+                    .replace("\r\n", "\n");
+                let of_file = unlike_what_is_sent(&code);
+                found.extend(
+                    of_file
+                        .iter()
+                        .map(|one| format!("{}: {one}", path.display())),
+                );
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found = Vec::new();
+    look(&root.join("src"), &mut found);
+    for one in std::fs::read_dir(root.join("../../../crates")).unwrap() {
+        look(&one.unwrap().path().join("src"), &mut found);
+    }
+    assert!(
+        found.is_empty(),
+        "the pages would be told something else than is sent. `skip_serializing_if` needs \
+         `#[ts(optional)]` right below it; the others are not understood by ts-rs:\n  {}",
+        found.join("\n  ")
+    );
+}
+
+#[test]
+fn attributes_the_types_do_not_follow_are_found() {
+    let code = r#"
+#[derive(Debug, TS, Serialize)]
+pub struct Order {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub list: Vec<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fine: Option<u8>,
+    #[serde(skip_serializing)]
+    pub gone: u8,
+}
+
+#[derive(
+    Serialize,
+    ts_rs::TS,
+)]
+#[serde(rename_all = "camelCase", into = "String")]
+pub struct Lines {
+    #[serde(deserialize_with = "fine")]
+    pub one: u8,
+    #[serde(
+        serialize_with = "hex"
+    )]
+    pub two: u8,
+}
+
+#[derive(TS)]
+pub enum ByHand {
+    One,
+}
+
+#[derive(Serialize)]
+pub struct NotForThePages {
+    #[serde(skip_serializing)]
+    pub gone: u8,
+}
+"#;
+    assert_eq!(
+        unlike_what_is_sent(code),
+        [
+            "Order: skip_serializing_if",
+            "Order: skip_serializing",
+            "Lines: into",
+            "Lines: serialize_with",
+            "ByHand: is not sent by serde's own derive"
+        ]
+    );
 }
 
 #[test]

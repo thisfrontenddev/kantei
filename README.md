@@ -108,10 +108,13 @@ check` fails when they disagree:
   it in Rust, run `bun run types` and follow the type errors in the pages. The
   test in `src-tauri/src/wire_types.rs` compares the file with the Rust types
   and names each field that differs. Which command returns which type is still
-  written by hand in `backend.ts`.
+  written by hand in `backend.ts`. `bun run types` builds the desktop crate, so
+  a new clone needs `bun run web:build` once before it.
 - **Database versions.** A test in `nte-store` upgrades a database of every
   older version, with rows in every table, and compares every value. A new
-  entry in `MIGRATIONS` needs rows in `ROWS` next to that test. An entry that
+  entry in `MIGRATIONS` needs rows in `ROWS` next to that test, with a value in
+  every new column, and its fingerprint in `SHIPPED`: an edit to a shipped
+  entry fails. An entry that
   changes stored values on purpose needs an exception there.
 - **Stored fights.** Their records are JSON, as the version that stored them
   wrote it. `crates/nte-engine/tests/stored_fights.rs` keeps a made-up record
@@ -121,7 +124,7 @@ check` fails when they disagree:
   A record that cannot be read at all hides no other: the list leaves it out
   and the Fights page and `nte log` say how many were. It is never
   overwritten, and while it is locked the clean-up keeps every video that
-  could be its.
+  could be its, for good; delete those by hand in the recordings folder.
 
 ## Requirements
 

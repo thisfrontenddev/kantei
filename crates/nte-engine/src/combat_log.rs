@@ -41,7 +41,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::break_bar::BreakBar;
+use crate::break_bar::{stored_bar, BreakBar};
 use crate::combat::Fight;
 use crate::hits::{Hit, Owner, SkillRef, Unit};
 use crate::location::Place;
@@ -213,7 +213,11 @@ pub enum What {
         #[ts(optional)]
         critical: Option<bool>,
         /// What it took from the target's Break bar, if anything.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            deserialize_with = "stored_bar",
+            skip_serializing_if = "Option::is_none"
+        )]
         #[ts(optional)]
         break_bar: Option<BreakBar>,
     },
@@ -455,10 +459,12 @@ pub struct FightView {
     pub break_bar: Option<BreakView>,
     /// How many times an enemy's Break bar was emptied.
     pub breaks: u32,
-    /// See [`FightLog::paused_us`] and [`FightLog::paused_since_us`].
+    /// How long the game hid its interface during the fight, hides that
+    /// have ended only; and since when it is hidden, while it is.
     pub paused_us: i64,
     pub paused_since_us: Option<i64>,
-    /// See [`FightLog::first_hit_us`] and [`FightLog::paused_before_hit_us`].
+    /// The first hit by one of the player's characters, where damage per
+    /// second counts from; and the part of `paused_us` before it.
     pub first_hit_us: Option<i64>,
     pub paused_before_hit_us: i64,
     /// The latest actions, oldest first; only for the newest fight.

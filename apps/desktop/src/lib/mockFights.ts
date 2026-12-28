@@ -450,6 +450,7 @@ export function createMockFights(
         revision: String(revision),
         total: fights.length,
         unreadable: 0,
+        unreadableLocked: 0,
         fights: listed.slice(0, limit),
       };
     },
