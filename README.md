@@ -1898,6 +1898,27 @@ The script (the working tree must be clean):
    `nte tables --icons`, which copies the pictures;
 3. lists what changed in them.
 
+An update can also change the tables themselves. `nte tables` guards
+against that in two ways, for the generated files and the pictures alike:
+
+- **A changed shape stops it.** Before it writes anything, it checks every
+  table, field and text key it reads (listed in
+  `crates/nte-gamedata/src/shape.rs`). It names all that does not fit at
+  once, and writes no file:
+
+  ```
+  - Character/DT_Character, field ItemName: expected a game text (an object with a Key), found no such field (similar names there: ItemDisplayName), in 32 of 32 rows (first: 1003)
+  ```
+
+- **A large drop is reported.** When there is far less of something than in
+  the files on disk (more than a tenth less, or none left), it writes the
+  files and prints a line such as
+  `LARGE DROP     : names.json: boards went from 13 to 1`. A second run
+  compares with the new files, so it no longer says so.
+
+It cannot see a value that changed its meaning but not its kind: that is what
+the diff is for. The steps for Claude are in the skill `update-game-data`.
+
 Then look at the diff, rebuild and install the app
 (`scripts\update.ps1`), and commit the tables. To regenerate without
 fetching, or to check that the tables match the folder:

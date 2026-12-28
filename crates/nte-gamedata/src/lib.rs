@@ -43,11 +43,18 @@
 //! when that has one (its rank still comes from the data table when the id
 //! has a row there). A fallback the game data has caught up with is
 //! reported too, so it can be deleted.
+//!
+//! A row the generator cannot read is passed over, so it has to be sure of
+//! the shape of what it reads: call [`shape::check`] first, which names every
+//! table and field that is not as expected. [`drops`] then tells what a run
+//! found much less of than the one before.
 
+pub mod drops;
 pub mod effects;
 pub mod icons;
 pub mod kits;
 pub mod monsters;
+pub mod shape;
 pub mod survey;
 mod text;
 
@@ -79,6 +86,15 @@ pub enum Error {
     },
     #[error("{path}: {what}")]
     Shape { path: String, what: String },
+    #[error("the game data is not in the shape the generator reads:{}", bullets(.0))]
+    Changed(Vec<shape::Problem>),
+}
+
+fn bullets(problems: &[shape::Problem]) -> String {
+    problems
+        .iter()
+        .map(|problem| format!("\n- {problem}"))
+        .collect()
 }
 
 impl Error {
