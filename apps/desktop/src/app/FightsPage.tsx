@@ -17,6 +17,7 @@ import {
   fightName,
   fightsLike,
   hiddenSpans,
+  lacksText,
   moment,
   outcome,
   percent,
@@ -61,9 +62,7 @@ const whereOf = (fight: FightSummary) =>
 const namesOf = (fight: FightSummary) =>
   [...fight.dealt].sort((a, b) => b.damage - a.damage).map((dealt) => dealt.name);
 
-/** A stored fight as the meter's helpers take one. */
-const view = (fight: FightSummary) => ({ ...fight, actions: [] });
-const lengthOf = (fight: FightSummary) => formatDuration(lastedUs(view(fight), endUs(fight)));
+const lengthOf = (fight: FightSummary) => formatDuration(lastedUs(fight, endUs(fight)));
 
 /** The lock, the video and what is seldom needed, on the fight's last line. */
 function FightActions({ detail }: { detail: FightDetail }) {
@@ -178,7 +177,7 @@ function Result({
             </p>
             <p className="mt-1 text-sm text-[#c9c9c9] tabular-nums edged">
               damage per second, over{" "}
-              {formatDuration(Math.max(1_000_000, activeUs(view(fight), endUs(fight))))}
+              {formatDuration(Math.max(1_000_000, activeUs(fight, endUs(fight))))}
             </p>
           </div>
         )}
@@ -595,9 +594,11 @@ function FightView({ detail }: { detail: FightDetail }) {
   const reread = useStore((state) => state.reread);
   const colors = useMemo(() => teamColors(namesOf(fight)), [fight]);
   const said = reread?.id === detail.id ? rereadText(reread.report, detail.id) : null;
+  const lacks = useMemo(() => lacksText(entries, detail.capture !== null), [entries, detail]);
   return (
     <div className="flex min-h-0 page-scroll min-w-0 flex-1 flex-col gap-3.5">
       <Result detail={detail} said={said} colors={colors} />
+      {lacks && <p className="shrink-0 text-sm text-dim">{lacks}</p>}
       {fight.hits > 0 ? (
         <FightBody detail={detail} />
       ) : (

@@ -14,6 +14,7 @@
 use std::path::Path;
 
 use serde::Serialize;
+use ts_rs::TS;
 
 /// Name of the scheduled task, as shown in Windows' Task Scheduler.
 pub const TASK_NAME: &str = "Kantei";
@@ -21,7 +22,7 @@ pub const TASK_NAME: &str = "Kantei";
 /// Passed by the task: start without showing the window.
 pub const BACKGROUND_FLAG: &str = "--background";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct AutostartStatus {
     /// Starting with the system is implemented for this operating system.

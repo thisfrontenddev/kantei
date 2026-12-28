@@ -26,13 +26,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use nte_capture::Direction;
 use nte_protocol::unreal::Sender;
 use nte_store::{FightRow, NewFight, Store};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ts_rs::TS;
 
 use crate::calls::read_udp;
 use crate::clock;
 use crate::combat::{Fight, FightStart};
-use crate::combat_log::{CombatLog, Entry, FightLog, What, LEAD_US, TAIL_US};
+use crate::combat_log::{CombatLog, Dealt, Entry, FightLog, What, LEAD_US, TAIL_US};
 use crate::engine::{infer_local_ip, EngineError};
 use crate::hits::{Hit, HitTracker, Owner, SkillRef};
 use crate::location::{LocationTracker, Place};
@@ -40,7 +41,7 @@ use crate::names::Names;
 use crate::share;
 
 /// What one enemy took from the player's characters in a fight.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct EnemyTaken {
     pub name: String,
@@ -85,8 +86,87 @@ pub fn enemies(entries: &[Entry]) -> Vec<EnemyTaken> {
     enemies
 }
 
+/// A fight's record without its timeline: [`FightLog`] less its entries,
+/// plus `enemies`. The database keeps it as JSON (`fight.summary`), so the
+/// rule for its fields is the one of [`crate::combat_log`]: older records
+/// lack what was added after them, and still have to be read.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FightSummary {
+    /// Counts fights since the capture started, from 1.
+    pub index: u32,
+    pub started_at_us: i64,
+    pub ended_at_us: Option<i64>,
+    /// Where it started, when the capture says.
+    pub place: Option<Place>,
+    /// Hits by the player's characters, and their damage.
+    pub hits: u32,
+    pub damage: i64,
+    pub dealt: Vec<Dealt>,
+    /// See [`FightLog::paused_us`] and [`FightLog::paused_since_us`].
+    #[serde(default)]
+    pub paused_us: i64,
+    pub paused_since_us: Option<i64>,
+    /// File name of the video it is on, when one was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub video: Option<String>,
+    /// See [`FightLog::first_hit_us`]. `None` with damage dealt is a record
+    /// from before this was kept.
+    pub first_hit_us: Option<i64>,
+    /// See [`FightLog::paused_before_hit_us`].
+    #[serde(default)]
+    pub paused_before_hit_us: i64,
+    /// Lines lost from the front of a very long fight.
+    #[serde(default)]
+    pub dropped: u32,
+    /// Most damage first.
+    #[serde(default)]
+    pub enemies: Vec<EnemyTaken>,
+}
+
+impl FightSummary {
+    fn of(fight: &FightLog) -> Self {
+        // Every field is named, so that one added to the record is not
+        // forgotten here.
+        let FightLog {
+            index,
+            started_at_us,
+            ended_at_us,
+            place,
+            hits,
+            damage,
+            dealt,
+            paused_us,
+            paused_since_us,
+            video,
+            first_hit_us,
+            paused_before_hit_us,
+            entries,
+            dropped,
+            hides: _,
+        } = fight.clone();
+        Self {
+            index,
+            started_at_us,
+            ended_at_us,
+            place,
+            hits,
+            damage,
+            dealt,
+            paused_us,
+            paused_since_us,
+            video,
+            first_hit_us,
+            paused_before_hit_us,
+            dropped,
+            enemies: enemies(&entries),
+        }
+    }
+}
+
 /// One stored fight, as a list shows it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredFight {
     pub id: i64,
@@ -96,13 +176,11 @@ pub struct StoredFight {
     pub reread_at_us: Option<i64>,
     /// Its video is kept when old videos are cleaned up.
     pub locked: bool,
-    /// The fight's record ([`FightLog`]) without its entries, plus
-    /// `enemies` ([`EnemyTaken`]).
-    pub fight: Value,
+    pub fight: FightSummary,
 }
 
 /// The stored fights, newest first.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct FightList {
     /// Changes whenever a stored fight does.
@@ -113,13 +191,13 @@ pub struct FightList {
 }
 
 /// Everything stored about one fight.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct FightDetail {
     #[serde(flatten)]
     pub stored: StoredFight,
-    /// The fight's timeline: a list of [`Entry`].
-    pub entries: Value,
+    /// The fight's timeline, oldest first.
+    pub entries: Vec<Entry>,
     /// Its video is there to be opened.
     pub video_exists: bool,
     /// When the clean-up will delete that video; `None` when it will not:
@@ -130,7 +208,7 @@ pub struct FightDetail {
 }
 
 /// A fight that was read again: what was stored, and what is now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Reread {
     pub id: i64,
@@ -142,7 +220,7 @@ pub struct Reread {
 }
 
 /// A fight that could not be read again; its record is as it was.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct NotReread {
     pub id: i64,
@@ -150,7 +228,7 @@ pub struct NotReread {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RereadReport {
     pub read: Vec<Reread>,
@@ -187,23 +265,19 @@ fn hidden_at_start(fight: &FightLog) -> bool {
 
 /// A record as its two stored texts: the summary and the timeline.
 fn texts(fight: &FightLog) -> Result<(String, String), serde_json::Error> {
-    let mut summary = serde_json::to_value(fight)?;
-    if let Some(fields) = summary.as_object_mut() {
-        fields.remove("entries");
-        fields.insert(
-            "enemies".to_owned(),
-            serde_json::to_value(enemies(&fight.entries))?,
-        );
-        // With the whole timeline at hand it is worked out anew: a record that
-        // was read again has its hides back only now.
-        if fight.dropped == 0 || fields.get("firstHitUs").is_none_or(Value::is_null) {
-            if let Some((first_hit_us, hidden_us)) = rate_start(fight) {
-                fields.insert("firstHitUs".to_owned(), first_hit_us.into());
-                fields.insert("pausedBeforeHitUs".to_owned(), hidden_us.into());
-            }
+    let mut summary = FightSummary::of(fight);
+    // With the whole timeline at hand it is worked out anew: a record that
+    // was read again has its hides back only now.
+    if fight.dropped == 0 || summary.first_hit_us.is_none() {
+        if let Some((first_hit_us, hidden_us)) = rate_start(fight) {
+            summary.first_hit_us = Some(first_hit_us);
+            summary.paused_before_hit_us = hidden_us;
         }
     }
-    Ok((summary.to_string(), serde_json::to_string(&fight.entries)?))
+    Ok((
+        serde_json::to_string(&summary)?,
+        serde_json::to_string(&fight.entries)?,
+    ))
 }
 
 /// The record two stored texts hold.
@@ -338,8 +412,8 @@ pub(crate) fn list(
 /// A fight's video, when it has one and the file is there. The name comes
 /// from the database: only a plain file name in the recordings folder is
 /// taken.
-fn video_path(recordings: &Path, fight: &Value) -> Option<PathBuf> {
-    let name = Path::new(fight["video"].as_str()?);
+fn video_path(recordings: &Path, video: Option<&str>) -> Option<PathBuf> {
+    let name = Path::new(video?);
     let mut parts = name.components();
     let plain = matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none();
     let is_video = name
@@ -364,7 +438,7 @@ pub(crate) fn video(
     let Some((row, _)) = store.fight(id)? else {
         return Err(EngineError::UnknownFight(id));
     };
-    Ok(video_path(recordings, &stored(row)?.fight))
+    Ok(video_path(recordings, stored(row)?.fight.video.as_deref()))
 }
 
 /// What a clean-up of old videos removed.
@@ -474,7 +548,7 @@ pub(crate) fn detail(
         Some(session) => store.session(session)?.map(|session| session.pcap_path),
         None => None,
     };
-    let video = video_path(recordings, &fight.fight);
+    let video = video_path(recordings, fight.fight.video.as_deref());
     Ok(FightDetail {
         video_kept_until_us: match (&video, keep_days) {
             (Some(video), Some(keep_days)) if !fight.locked => kept_until_us(video, keep_days),
@@ -995,21 +1069,20 @@ mod tests {
         assert_eq!((list.total, list.fights.len()), (1, 1));
         let one = &list.fights[0];
         assert_eq!((one.session_id, one.reread_at_us), (None, None));
-        assert_eq!(one.fight["damage"], 5_000);
-        assert_eq!(one.fight["enemies"][0]["name"], "enemy 1");
+        assert_eq!(one.fight.damage, 5_000);
+        assert_eq!(one.fight.enemies[0].name, "enemy 1");
         // Its rate counts from the first hit, which old logs do not say.
-        assert_eq!(one.fight["firstHitUs"], NOON + 10 * SECOND);
-        assert_eq!(one.fight["pausedBeforeHitUs"], 0);
-        // The list carries no timeline.
-        assert!(one.fight.get("entries").is_none());
+        assert_eq!(one.fight.first_hit_us, Some(NOON + 10 * SECOND));
+        assert_eq!(one.fight.paused_before_hit_us, 0);
         // Nothing changed: nothing to send again.
         assert_eq!(engine.fights(10, Some(&list.revision)).unwrap(), None);
 
         let detail = engine.fight(one.id).unwrap();
-        assert_eq!(detail.entries.as_array().unwrap().len(), 7);
-        assert_eq!(detail.entries[1]["abilityId"], 100);
+        assert_eq!(detail.entries.len(), 7);
+        let entries = serde_json::to_value(&detail.entries).unwrap();
+        assert_eq!(entries[1]["abilityId"], 100);
         // The section stands in for the name the old log lacks.
-        assert_eq!(detail.entries[2]["dealtBy"], "Branch1");
+        assert_eq!(entries[2]["dealtBy"], "Branch1");
         assert!(detail.video_exists);
         assert_eq!(engine.fight_video(one.id).unwrap(), Some(video.clone()));
         fs::remove_file(&video).unwrap();
@@ -1122,7 +1195,7 @@ mod tests {
         fs::write(directory.0.join("outside.mkv"), b"x").unwrap();
         fs::write(directory.0.join("recordings").join("tool.exe"), b"x").unwrap();
         let recordings = directory.0.join("recordings");
-        let look = |name: &str| video_path(&recordings, &serde_json::json!({ "video": name }));
+        let look = |name: &str| video_path(&recordings, Some(name));
         assert_eq!(look("../outside.mkv"), None);
         assert_eq!(
             look(&directory.0.join("outside.mkv").to_string_lossy()),
@@ -1165,16 +1238,16 @@ mod tests {
         assert_eq!(detail.stored.session_id, Some(capture));
         assert!(detail.stored.reread_at_us.is_some());
         // The place is the stored one: this capture says nothing about it.
-        assert_eq!(fight["place"]["kind"], "openWorld");
-        assert_eq!(fight["index"], 4);
+        assert_eq!(fight.place, Some(Place::OpenWorld));
+        assert_eq!(fight.index, 4);
         // The first half second hidden, and one more: as before.
-        assert_eq!(fight["pausedUs"], 1_500_000);
+        assert_eq!(fight.paused_us, 1_500_000);
         // The object hit before the fight is "enemy 1", as it was live.
-        assert_eq!(fight["enemies"][0]["name"], "enemy 2");
-        assert_eq!(fight["enemies"][0]["defeated"], true);
-        assert_eq!(fight["enemies"][1]["damage"], 700);
-        let kinds: Vec<_> = detail
-            .entries
+        assert_eq!(fight.enemies[0].name, "enemy 2");
+        assert!(fight.enemies[0].defeated);
+        assert_eq!(fight.enemies[1].damage, 700);
+        let entries = serde_json::to_value(&detail.entries).unwrap();
+        let kinds: Vec<_> = entries
             .as_array()
             .unwrap()
             .iter()
@@ -1194,9 +1267,9 @@ mod tests {
                 "hit"
             ]
         );
-        assert_eq!(detail.entries[0]["heldUs"], 600_000);
-        assert_eq!(detail.entries[1]["character"], "Zankou");
-        assert_eq!(detail.entries[2]["dealtBy"], "Flickering Shadow");
+        assert_eq!(entries[0]["heldUs"], 600_000);
+        assert_eq!(entries[1]["character"], "Zankou");
+        assert_eq!(entries[2]["dealtBy"], "Flickering Shadow");
 
         // Once more changes nothing but the time.
         let report = engine.reread_fights(None).unwrap();

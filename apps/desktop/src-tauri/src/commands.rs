@@ -15,6 +15,7 @@ use nte_engine::{
 };
 use serde::Serialize;
 use tauri::{AppHandle, State};
+use ts_rs::TS;
 
 use crate::autostart::{self, AutostartStatus};
 use crate::elevation;
@@ -80,7 +81,7 @@ fn message(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     version: &'static str,
@@ -242,7 +243,7 @@ pub fn open_fight_video(state: State<'_, AppState>, id: i64) -> CommandResult<()
 }
 
 /// What "Show in Explorer" did with a fight's video.
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ShownVideo {
     /// File name of the small copy to send, when there is one.
@@ -317,8 +318,9 @@ pub fn set_overlay(state: State<'_, AppState>, visible: bool) -> CommandResult<A
 }
 
 /// Everything the overlay page draws.
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename = "OverlayState")]
 pub struct OverlayView {
     status: Status,
     log: CombatLogView,

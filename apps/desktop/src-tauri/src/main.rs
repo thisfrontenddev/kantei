@@ -12,6 +12,8 @@ mod commands;
 mod elevation;
 mod instance;
 mod overlay;
+#[cfg(test)]
+mod wire_types;
 
 use std::time::Duration;
 

@@ -242,6 +242,8 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
         entries.push({
           atUs: at(t),
           kind: "skill",
+          part: 9_000,
+          abilityId: 100,
           character: who,
           section: "QTE",
           ability: `GA_Sample_${who}_QTE`,
@@ -265,6 +267,8 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
         entries.push({
           atUs: at(t),
           kind: "skill",
+          part: 9_000,
+          abilityId: 100,
           character: who,
           section: "Appear",
           ability: null,
@@ -286,6 +290,8 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
     entries.push({
       atUs: at(t),
       kind: "skill",
+      part: 9_000,
+      abilityId: 100,
       character: who,
       section: pick.section,
       ability: null,

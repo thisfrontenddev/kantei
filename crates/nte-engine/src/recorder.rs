@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use nte_capture::window::ScreenRect;
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::clock;
 use crate::combat::{CombatEvent, Fight};
@@ -52,7 +53,7 @@ const FAILED_WITHIN: Duration = Duration::from_secs(3);
 const STOP_PATIENCE: Duration = Duration::from_secs(5);
 
 /// The "record fights" setting and what it needs, for front ends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RecorderStatus {
     pub enabled: bool,

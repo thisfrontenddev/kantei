@@ -25,9 +25,15 @@ function fight(overrides: Partial<FightView> = {}): FightView {
     hits: 41,
     damage: 412_300,
     dealt: [
-      { name: "Zankou", damage: 102_300, hits: 30 },
-      { name: "Nitsa", damage: 310_000, hits: 11 },
+      { name: "Zankou", damage: 102_300, hits: 30, rolled: 0, critical: 0 },
+      { name: "Nitsa", damage: 310_000, hits: 11, rolled: 0, critical: 0 },
     ],
+    breakBar: null,
+    breaks: 0,
+    pausedUs: 0,
+    pausedSinceUs: null,
+    firstHitUs: null,
+    pausedBeforeHitUs: 0,
     actions: [],
     ...overrides,
   };
@@ -195,10 +201,21 @@ describe("the damage meter", () => {
   });
 
   it("leaves out who dealt nothing, and stops at a team's four", () => {
-    expect(meterRows(fight({ damage: 0, dealt: [{ name: "Nitsa", damage: 0, hits: 0 }] }))).toEqual(
-      [],
-    );
-    const dealt = [5, 1, 4, 2, 3].map((damage) => ({ name: `c${damage}`, damage, hits: 1 }));
+    expect(
+      meterRows(
+        fight({
+          damage: 0,
+          dealt: [{ name: "Nitsa", damage: 0, hits: 0, rolled: 0, critical: 0 }],
+        }),
+      ),
+    ).toEqual([]);
+    const dealt = [5, 1, 4, 2, 3].map((damage) => ({
+      name: `c${damage}`,
+      damage,
+      hits: 1,
+      rolled: 0,
+      critical: 0,
+    }));
     expect(meterRows(fight({ damage: 15, dealt })).map((row) => row.name)).toEqual([
       "c5",
       "c4",
