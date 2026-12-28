@@ -24,7 +24,8 @@ say that date when you report something about real data.
   see it: the `test-window` skill.
 - In the copy, paths to captures and videos lead into `data/test`, and
   automatic capture and recording are off. "Read again" works only for fights
-  whose capture was copied (`-Captures`).
+  whose capture was copied (`-Captures`). Files copied before stay until you
+  ask for new ones.
 - "The test Kantei has the old copy open": close it with
   `.\scripts\start-test-app.ps1 -Stop`.
 - In a session of the Claude desktop app, `%APPDATA%` can be a private, old

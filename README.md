@@ -226,21 +226,25 @@ ignores. SQLite makes the copy, so fights that are only in the "-wal" file are
 in it. The source is opened with nothing written next to it, not even SQLite's
 helper files. In the copy, every path into the installed app's folder is
 changed to lead into `data\test`, and automatic capture and recording are off.
-`-Captures 1` and `-Videos 1` also copy that many files. The copy holds account
-identifiers: never commit or share it.
+`-Captures 1` and `-Videos 1` also copy that many files, in place of the ones
+copied before; without them, those stay. The copy holds account identifiers:
+never commit or share it.
 
 **`start-test-app.ps1`** builds the app and starts it as
 `kantei.exe --test-data <folder>`. In this mode (`src-tauri/src/test_mode.rs`):
 
-- it refuses the installed app's folder, also through a link, and has its own
-  lock and its own interface storage (`%LOCALAPPDATA%\dev.kantei.test`);
+- it refuses the installed app's folder, also through a junction, a hard link
+  to its database or a network name, and has its own lock and its own
+  interface storage, both for each folder (`webview` in it);
 - it never captures or records, has no overlay and no notification-area icon,
-  and does not read keys or the screen;
+  and does not read keys or the screen (the header still says whether the game
+  runs);
 - it deletes no videos and leaves the sign-in task alone.
 
 Without the flag, the same program is the ordinary app: always start a test
-build through the script. While the game runs, the window opens behind all
-others. `-Port 9333` lets `scripts/test-data/look.ts` press, measure and take
+build through the script. An argument the app does not know is an error, so a
+misspelt flag does not open the real data. While the game runs, the window
+opens behind all others and does not take the keyboard. `-Port 9333` lets `scripts/test-data/look.ts` press, measure and take
 pictures in it without the mouse.
 
 **Made-up data** covers what the real data may not have, and is all that
@@ -268,7 +272,9 @@ meanwhile: the copy had the fight that was still only in the "-wal" file, and
 all files in the installed folder kept their size, date and content, except the
 capture being recorded. Every command that captures, creates the sign-in task
 or restarts as administrator was called in the test app and refused, and a
-video dated 2020 was kept. Not checked: the test app started as administrator,
+video dated 2020 was kept. The start behind the game was watched too: the
+keyboard stayed where it was. `bun run test:scripts` tests the copy on made-up
+folders. Not checked: the test app started as administrator,
 and "Open video" and "Show in Explorer" in it.
 
 ## Pull history
