@@ -81,6 +81,8 @@ pub enum EngineError {
     UnknownSession(i64),
     #[error("no stored fight with id {0}")]
     UnknownFight(i64),
+    #[error("the record of fight {id} cannot be read: {reason}")]
+    UnreadableFight { id: i64, reason: String },
     #[error(transparent)]
     Capture(#[from] CaptureError),
     #[error(transparent)]

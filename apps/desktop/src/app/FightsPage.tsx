@@ -25,6 +25,7 @@ import {
   rate,
   rereadText,
   shownText,
+  unreadableText,
   verdict,
   videoFate,
   whenText,
@@ -598,7 +599,7 @@ function FightView({ detail }: { detail: FightDetail }) {
   return (
     <div className="flex min-h-0 page-scroll min-w-0 flex-1 flex-col gap-3.5">
       <Result detail={detail} said={said} colors={colors} />
-      {lacks && <p className="shrink-0 text-sm text-dim">{lacks}</p>}
+      {lacks && <p className="shrink-0 text-sm text-[#c9c9c9] edged">{lacks}</p>}
       {fight.hits > 0 ? (
         <FightBody detail={detail} />
       ) : (
@@ -623,6 +624,7 @@ export function FightsPage() {
   const list = useStore((state) => state.fights);
   const picked = useStore((state) => state.fightId);
   const detail = useStore((state) => state.fight);
+  const problem = useStore((state) => state.fightProblem);
 
   if (!list) return <EmptyState title="Reading your fights…" />;
   if (list.total === 0) {
@@ -635,13 +637,21 @@ export function FightsPage() {
       </EmptyState>
     );
   }
+  const leftOut = unreadableText(list.unreadable);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 px-gutter pt-3">
         <FightPicker />
+        {leftOut && <p className="pt-2 text-sm text-[#c9c9c9] edged">{leftOut}</p>}
       </div>
       {detail ? (
         <FightView key={detail.id} detail={detail} />
+      ) : problem ? (
+        <EmptyState title="This fight cannot be shown">
+          <p className="first-letter:uppercase">{problem}</p>
+        </EmptyState>
+      ) : list.fights.length === 0 ? (
+        <EmptyState title="No fight can be shown" />
       ) : (
         <EmptyState title={picked === null ? "Pick a fight" : "Reading the fight…"} />
       )}

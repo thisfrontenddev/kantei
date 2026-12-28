@@ -505,16 +505,6 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// The summaries of the locked fights.
-    pub fn locked_fights(&self) -> Result<Vec<String>, StoreError> {
-        let connection = self.lock();
-        let mut statement = connection.prepare("SELECT summary FROM fight WHERE locked = 1")?;
-        let rows = statement
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
-    }
-
     /// The latest `limit` fights, newest first.
     pub fn fights(&self, limit: usize) -> Result<Vec<FightRow>, StoreError> {
         let connection = self.lock();
@@ -870,7 +860,6 @@ mod tests {
         // A lock is the row's own: it changes the list, and a new reading
         // of the fight keeps it.
         assert!(!row.locked);
-        assert!(store.locked_fights().unwrap().is_empty());
         assert!(store.set_fight_locked(first, true, 3_000).unwrap());
         assert!(!store.set_fight_locked(99, true, 3_000).unwrap());
         assert_eq!(store.fights_state().unwrap(), (2, 3_000));
@@ -878,9 +867,8 @@ mod tests {
             .replace_fight(first, session, "best", "[]", 4_000)
             .unwrap();
         assert!(store.fight(first).unwrap().unwrap().0.locked);
-        assert_eq!(store.locked_fights().unwrap(), ["best"]);
         assert!(store.set_fight_locked(first, false, 5_000).unwrap());
-        assert!(store.locked_fights().unwrap().is_empty());
+        assert!(!store.fight(first).unwrap().unwrap().0.locked);
     }
 
     #[test]

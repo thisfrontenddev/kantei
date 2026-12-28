@@ -268,6 +268,11 @@ export type FightList = {
   revision: string,
   /** How many are stored; the list may hold fewer. */
   total: number,
+  /**
+   * How many were left out of this list because their record cannot be
+   * read. They are counted in `total`, and stay stored as they are.
+   */
+  unreadable: number,
   fights: Array<StoredFight>,
 };
 

@@ -418,6 +418,14 @@ export function dayLabel(atUs: number, nowUs: number): string {
   });
 }
 
+/** That some stored fights are not in the list; null when all are. */
+export function unreadableText(unreadable: number): string | null {
+  if (unreadable === 0) return null;
+  return unreadable === 1
+    ? "1 stored fight cannot be read and is not in this list. It is kept as it is."
+    : `${amount(unreadable)} stored fights cannot be read and are not in this list. They are kept as they are.`;
+}
+
 /**
  * What a fight's record does not hold because the version that stored it did
  * not read it yet, and what to do about it; null when nothing is missing.

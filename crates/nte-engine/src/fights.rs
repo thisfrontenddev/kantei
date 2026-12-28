@@ -38,6 +38,7 @@ use crate::engine::{infer_local_ip, EngineError};
 use crate::hits::{Hit, HitTracker, Owner, SkillRef};
 use crate::location::{LocationTracker, Place};
 use crate::names::Names;
+use crate::recorder::MAX_SECONDS;
 use crate::share;
 
 /// What one enemy took from the player's characters in a fight.
@@ -187,6 +188,9 @@ pub struct FightList {
     pub revision: String,
     /// How many are stored; the list may hold fewer.
     pub total: i64,
+    /// How many were left out of this list because their record cannot be
+    /// read. They are counted in `total`, and stay stored as they are.
+    pub unreadable: u32,
     pub fights: Vec<StoredFight>,
 }
 
@@ -287,6 +291,29 @@ fn record(summary: &str, entries: &str) -> Result<FightLog, serde_json::Error> {
     serde_json::from_value(whole)
 }
 
+/// Why a stored record cannot be read, for the log and the page. serde quotes
+/// the value it stumbled on; that is the record's own text and is left out.
+fn unreadable(error: &serde_json::Error) -> String {
+    let whole = error.to_string();
+    let place = format!(" at line {} column {}", error.line(), error.column());
+    let text = whole.strip_suffix(&place).unwrap_or(&whole);
+    let said = if text.starts_with("missing field") || text.starts_with("duplicate field") {
+        // The name is the program's.
+        text.to_owned()
+    } else {
+        let kind = text.split([':', '`', '"']).next().unwrap_or_default();
+        let expected = text.rfind(", expected").map_or("", |at| &text[at..]);
+        // Without a quoted value the kind is the whole message already.
+        let expected = if kind == text { "" } else { expected };
+        format!("{}{expected}", kind.trim_end())
+    };
+    if error.line() == 0 {
+        said
+    } else {
+        said + &place
+    }
+}
+
 fn json_error(error: serde_json::Error) -> EngineError {
     EngineError::Io(error.into())
 }
@@ -377,17 +404,23 @@ pub(crate) fn import(store: &Store, recordings: &Path) -> Result<u32, EngineErro
 }
 
 fn stored(row: FightRow) -> Result<StoredFight, EngineError> {
+    let fight =
+        serde_json::from_str(&row.summary).map_err(|error| EngineError::UnreadableFight {
+            id: row.id,
+            reason: unreadable(&error),
+        })?;
     Ok(StoredFight {
         id: row.id,
         session_id: row.session_id,
         reread_at_us: row.reread_at_us,
         locked: row.locked,
-        fight: serde_json::from_str(&row.summary).map_err(json_error)?,
+        fight,
     })
 }
 
 /// The latest `limit` fights, or `None` when nothing changed since the list
-/// with the revision `known`.
+/// with the revision `known`. A record that cannot be read is left out and
+/// counted: one damaged fight does not hide the others.
 pub(crate) fn list(
     store: &Store,
     limit: usize,
@@ -398,14 +431,22 @@ pub(crate) fn list(
     if known == Some(revision.as_str()) {
         return Ok(None);
     }
+    let mut fights = Vec::new();
+    let mut unreadable = 0;
+    for row in store.fights(limit)? {
+        match stored(row) {
+            Ok(fight) => fights.push(fight),
+            Err(error) => {
+                tracing::warn!("left out of the list of fights: {error}");
+                unreadable += 1;
+            }
+        }
+    }
     Ok(Some(FightList {
         revision,
         total,
-        fights: store
-            .fights(limit)?
-            .into_iter()
-            .map(stored)
-            .collect::<Result<_, _>>()?,
+        unreadable,
+        fights,
     }))
 }
 
@@ -481,8 +522,78 @@ pub(crate) fn video_usage(recordings: &Path) -> (u32, u64) {
         })
 }
 
+/// The videos of the locked fights, by [`share::stem`]: a lock holds the video
+/// in either format and its small copy.
+///
+/// When a locked fight's record is so damaged that its video is not known, every
+/// video that could be it is held: those no other fight names, and those of
+/// the fights near it in time, as fights that follow at once share a video.
+struct Held {
+    named: HashSet<String>,
+    /// The videos known to be another fight's, when a lock's is not known.
+    only_others: Option<HashSet<String>>,
+}
+
+impl Held {
+    fn read(store: &Store) -> Result<Self, EngineError> {
+        let mut named = HashSet::new();
+        let mut unknown = Vec::new();
+        let mut others = Vec::new();
+        for row in store.fights(usize::MAX)? {
+            // Only the name counts here: a record that does not fit otherwise
+            // may still have it.
+            let video = serde_json::from_str::<Value>(&row.summary)
+                .ok()
+                .and_then(|fight| Some(share::stem(fight["video"].as_str()?).to_owned()));
+            let (id, locked, started_at_us) = (row.id, row.locked, row.started_at_us);
+            match video {
+                Some(video) if locked => drop(named.insert(video)),
+                Some(video) => others.push((started_at_us, video)),
+                // A record in order that names no video has none.
+                None if locked => {
+                    if let Err(error) = stored(row) {
+                        tracing::warn!(
+                            "fight {id} is locked and its video is not known, so videos that \
+                             could be it are kept: {error}"
+                        );
+                        unknown.push(started_at_us);
+                    }
+                }
+                None => {}
+            }
+        }
+        let near = |at_us: i64| {
+            unknown
+                .iter()
+                .any(|lost| at_us.abs_diff(*lost) <= u64::from(MAX_SECONDS) * 1_000_000)
+        };
+        let only_others = (!unknown.is_empty()).then(|| {
+            let near_ones: HashSet<&String> = others
+                .iter()
+                .filter(|(at_us, _)| near(*at_us))
+                .map(|(_, video)| video)
+                .collect();
+            others
+                .iter()
+                .filter(|(_, video)| !near_ones.contains(video))
+                .map(|(_, video)| video.clone())
+                .collect()
+        });
+        Ok(Self { named, only_others })
+    }
+
+    fn holds(&self, video: &str) -> bool {
+        let stem = share::stem(video);
+        self.named.contains(stem)
+            || self
+                .only_others
+                .as_ref()
+                .is_some_and(|others| !others.contains(stem))
+    }
+}
+
 /// Delete the fight videos written more than `keep_days` days before `now`,
-/// except those of locked fights. A video no stored fight names goes by its
+/// except those of locked fights ([`Held`]). A video no stored fight names goes by its
 /// age too. The fights themselves stay: only the files go, for good.
 pub(crate) fn clean_videos(
     store: &Store,
@@ -490,15 +601,7 @@ pub(crate) fn clean_videos(
     keep_days: u32,
     now: SystemTime,
 ) -> Result<Cleaned, EngineError> {
-    let locked: HashSet<String> = store
-        .locked_fights()?
-        .iter()
-        .filter_map(|summary| {
-            let fight: Value = serde_json::from_str(summary).ok()?;
-            // A lock holds the video in either format and its small copy.
-            Some(share::stem(fight["video"].as_str()?).to_owned())
-        })
-        .collect();
+    let held = Held::read(store)?;
     let mut cleaned = Cleaned::default();
     for (name, path, metadata) in fight_videos(recordings) {
         // A file from the future (the clock was set back) has no age: it stays.
@@ -507,7 +610,7 @@ pub(crate) fn clean_videos(
             .ok()
             .and_then(|written| now.duration_since(written).ok())
             .is_some_and(|age| age >= days(keep_days));
-        if !old || locked.contains(share::stem(&name)) {
+        if !old || held.holds(&name) {
             continue;
         }
         match fs::remove_file(&path) {
@@ -556,7 +659,10 @@ pub(crate) fn detail(
         },
         video_exists: video.is_some(),
         capture: capture.filter(|path| Path::new(path).is_file()),
-        entries: serde_json::from_str(&entries).map_err(json_error)?,
+        entries: serde_json::from_str(&entries).map_err(|error| EngineError::UnreadableFight {
+            id,
+            reason: unreadable(&error),
+        })?,
         stored: fight,
     })
 }
@@ -776,7 +882,7 @@ pub(crate) fn reread(
             None => store.session_at(started_at_us)?,
         };
         let old = record(&row.summary, &entries)
-            .map_err(|error| format!("its record could not be read: {error}"));
+            .map_err(|error| format!("its record could not be read: {}", unreadable(&error)));
         match (session, old) {
             (Some(session), Ok(fight)) => {
                 by_session
@@ -1187,6 +1293,159 @@ mod tests {
             engine.set_fight_locked(99, true),
             Err(EngineError::UnknownFight(99))
         ));
+    }
+
+    /// Three fights a day apart, the middle one's texts as given; their ids.
+    fn with_a_bad_one(directory: &TempDir, summary: &str, entries: &str) -> [i64; 3] {
+        let store = directory.store();
+        let session = store.create_session(NOON, "gone.pcap").unwrap();
+        for day in 0..3 {
+            let mut log = old_log();
+            let started_at_us = NOON + day * 86_400 * SECOND;
+            log["startedAtUs"] = started_at_us.into();
+            log["video"] = format!("fight-day{day}.mp4").into();
+            let mut texts = texts(&serde_json::from_value(log).unwrap()).unwrap();
+            if day == 1 {
+                texts = (summary.to_owned(), entries.to_owned());
+            }
+            let fight = NewFight {
+                started_at_us,
+                ended_at_us: None,
+                session_id: Some(session),
+                summary: texts.0,
+                entries: texts.1,
+            };
+            assert!(store.add_fight(&fight, day).unwrap());
+        }
+        let rows = store.fights(3).unwrap();
+        [rows[2].id, rows[1].id, rows[0].id]
+    }
+
+    #[test]
+    fn one_unreadable_fight_does_not_hide_the_others() {
+        let directory = TempDir::new("unreadable");
+        let bad_summary = r#"{"index":1,"startedAtUs":"secret name"}"#;
+        let [first, bad, last] = with_a_bad_one(&directory, bad_summary, "[]");
+        let engine = directory.engine();
+        let list = engine.fights(10, None).unwrap().unwrap();
+        let ids: Vec<_> = list.fights.iter().map(|fight| fight.id).collect();
+        assert_eq!(ids, [last, first]);
+        assert_eq!((list.total, list.unreadable), (3, 1));
+        // Only the fights looked at are counted.
+        let list = engine.fights(1, None).unwrap().unwrap();
+        assert_eq!((list.total, list.unreadable), (3, 0));
+
+        assert!(engine.fight(first).is_ok());
+        let error = engine.fight(bad).unwrap_err().to_string();
+        assert!(
+            error.starts_with(&format!("the record of fight {bad} cannot be read: ")),
+            "{error}"
+        );
+        assert!(!error.contains("secret name"), "{error}");
+        assert!(engine.fight_video(bad).is_err());
+
+        // Reading all again names it, goes on, and leaves it as it was.
+        let report = engine.reread_fights(None).unwrap();
+        assert_eq!(report.failed.len(), 3);
+        assert!(report.failed[1].reason.contains("its record could not"));
+        assert!(!report.failed[1].reason.contains("secret name"));
+        assert!(report.failed[2].reason.contains("its capture could not"));
+        let (row, _) = directory.store().fight(bad).unwrap().unwrap();
+        assert_eq!(row.summary, bad_summary);
+    }
+
+    #[test]
+    fn a_fight_with_a_bad_timeline_is_listed_and_fails_alone() {
+        let directory = TempDir::new("timeline");
+        let mut log = old_log();
+        log["startedAtUs"] = (NOON + 86_400 * SECOND).into();
+        let (summary, _) = texts(&serde_json::from_value(log).unwrap()).unwrap();
+        let [first, bad, last] = with_a_bad_one(&directory, &summary, r#"[{"kind":"dance"}]"#);
+        let engine = directory.engine();
+        let list = engine.fights(10, None).unwrap().unwrap();
+        assert_eq!((list.fights.len(), list.unreadable), (3, 0));
+        assert!(matches!(
+            engine.fight(bad),
+            Err(EngineError::UnreadableFight { id, .. }) if id == bad
+        ));
+        assert!(engine.fight(first).is_ok() && engine.fight(last).is_ok());
+        engine.reread_fights(None).unwrap();
+        let (_, entries) = directory.store().fight(bad).unwrap().unwrap();
+        assert_eq!(entries, r#"[{"kind":"dance"}]"#);
+    }
+
+    #[test]
+    fn a_damaged_locked_fight_never_costs_a_video() {
+        let old_files = |directory: &TempDir, names: &[&str]| {
+            for name in names {
+                let path = directory.0.join("recordings").join(name);
+                fs::write(&path, b"video").unwrap();
+                let file = fs::File::options().write(true).open(&path).unwrap();
+                file.set_modified(SystemTime::now() - days(30)).unwrap();
+            }
+        };
+        let left = |directory: &TempDir| {
+            let mut names: Vec<_> = fight_videos(&directory.0.join("recordings"))
+                .into_iter()
+                .map(|(name, ..)| name)
+                .collect();
+            names.sort();
+            names
+        };
+        let clean = |directory: &TempDir| {
+            let recordings = directory.0.join("recordings");
+            clean_videos(&directory.store(), &recordings, 7, SystemTime::now()).unwrap()
+        };
+        let all = ["fight-day0.mp4", "fight-day1.mp4", "fight-day2.mp4"];
+
+        // Its video cannot be told: what no other fight names is kept.
+        for (name, summary) in [("cut", r#"{"index":1,"vid"#), ("nameless", "{}")] {
+            let directory = TempDir::new(name);
+            let [_, bad, _] = with_a_bad_one(&directory, summary, "[]");
+            directory.store().set_fight_locked(bad, true, 9).unwrap();
+            old_files(&directory, &all);
+            assert_eq!(clean(&directory).videos, 2);
+            assert_eq!(left(&directory), ["fight-day1.mp4"]);
+        }
+
+        // The name is still there: that one is kept, and an unnamed file goes.
+        let directory = TempDir::new("named");
+        let [_, bad, _] = with_a_bad_one(&directory, r#"{"video":"fight-day1.mp4"}"#, "[]");
+        directory.store().set_fight_locked(bad, true, 9).unwrap();
+        old_files(&directory, &all);
+        old_files(&directory, &["fight-other.mp4"]);
+        assert_eq!(clean(&directory).videos, 3);
+        assert_eq!(left(&directory), ["fight-day1.mp4"]);
+
+        // A fight that followed at once may share the video.
+        let directory = TempDir::new("shared");
+        let [_, bad, _] = with_a_bad_one(&directory, "{", "[]");
+        let store = directory.store();
+        store.set_fight_locked(bad, true, 9).unwrap();
+        let mut next = old_log();
+        next["startedAtUs"] = (NOON + 86_430 * SECOND).into();
+        next["video"] = "fight-day1.mp4".into();
+        keep(&store, None, &serde_json::from_value(next).unwrap()).unwrap();
+        old_files(&directory, &all);
+        assert_eq!(clean(&directory).videos, 2);
+        assert_eq!(left(&directory), ["fight-day1.mp4"]);
+    }
+
+    #[test]
+    fn why_a_record_cannot_be_read_leaves_its_text_out() {
+        let why = |text: &str| unreadable(&serde_json::from_str::<EnemyTaken>(text).unwrap_err());
+        assert_eq!(
+            why(r#"{"name":"x"}"#),
+            "missing field `damage` at line 1 column 12"
+        );
+        assert_eq!(
+            why(r#"{"name":"x","damage":"Nitsa, expected: \"a\""}"#),
+            "invalid type, expected i64 at line 1 column 45"
+        );
+        assert_eq!(
+            why(r#"{"name":"x""#),
+            "EOF while parsing an object at line 1 column 11"
+        );
     }
 
     #[test]
