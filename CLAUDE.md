@@ -2,20 +2,51 @@
 
 See [README.md](README.md) for what the project is, its layout and commands.
 
-## repos/ is off context
+## Working rules
 
-`repos/` holds vendored third-party repositories (`repos/NTE_Assets`: 4 GB of
-extracted game data and images). It is not part of this project's code:
+- Commit, push, merge and install only when the user asks for it.
+- Keep replies short and in simple words. Say plainly what you did not
+  check.
+- Kantei is strictly passive: it only watches from outside (README, "Ground
+  rules"). Never add anything that sends to the game or its servers, changes
+  the game, reads its memory or presses keys for the player.
+- Captures, databases, videos and logs can hold account identifiers. Never
+  commit them, share them or send them to an outside service.
+- The installed app's data is in `%APPDATA%\dev.kantei.desktop`. Read only
+  `app.log` there. Do not open the database, not even with `nte`: a newer
+  build upgrades it, and the installed app then refuses it. Use the copy in
+  `data/test/` (made by `scripts/refresh-test-data.ps1`):
+  `nte --data-dir data/test log`. Without `--data-dir` or `KANTEI_DATA_DIR`,
+  `nte log`, `pulls`, `sessions`, `inspect`, `capture` and `record-fights`
+  and `bun run dev` open the installed one.
+- After an install, tell the user to log in to the game again: a capture that
+  starts in the middle of a game session misses the ability names.
+- Before a change to a page, read `apps/desktop/DESIGN.md`; after it, use the
+  skill `check-ui`.
+- Shell: in Bash, first `export PATH="$HOME/.cargo/bin:$PATH"`. PowerShell is
+  Windows PowerShell 5.1 (no `&&`). `bun run check` must pass before work is
+  called done.
 
-- Do not read, search, lint, format, edit or review anything under it, and
-  leave it out of builds, CI, tooling configs and file listings.
-- The only things that touch it are `nte tables` (crate `nte-gamedata`,
-  including its look-around options `--find`, `--describe` and `--text`),
-  which reads a handful of its JSON tables to generate
-  `crates/nte-engine/data/*.json`, and `scripts/update-assets.ps1`, which
-  updates it from upstream. Go through those.
-- If a task needs a value from the game data, extend the generator rather
-  than reading the files by hand.
+The hooks in `.claude/hooks/` refuse some of these mistakes, format edited
+files with biome and run the lint before a commit. They do not catch every
+command: a command that gets through is not thereby allowed. If one refuses
+something that is fine, tell the user; do not work around it.
+
+## repos/ holds the game data
+
+`repos/NTE_Assets` is 4 GB of extracted game data and pictures from another
+project. It is there to check values, texts and pictures, not as code.
+
+- Ask `nte tables` first (`--find`, `--describe`, `--text`): see the skill
+  `game-data`. When it cannot answer, open one known file.
+- `repos/CLAUDE.md` is a short map of the folders. Read it before you open a
+  file there. In a worktree the folder itself can be missing.
+- Never search or list the whole folder. Never edit it, and leave it out of
+  builds, CI, reviews and tooling configs. Only `scripts/update-assets.ps1`
+  changes it, and writes the map.
+- If the app needs a value from the game data, extend the generator (crate
+  `nte-gamedata`, which writes `crates/nte-engine/data/*.json`). Never copy
+  a value by hand.
 
 ## Reading combat traffic
 
@@ -62,4 +93,5 @@ How the game is played, as its player describes it (default bindings):
 ## Task board
 
 Track tasks for this repo in the Kanzo project `kantei`. Always pass
-`project: "kantei"`.
+`project: "kantei"`. An agent moves a card to review when the work is ready;
+only the user moves it to done.

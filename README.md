@@ -92,6 +92,7 @@ apps/desktop
   src            React 19 + TypeScript + Tailwind 4 interface
 repos/NTE_Assets game data and images extracted by the community (git subtree)
 scripts          install and update helpers
+.claude          Claude Code: skills, and hooks that stop common mistakes
 ```
 
 Everything that matters lives in the Rust crates and is testable without a
@@ -149,6 +150,36 @@ cargo run -p nte-cli -- pulls                 # stored pull history and what is 
 cargo run -p nte-cli -- pulls --limit 0 --csv exports/pulls.csv
 cargo run -p nte-cli -- pulls <file.pcap>     # the pages of one capture file only
 ```
+
+### Guards for Claude Code
+
+`.claude/settings.json` starts two small scripts (with Bun) around Claude's
+tool calls, in the main checkout and in every worktree:
+
+| Script       | When              | What it does                                                                                                                                                        |
+| ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `guard.mjs`  | before a tool     | refuses broad searches over `repos/`, and any way into the installed app's data except its `app.log`; at a `git commit`, refuses data files and runs the lint first |
+| `format.mjs` | after a file edit | formats the file with biome and sorts its imports                                                                                                                   |
+
+- `nte` and the desktop app use the installed data when no folder is given, so
+  `nte log`, `pulls`, `sessions`, `inspect`, `capture`, `record-fights` and
+  `bun run dev` are refused without `--data-dir` or `KANTEI_DATA_DIR`. The copy
+  in `data/test/` is free to use.
+- Data files are databases, captures, videos, logs and everything in `data/`
+  and `exports/`. The small captures in `crates/**/fixtures/` may be committed.
+- **They catch mistakes, not every command.** The guard reads the command's
+  text: a script file, or a path put together by a program, gets past it. When
+  it is not sure, it lets the command through. A hook that fails by itself
+  shows a notice and stops nothing.
+- They only watch Claude. A commit from your own terminal is not checked.
+
+The rules are in `.claude/hooks/rules.mjs`. After a change there:
+
+```powershell
+bun test ./.claude/hooks/hooks.test.mjs
+```
+
+It is not part of `bun run check`.
 
 ## Pull history
 
@@ -1896,10 +1927,12 @@ The script (the working tree must be clean):
    into the subtree as one commit, when there is one;
 2. runs `nte tables`, which rewrites the generated files, and
    `nte tables --icons`, which copies the pictures;
-3. lists what changed in them.
+3. writes `repos/CLAUDE.md`, a map of the folders (`-MapOnly` does only
+   this);
+4. lists what changed in them.
 
 Then look at the diff, rebuild and install the app
-(`scripts\update.ps1`), and commit the tables. To regenerate without
+(`scripts\update.ps1`), and commit the tables and the map. To regenerate without
 fetching, or to check that the tables match the folder:
 
 ```powershell
@@ -1928,10 +1961,12 @@ Things to know:
   itself sits in a deep folder, they pass Windows' 260-character limit; this
   repository sets `core.longpaths`, but other tools may not cope.
 - Pushing to the `nte-assets` remote is disabled.
-- **It is off context for everything else.** CI does not check `repos/` out
-  and does not run for changes inside it; the linter and search tools skip
-  it (`biome.json`, `.ignore`). Only `nte tables` and
-  `scripts/update-assets.ps1` touch it.
+- **It is no part of the code.** CI does not check `repos/` out and does not
+  run for changes inside it; the linter and search tools skip it
+  (`biome.json`, `.ignore`). `nte tables` reads it and
+  `scripts/update-assets.ps1` updates it. `repos/CLAUDE.md` is a short map
+  of its folders for Claude, for the rare time one file has to be opened by
+  hand.
 
 ## Credits
 
