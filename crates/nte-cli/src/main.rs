@@ -1036,8 +1036,8 @@ fn survey(
 fn check_shape(assets: &Path, language: &str) -> Result<()> {
     nte_gamedata::shape::check(assets, language).with_context(|| {
         format!(
-            "cannot use the game data in {}; no file was written. Teach crates/nte-gamedata \
-             the new shape (its list of fields is in src/shape.rs)",
+            "cannot use the game data in {}; no file was written. If the game changed a table, \
+             teach crates/nte-gamedata its new shape (the list of fields is in src/shape.rs)",
             assets.display()
         )
     })
@@ -1068,21 +1068,71 @@ fn picture_kind(id: &str) -> Option<&'static str> {
     }
 }
 
-/// How many pictures of each kind the folder `out` has.
-fn pictures_in(out: &Path) -> Result<std::collections::BTreeMap<&'static str, usize>> {
-    let mut found = std::collections::BTreeMap::new();
+/// Ids of pictures, by kind.
+type Pictures = std::collections::BTreeMap<&'static str, std::collections::BTreeSet<String>>;
+
+/// The pictures the folder `out` has.
+fn pictures_in(out: &Path) -> Result<Pictures> {
+    let mut found = Pictures::new();
     for entry in std::fs::read_dir(out).with_context(|| format!("reading {}", out.display()))? {
         let path = entry?.path();
-        let kind = path
+        let id = path
             .file_stem()
             .and_then(|stem| stem.to_str())
-            .filter(|_| path.extension().is_some_and(|extension| extension == "png"))
-            .and_then(picture_kind);
-        if let Some(kind) = kind {
-            *found.entry(kind).or_default() += 1;
+            .filter(|_| path.extension().is_some_and(|extension| extension == "png"));
+        if let Some((id, kind)) = id.and_then(|id| Some((id, picture_kind(id)?))) {
+            found.entry(kind).or_default().insert(id.to_owned());
         }
     }
     Ok(found)
+}
+
+/// The large drops from the pictures the folder has to the ones found now.
+fn picture_drops(before: &Pictures, now: &Pictures) -> Vec<nte_gamedata::drops::Drop> {
+    let none = std::collections::BTreeSet::new();
+    before
+        .iter()
+        .filter_map(|(what, before)| {
+            let now = now.get(what).unwrap_or(&none);
+            nte_gamedata::drops::drop_of(&format!("pictures of {what}"), before, now)
+        })
+        .collect()
+}
+
+/// A generated file: its name and its text.
+type Generated<'a> = (&'a str, &'a str);
+
+/// The files that are not on disk as this run makes them, and what they
+/// would lose.
+fn compare_files<'a>(
+    out: &Path,
+    files: impl IntoIterator<Item = Generated<'a>>,
+) -> (Vec<Generated<'a>>, Vec<nte_gamedata::drops::Drop>) {
+    let (mut stale, mut drops) = (Vec::new(), Vec::new());
+    for (name, text) in files {
+        let current = std::fs::read_to_string(out.join(name)).unwrap_or_default();
+        if current.replace("\r\n", "\n") != text {
+            drops.extend(nte_gamedata::drops::between(name, &current, text));
+            stale.push((name, text));
+        }
+    }
+    (stale, drops)
+}
+
+fn write_files(out: &Path, files: &[Generated]) -> Result<()> {
+    for (index, (name, text)) in files.iter().enumerate() {
+        let path = out.join(name);
+        std::fs::write(&path, text).with_context(|| {
+            let written: Vec<&str> = files[..index].iter().map(|(name, _)| *name).collect();
+            let written = if written.is_empty() {
+                "none".to_owned()
+            } else {
+                written.join(", ")
+            };
+            format!("writing {} (written before it: {written})", path.display())
+        })?;
+    }
+    Ok(())
 }
 
 /// Copies the pictures the app shows, named after what they are of.
@@ -1106,9 +1156,6 @@ fn copy_icons(assets: &Path, language: &str, out: &Path) -> Result<()> {
         .with_context(reading)?;
     let elements = nte_gamedata::icons::elements(assets).with_context(reading)?;
     std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
-    let before = pictures_in(out)?;
-    let mut drops = Vec::new();
-
     // What the app needs to find a picture by a character's name: fights name
     // characters the way the game shows them.
     let names = nte_engine::Names::builtin();
@@ -1126,20 +1173,35 @@ fn copy_icons(assets: &Path, language: &str, out: &Path) -> Result<()> {
     }
     let list = out.join("characters.json");
     let text = serde_json::to_string_pretty(&characters)?;
-    drops.extend(nte_gamedata::drops::between(
-        "characters.json",
-        &std::fs::read_to_string(&list).unwrap_or_default(),
-        &text,
-    ));
-    std::fs::write(&list, text + "\n").with_context(|| format!("writing {}", list.display()))?;
-    println!("{} characters in {}", characters.len(), list.display());
-
-    for (what, icons) in [
+    let pictures = [
         ("characters", faces),
         ("abilities", abilities),
         ("Esper Cycle effects", reactions),
         ("elements", elements),
-    ] {
+    ];
+    // Before anything is written: a write that fails must not hide them.
+    print_drops(&nte_gamedata::drops::between(
+        "characters.json",
+        &std::fs::read_to_string(&list).unwrap_or_default(),
+        &text,
+    ));
+    let now = pictures
+        .iter()
+        .map(|(what, icons)| (*what, icons.files.keys().cloned().collect()))
+        .collect();
+    let drops = picture_drops(&pictures_in(out)?, &now);
+    print_drops(&drops);
+    if !drops.is_empty() {
+        println!(
+            "               : they stay in {}, and this is said again, until you delete them there",
+            out.display()
+        );
+    }
+
+    std::fs::write(&list, text + "\n").with_context(|| format!("writing {}", list.display()))?;
+    println!("{} characters in {}", characters.len(), list.display());
+
+    for (what, icons) in pictures {
         for (id, file) in &icons.files {
             let to = out.join(format!("{id}.png"));
             std::fs::copy(file, &to).with_context(|| format!("copying to {}", to.display()))?;
@@ -1152,16 +1214,7 @@ fn copy_icons(assets: &Path, language: &str, out: &Path) -> Result<()> {
             if icons.missing.is_empty() { "" } else { ": " },
             icons.missing.join(", ")
         );
-        let (before, now) = (before.get(what).copied().unwrap_or(0), icons.files.len());
-        if nte_gamedata::drops::is_large(before, now) {
-            drops.push(nte_gamedata::drops::Drop {
-                what: format!("pictures of {what}"),
-                before,
-                now,
-            });
-        }
     }
-    print_drops(&drops);
     Ok(())
 }
 
@@ -1323,28 +1376,21 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
     let kits_text = kits.render();
     let effects_text = effects.render();
     let monsters_text = monsters.render();
-    let mut stale = Vec::new();
-    let mut drops = Vec::new();
-    for (name, text) in files.each().into_iter().chain([
+    let generated = files.each().into_iter().chain([
         (nte_gamedata::kits::KITS_FILE, kits_text.as_str()),
         (nte_gamedata::effects::EFFECTS_FILE, effects_text.as_str()),
         (
             nte_gamedata::monsters::MONSTERS_FILE,
             monsters_text.as_str(),
         ),
-    ]) {
-        let path = out.join(name);
-        let current = std::fs::read_to_string(&path).unwrap_or_default();
-        if current.replace("\r\n", "\n") == text {
-            continue;
-        }
-        stale.push(name);
-        drops.extend(nte_gamedata::drops::between(name, &current, text));
-        if !check {
-            std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
-        }
-    }
+    ]);
+    let (stale, drops) = compare_files(out, generated);
+    // Before anything is written: a write that fails must not hide them.
     print_drops(&drops);
+    if !check {
+        write_files(out, &stale)?;
+    }
+    let stale: Vec<&str> = stale.into_iter().map(|(name, _)| name).collect();
     match (stale.is_empty(), check) {
         (true, _) => println!("Tables         : up to date in {}", out.display()),
         (false, false) => println!(
@@ -2147,6 +2193,82 @@ fn sessions(engine: Engine) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drops_are_known_before_the_files_are_written() {
+        let out = std::env::temp_dir().join(format!("nte-cli-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        std::fs::create_dir_all(&out).unwrap();
+        let old = r#"{ "Lottery_A": {}, "Lottery_B": {} }"#;
+        std::fs::write(out.join("names.json"), old).unwrap();
+        std::fs::write(out.join("same.json"), "{\r\n}\r\n").unwrap();
+        // A folder where a file has to go cannot be written.
+        std::fs::create_dir(out.join("kits.json")).unwrap();
+
+        let files = [
+            ("same.json", "{\n}\n"),
+            ("names.json", "{}"),
+            ("kits.json", "{}"),
+        ];
+        let (stale, drops) = compare_files(&out, files);
+        assert_eq!(stale, [("names.json", "{}"), ("kits.json", "{}")]);
+        assert_eq!(drops.len(), 1);
+        assert_eq!(drops[0].what, "names.json: boards");
+        assert_eq!(
+            std::fs::read_to_string(out.join("names.json")).unwrap(),
+            old
+        );
+
+        let error = format!("{:#}", write_files(&out, &stale).unwrap_err());
+        assert!(error.contains("(written before it: names.json)"), "{error}");
+        assert_eq!(
+            std::fs::read_to_string(out.join("names.json")).unwrap(),
+            "{}"
+        );
+        std::fs::remove_dir_all(out).ok();
+    }
+
+    #[test]
+    fn lost_pictures_are_told_by_kind() {
+        let out = std::env::temp_dir().join(format!("nte-cli-pictures-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        std::fs::create_dir_all(&out).unwrap();
+        for file in [
+            "1036.png",
+            "GA_A_Melee.png",
+            "GA_B_Melee.png",
+            "Buff_Reaction_3_new.png",
+            "CHARACTER_ELEMENT_TYPE_COSMOS.png",
+            "characters.json",
+            "other.png",
+        ] {
+            std::fs::write(out.join(file), "x").unwrap();
+        }
+        let before = pictures_in(&out).unwrap();
+        let kinds: Vec<_> = before
+            .iter()
+            .map(|(kind, ids)| (*kind, ids.len()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("Esper Cycle effects", 1),
+                ("abilities", 2),
+                ("characters", 1),
+                ("elements", 1)
+            ]
+        );
+        assert!(picture_drops(&before, &before).is_empty());
+        let mut now = before.clone();
+        now.remove("abilities");
+        let drops = picture_drops(&before, &now);
+        assert_eq!(drops.len(), 1);
+        assert_eq!(
+            drops[0].to_string(),
+            "pictures of abilities: 2 of 2 are gone, 0 now (GA_A_Melee, GA_B_Melee)"
+        );
+        std::fs::remove_dir_all(out).ok();
+    }
 
     #[test]
     fn game_data_in_another_shape_leaves_the_generated_files_alone() {

@@ -9,7 +9,9 @@
 //!
 //! In the extracted tables every row carries every column, so a field has
 //! to be there in every row. **When the generator learns to read another
-//! field, add it here.**
+//! field, add it here.** The tests of the reading modules hold them to that:
+//! each generates from its made-up tables a second time after `prune` has
+//! taken out every field that is not listed, and has to get the same.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -22,14 +24,15 @@ use crate::{enum_value, read_json, rows, Error};
 /// What a field has to hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// A text the game shows: a link by `Key`, or a fixed string.
+    /// A text the game shows: a link by `Key` into the string table its
+    /// `TableId` names (or a `Namespace`, for a few), or a fixed string.
     Text,
     /// An id or a name: any string.
     Id,
     /// One of the game's constants, by what its name starts with:
     /// `EItemQuality::ITEM_QUALITY_ORANGE` starts with `ITEM_QUALITY_`.
     Constant(&'static str),
-    /// A whole number, zero or more.
+    /// A whole number. Below zero is the game's "none".
     Number,
     /// A picture or a blueprint: an object with an `AssetPathName`.
     Asset,
@@ -38,7 +41,7 @@ enum Kind {
 impl fmt::Display for Kind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Text => f.write_str("a game text (an object with a Key)"),
+            Self::Text => f.write_str("a game text (an object with a Key and a TableId)"),
             Self::Id => f.write_str("a string"),
             Self::Constant(prefix) => write!(f, "a constant {prefix}..."),
             Self::Number => f.write_str("a whole number"),
@@ -51,7 +54,10 @@ impl Kind {
     fn fits(self, value: &Value) -> bool {
         match self {
             Self::Text => match value.get("Key") {
-                Some(key) => key.is_string(),
+                Some(key) => {
+                    let named = |field| value.get(field).is_some_and(Value::is_string);
+                    key.is_string() && (named("TableId") || named("Namespace"))
+                }
                 None => value
                     .get("CultureInvariantString")
                     .is_some_and(|fixed| fixed.is_string() || fixed.is_null()),
@@ -60,7 +66,7 @@ impl Kind {
             Self::Constant(prefix) => {
                 enum_value(value).is_some_and(|name| name.starts_with(prefix))
             }
-            Self::Number => value.is_u64(),
+            Self::Number => value.is_i64() || value.is_u64(),
             Self::Asset => value.get("AssetPathName").is_some_and(Value::is_string),
         }
     }
@@ -159,6 +165,8 @@ const TABLES: [(&str, &[Field]); 20] = [
             ("AbilityDescription[].Description", Text, Always),
             ("GALevelUpArray[].Desc", Text, Always),
             ("GALevelUpArray[].DescValue", Text, Always),
+            // The formula where the language has no text for it.
+            ("GALevelUpArray[].DescValue.SourceString", Id, Somewhere),
             // A figure that is no damage (a cooldown) has other fields.
             ("GALevelUpArray[].LevelUpData.DamageGEList[]", Id, Somewhere),
         ],
@@ -485,10 +493,20 @@ fn check_table(table: &str, rows: &Map<String, Value>, fields: &[Field]) -> Vec<
 
 /// Checks `Localization/<language>/game.json`: string tables of texts, and
 /// the keys the generator looks for by name.
-fn check_texts(assets: &Path, language: &str) -> Result<Vec<Problem>, Error> {
-    let path = assets.join("Localization").join(language).join("game.json");
-    let Value::Object(tables) = read_json(&path)? else {
-        return Err(Error::shape(&path, "expected an object of string tables"));
+fn check_texts(assets: &Path, language: &str) -> Vec<Problem> {
+    let file = format!("Localization/{language}/game.json");
+    let unreadable = |found: String| {
+        vec![Problem {
+            table: file.clone(),
+            field: None,
+            expected: "an object of string tables".to_owned(),
+            found,
+        }]
+    };
+    let tables = match read_json(&assets.join(&file)) {
+        Ok(Value::Object(tables)) => tables,
+        Ok(other) => return unreadable(shown(&other)),
+        Err(error) => return unreadable(why(&error)),
     };
     let problem = |table: &str, field: Option<&str>, expected: String, found: String| Problem {
         table: format!("text table {table}"),
@@ -504,18 +522,19 @@ fn check_texts(assets: &Path, language: &str) -> Result<Vec<Problem>, Error> {
                     problems.push(problem(table, Some(key), Id.to_string(), shown(text)));
                 }
             }
-            other => problems.push(problem(
+            // A note of the extraction, not a string table.
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+            Value::Array(_) => problems.push(problem(
                 table,
                 None,
                 "an object of keys and texts".to_owned(),
-                shown(other),
+                shown(texts),
             )),
         }
     }
     for (table, start, end) in TEXTS {
         let expected = format!("keys like {start}...{end}");
         match tables.get(table) {
-            None => problems.push(problem(table, None, expected, "no such table".to_owned())),
             Some(Value::Object(texts)) => {
                 let wanted = |key: &String| {
                     let key = key.to_ascii_lowercase();
@@ -527,10 +546,23 @@ fn check_texts(assets: &Path, language: &str) -> Result<Vec<Problem>, Error> {
                 }
             }
             // Told above.
-            Some(_) => {}
+            Some(Value::Array(_)) => {}
+            _ => problems.push(problem(table, None, expected, "no such table".to_owned())),
         }
     }
-    Ok(problems)
+    problems
+}
+
+/// What is there instead of a file that can be read.
+fn why(error: &Error) -> String {
+    match error {
+        Error::Io { source, .. } if source.kind() == std::io::ErrorKind::NotFound => {
+            "no such file".to_owned()
+        }
+        Error::Io { source, .. } => format!("a file that cannot be read ({source})"),
+        Error::Json { source, .. } => format!("a file that is not valid JSON ({source})"),
+        Error::Shape { .. } | Error::Changed(_) => "a file without one".to_owned(),
+    }
 }
 
 /// Checks everything the generator reads under `assets`, tables, pictures'
@@ -547,31 +579,90 @@ pub fn check(assets: &Path, language: &str) -> Result<(), Error> {
     let mut problems = Vec::new();
     for (table, fields) in TABLES {
         let path = root.join(format!("{table}.json"));
-        if !path.is_file() {
-            problems.push(Problem {
-                table: table.to_owned(),
-                field: None,
-                expected: "this data table".to_owned(),
-                found: "no such file".to_owned(),
-            });
-            continue;
-        }
         match rows(&path) {
             Ok(rows) => problems.extend(check_table(table, &rows, fields)),
-            Err(Error::Shape { .. }) => problems.push(Problem {
+            Err(error) => problems.push(Problem {
                 table: table.to_owned(),
                 field: None,
                 expected: "a data table with a Rows object".to_owned(),
-                found: "none".to_owned(),
+                found: why(&error),
             }),
-            Err(other) => return Err(other),
         }
     }
-    problems.extend(check_texts(assets, language)?);
+    problems.extend(check_texts(assets, language));
     if problems.is_empty() {
         Ok(())
     } else {
         Err(Error::Changed(problems))
+    }
+}
+
+/// Takes everything out of the made-up tables under `assets` that is not in
+/// [`TABLES`]. What the generator makes of them has to stay the same: a
+/// difference is a field it reads that is not listed.
+#[cfg(test)]
+pub(crate) fn prune(assets: &Path) {
+    use std::fs;
+
+    fn keep(value: &Value, fields: &[(&str, Kind)]) -> Value {
+        match value {
+            Value::Array(items) => {
+                let inside: Vec<_> = fields
+                    .iter()
+                    .filter_map(|&(path, kind)| Some((path.strip_prefix("[]")?, kind)))
+                    .collect();
+                items.iter().map(|item| keep(item, &inside)).collect()
+            }
+            Value::Object(object) => {
+                let mut kept = Map::new();
+                for (name, value) in object {
+                    let inside: Vec<_> = fields
+                        .iter()
+                        .filter_map(|&(path, kind)| {
+                            let path = path.trim_start_matches('.');
+                            let end = path.find(['.', '[']).unwrap_or(path.len());
+                            (path[..end] == **name).then_some((&path[end..], kind))
+                        })
+                        .collect();
+                    let own = fields.iter().any(|&(path, kind)| {
+                        path.is_empty()
+                            && match kind {
+                                Text => matches!(
+                                    name.as_str(),
+                                    "Key" | "TableId" | "Namespace" | "CultureInvariantString"
+                                ),
+                                Asset => name == "AssetPathName",
+                                Id | Constant(_) | Number => false,
+                            }
+                    });
+                    if own {
+                        kept.insert(name.clone(), value.clone());
+                    } else if !inside.is_empty() {
+                        kept.insert(name.clone(), keep(value, &inside));
+                    }
+                }
+                Value::Object(kept)
+            }
+            other => other.clone(),
+        }
+    }
+
+    let tables = crate::survey::find(assets, "").unwrap();
+    assert!(!tables.is_empty());
+    for found in tables {
+        let (table, fields) = TABLES
+            .iter()
+            .find(|(table, _)| *table == found.table)
+            .unwrap_or_else(|| panic!("{} is not listed in shape::TABLES", found.table));
+        let fields: Vec<_> = fields.iter().map(|&(path, kind, _)| (path, kind)).collect();
+        let path = assets.join("DataTable").join(format!("{table}.json"));
+        let pruned: Map<String, Value> = rows(&path)
+            .unwrap()
+            .iter()
+            .map(|(id, row)| (id.clone(), keep(row, &fields)))
+            .collect();
+        let file = serde_json::json!([{ "Rows": pruned }]);
+        fs::write(path, file.to_string()).unwrap();
     }
 }
 
@@ -708,7 +799,7 @@ mod tests {
             told("renamed", "Character/DT_Character", rows),
             [
                 "Character/DT_Character, field ItemName: expected a game text (an object with a \
-              Key), found no such field (similar names there: ItemDisplayName), in 2 of 2 rows \
+              Key and a TableId), found no such field (similar names there: ItemDisplayName), in 2 of 2 rows \
               (first: 1)"
             ]
         );
@@ -745,7 +836,7 @@ mod tests {
             told("text", "Fork/DT_ForkItemData", rows),
             [
                 "Fork/DT_ForkItemData, field ItemName: expected a game text (an object with a \
-              Key), found an object with the fields TextId, in 2 of 2 rows (first: 1)"
+              Key and a TableId), found an object with the fields TextId, in 2 of 2 rows (first: 1)"
             ]
         );
     }
@@ -753,14 +844,63 @@ mod tests {
     #[test]
     fn one_bad_row_is_enough() {
         let table = "Skill/DT_GameplayEffectMappingData";
-        let rows = json!({ "1": { "UniqueIndex": 3 }, "2": { "UniqueIndex": -1 } });
+        let rows = json!({ "1": { "UniqueIndex": 3 }, "2": { "UniqueIndex": 1.5 } });
         assert_eq!(
             told("one-row", table, rows),
             [format!(
-                "{table}, field UniqueIndex: expected a whole number, found the number -1, \
+                "{table}, field UniqueIndex: expected a whole number, found the number 1.5, \
                  in 1 of 2 rows (first: 2)"
             )]
         );
+    }
+
+    #[test]
+    fn a_text_needs_what_names_its_string_table() {
+        let table = "Fork/DT_ForkItemData";
+        let with = |name: Value| {
+            changed(table, move |row| {
+                row.insert("ItemName".to_owned(), name.clone());
+            })
+        };
+        let lost = with(json!({ "Table": "/Game/Text/ST.ST", "Key": "a" }));
+        assert!(told("table-id", table, lost)[0]
+            .contains("expected a game text (an object with a Key and a TableId), found an object with the fields Key, Table,"));
+        let few = with(json!({ "Namespace": "", "Key": "a" }));
+        assert_eq!(told("namespace", table, few), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_source_text_lost_everywhere_is_told() {
+        let table = "Skill/DT_GameplayAbilityTipsData";
+        let rows = changed(table, |row| {
+            let value = &mut row["GALevelUpArray"][0]["DescValue"];
+            value.as_object_mut().unwrap().remove("SourceString");
+        });
+        let told = told("source", table, rows);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("field GALevelUpArray[].DescValue.SourceString: expected a string, found no such field"), "{told:?}");
+    }
+
+    #[test]
+    fn an_unreadable_file_is_told_with_the_others_and_a_note_is_passed_over() {
+        let root = assets("unreadable");
+        fs::write(root.join("DataTable/DT_GameplayEntrance.json"), "<<<<").unwrap();
+        fs::write(root.join("Localization/en/game.json"), "").unwrap();
+        let told = problems(&root);
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert!(told[0].starts_with("DT_GameplayEntrance: expected a data table with a Rows object, found a file that is not valid JSON"));
+        assert!(told[1].starts_with("Localization/en/game.json: expected an object of string tables, found a file that is not valid JSON"));
+        fs::remove_dir_all(root).ok();
+
+        let root = assets("note");
+        let mut texts = good_texts();
+        texts["_exported"] = json!("1.7.0");
+        write(&root, "Localization/en/game.json", &texts);
+        assert_eq!(problems(&root), Vec::<String>::new());
+        texts["ST_Ui"] = json!("moved");
+        write(&root, "Localization/en/game.json", &texts);
+        assert_eq!(problems(&root), ["text table ST_Ui: expected keys like lottery_kachimingcheng_..., found no such table"]);
+        fs::remove_dir_all(root).ok();
     }
 
     #[test]
@@ -827,8 +967,8 @@ mod tests {
         assert_eq!(
             problems(&root),
             [
-                "DT_GameplayEntrance: expected this data table, found no such file",
-                "DT_MonsterManualConfig: expected a data table with a Rows object, found none",
+                "DT_GameplayEntrance: expected a data table with a Rows object, found no such file",
+                "DT_MonsterManualConfig: expected a data table with a Rows object, found a file without one",
                 "PackData/DT_MonsterPackData: expected rows, found none",
                 "text table ST_Ui, field b: expected a string, found the number 3",
                 "text table ST_Ui: expected keys like lottery_kachimingcheng_..., found none among its 2 keys",

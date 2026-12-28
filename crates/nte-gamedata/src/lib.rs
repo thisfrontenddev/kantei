@@ -937,6 +937,9 @@ mod tests {
         for (name, text) in files.each() {
             serde_json::from_str::<Value>(text).unwrap_or_else(|error| panic!("{name}: {error}"));
         }
+        // Every field it reads is one the shape check knows.
+        crate::shape::prune(&root);
+        assert_eq!(files, generate(&root, "en", None).unwrap().render());
         fs::remove_dir_all(root).ok();
     }
 
