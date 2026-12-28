@@ -56,10 +56,14 @@ Get-CimInstance Win32_Process -Filter "Name = 'kantei.exe'" |
     ForEach-Object {
         Stop-Process -Id $_.ProcessId -Force -Confirm:$false
         Wait-Process -Id $_.ProcessId -Timeout 10 -ErrorAction SilentlyContinue
-        "Closed the test app that was open."
+        'Closed the test app that was open.'
     }
 if ($Stop) { exit 0 }
 
+# When the caller redirects errors (2>&1), PowerShell 5.1 takes whatever a
+# program writes there for a failure and would stop: bun does, also when all
+# is well. The exit codes say what failed.
+$ErrorActionPreference = 'Continue'
 if (-not $NoBuild) {
     & bun run --cwd (Join-Path $root 'apps\desktop') tauri build --no-bundle
     if ($LASTEXITCODE) { throw 'The build failed.' }
@@ -75,6 +79,8 @@ elseif (-not (Test-Path (Join-Path $data 'companion.sqlite'))) {
     & (Join-Path $PSScriptRoot 'refresh-test-data.ps1')
     if ($LASTEXITCODE) { exit 1 }
 }
+
+$ErrorActionPreference = 'Stop'
 
 $arguments = @('--test-data', "`"$data`"")
 $game = Get-Process -Name HTGame -ErrorAction SilentlyContinue
@@ -94,6 +100,9 @@ foreach ($try in 1..20) {
     if ($process.HasExited -or $process.MainWindowHandle -ne 0) { break }
 }
 if ($process.HasExited) {
+    # The exit codes of apps\desktop\src-tauri\src\test_mode.rs.
+    if ($process.ExitCode -eq 2) { throw "The app refused $data. It must be an ordinary folder on this computer, with no links, away from the installed app's data." }
+    if ($process.ExitCode -eq 3) { throw "Another test app has $data open. Close its window first." }
     if (Test-Path $log) { Get-Content $log -Tail 20 }
     throw "The test app ended with code $($process.ExitCode)."
 }

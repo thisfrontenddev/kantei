@@ -2,6 +2,7 @@
 // write into the installed app's folder.
 
 import { existsSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 export const DATABASE = "companion.sqlite";
@@ -9,11 +10,15 @@ export const DATABASE = "companion.sqlite";
 /** `data/test` of this checkout; git ignores all of `data`. */
 export const TEST_DATA = resolve(import.meta.dir, "../../data/test");
 
-const roaming = process.env.APPDATA ?? "";
+/** `%APPDATA%`, and where it usually is in case the variable says otherwise. */
+const roaming = new Set([
+  ...(process.env.APPDATA ? [process.env.APPDATA] : []),
+  join(homedir(), "AppData", "Roaming"),
+]);
 
 /** The installed app's data folder, now and under the app's old name. */
-export const INSTALLED = ["dev.kantei.desktop", "dev.ntecompanion.desktop"].map((name) =>
-  join(roaming, name),
+export const INSTALLED = [...roaming].flatMap((base) =>
+  ["dev.kantei.desktop", "dev.ntecompanion.desktop"].map((name) => join(base, name)),
 );
 
 /** Where a path really leads, links followed, even if its end does not exist yet. */
@@ -26,10 +31,17 @@ function real(path: string): string {
 const inside = (path: string, folder: string) =>
   `${path.toLowerCase()}\\`.startsWith(`${folder.toLowerCase()}\\`);
 
-/** Throws when writing to `path` could touch the installed app's data. */
-export function mustBeOurs(path: string): void {
+/**
+ * Throws when writing to `path` could touch the installed app's data, or
+ * another folder in `also`.
+ */
+export function mustBeOurs(path: string, also: string[] = []): void {
   const target = real(resolve(path));
-  for (const folder of INSTALLED.map(real)) {
+  if (target.startsWith("\\\\") && !/^\\\\\?\\[a-z]:/i.test(target)) {
+    // The same folder can have another name through the network.
+    throw new Error(`${path} is on the network. Nothing was written.`);
+  }
+  for (const folder of [...INSTALLED, ...also].map(real)) {
     if (inside(target, folder) || inside(folder, target)) {
       throw new Error(`${path} leads to the installed app's data. Nothing was written.`);
     }
