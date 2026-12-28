@@ -45,6 +45,7 @@
 //! reported too, so it can be deleted.
 
 pub mod effects;
+pub mod icons;
 pub mod kits;
 pub mod monsters;
 pub mod survey;

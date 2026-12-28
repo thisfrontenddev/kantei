@@ -62,7 +62,7 @@ Captures contain your account's traffic. They stay on this machine, and
 | Hits: who hit whom, damage, health left, max health (`nte hits`)                                                                                                                | Decoded from capture files: all 1,251 server answers in six captures read to the last bit, and six numbers read off a fight video match. Not in the running app yet                                                                                                 |
 | What dealt a hit: the game's damage effect, named in the hit report (`nte hits`, overlay, fight log)                                                                            | Decoded: all 843 hits by characters in five captures carry the effect's number, and the game data names every one. Shown by the kit's word for it ("Flickering Shadow") where the kit has English text, else by the effect's own name                               |
 | Overlay damage meter per fight (with what each enemy took from an action) and keys held                                                                                         | Works live: see "Overlay". The per-enemy lines are new and not seen on the game yet                                                                                                                                                                                 |
-| Fights page: every fight kept, videos or not, with its damage by character, attack, enemy and time, and a timeline of key presses, skill calls and hits (the app and `nte log`) | Built and checked on 13 fights the app had logged and on the captures 11 of them came from: see "Fights page". Not run in the installed app yet                                                                                                                     |
+| Fights page: every fight kept, videos or not, with its damage by character, attack, enemy and time, and a timeline of key presses, skill calls and hits (the app and `nte log`) | Built and checked on 13 fights the app had logged and on the captures 11 of them came from: see "Fights page". Redesigned since, with the map; not run in the installed app yet                                                                                     |
 | Enemy names: which monster a hit's target is (`nte hits`, overlay, fight log)                                                                                                   | From the spawner, the instance stage or the boss arena: every target named in five captures (open world, Sculpture Gallery, "Beyond the Rails", Nestbound Bird), 10 of 39 in two others. Not seen live yet                                                          |
 | Character kits: the game's ability texts and damage ratios (`nte kit`)                                                                                                          | Generated from the game data for 35 characters; Nitsa and one other have no English text in it yet                                                                                                                                                                  |
 | Critical hits (`nte hits`, fight log)                                                                                                                                           | Decoded from capture files: 38 hits compared with a fight video, 29 critical and 9 not, by three characters, all agree. Not in the overlay yet, not seen live                                                                                                       |
@@ -1107,40 +1107,125 @@ for the numbers, not yet by a decoder in the app.
 ### Fights page
 
 The desktop app's **Fights** tab is the damage history: every fight a
-capture saw, newest first, whether or not "Record fights" is on. The list
-gives the time, the place, the length, the enemy that took the most damage
-(`+2`: two more were hit), the characters, the total and the damage per
-second; "With damage" leaves out fights nobody hit anything in. A fight
-appears about 2 seconds after it ends, once late answers are in. One fight
-shows:
+capture saw, newest first, whether or not "Record fights" is on. A fight
+appears about 2 seconds after it ends, once late answers are in, and opens
+by itself unless you are looking at an older one.
 
-- **Totals**: damage, damage per second, length, time the game hid its
-  interface, hits with their average and the biggest.
-- **Damage over time**: one column per slice of the fight (a quarter of a
-  second to minutes, by its length), stacked by character. Shaded: the game
-  hid its interface, which the rate does not count. A click scrolls the
-  timeline to that moment.
-- **Characters**: damage, share, damage per second, hits, and the share of
-  critical hits.
-- **Attacks**: the same per character and attack, with average and biggest
-  hit. Attacks go by the name the hit's damage effect has (see "What dealt a
-  hit").
-- **Enemies**: what each one took and from which attacks, whether a hit
-  defeated it, and how many times its Break bar was emptied.
+**Finding a fight.** The field at the top opens a list of every stored fight:
+team, name, place, time, total damage, damage per second and length. A fight
+is named by its one enemy, or by its place when there were several. The
+arrows next to the field step through what was found.
+
+- Words match the start of any word in the names of the characters who dealt
+  damage, the enemies and the place: `zan` finds Zankou's fights, newest
+  first. Every word has to match.
+- Amounts are the fight's total damage: `1M`, `1M+` or `1,000,000` for that
+  much or more, `<500K` for less, `1M-2M` for between. A small number without
+  K or M is taken as not finished yet and leaves nothing out.
+- Filters: characters (all that are chosen dealt damage), enemy, place, total
+  damage, result, time, and whether it has a video or is locked. They narrow
+  the search further.
+- The list can also be in order of damage per second or total damage.
+- Keys: Up and Down choose, Enter opens (the first one when none is chosen),
+  Escape closes.
+
+The search runs in the page (`lib/fightSearch.ts`), over the summaries of all
+fights, without their timelines.
+
+One fight shows, from top to bottom:
+
+- **The result**: how it went, how its damage per second compares with your
+  other fights like it, damage per second, total damage, and who did the
+  most. Fights are "like it" when they were against the same one enemy, or,
+  with several enemies, in the same place at the same level (in the open
+  world: against the same enemies).
+- **Who did what, when** (the map): time runs from left to right with one
+  line per character, thick while that character is on the field. See "The
+  map" below.
+- **Attacks and reactions**: damage, share, hits, biggest hit, critical hits
+  and what was taken from Break bars. **Enemies** shows the same for each
+  enemy, with whether a hit defeated it and how often it was Broken. Attacks
+  go by the name the hit's damage effect has (see "What dealt a hit").
+- **Past fights**: this fight next to the best others like it (a click opens
+  one), the longest wait between two hits and the damage your team took.
 - **Timeline**: key presses with hold times, skill calls, hits (those your
-  characters took too, dimmed), and when the interface was hidden.
-- **Critical hits and Break** (see "Critical hits" and "Break bar"):
-  - "Crit" is the critical hits among those that rolled. Break damage and
-    the few hits without a calculation do not roll, so an attack of those
-    alone has a dash.
-  - "Break" is what the attack's hits took from Break bars, in the bar's own
-    units (the Nestbound Bird's is 70). What several hits took together is
-    counted once, for the last of them.
-  - A dashed line on the chart marks each time a bar was emptied; the
-    timeline tags a critical hit "crit" and the emptying hit "Broken", and a
-    hit's tooltip says what it took and what was left.
-  - A fight stored before these were read has dashes until it is read again
-    from its capture.
+  characters took too, dimmed), and when a cutscene hid the interface. A
+  click on the map opens it at that moment. A tooltip has the game's own
+  section and ability names.
+
+A fight nobody hit anything in shows only its headline and its timeline.
+
+Critical hits and Break (see "Critical hits" and "Break bar"):
+
+- "Critical" is the critical hits among those that rolled: as `5 of 6` for
+  fewer than 20, else as a share. Break damage and the few hits without a
+  calculation do not roll, so an attack of those alone has a dash.
+- "Off Break bar" is what the attack's hits took from Break bars, in the
+  bar's own units (the Nestbound Bird's is 70). What several hits took
+  together is counted once, for the last of them. A narrow window leaves the
+  column out.
+- A fight stored before these were read has dashes until it is read again
+  from its capture.
+
+The slanted bands behind every page slide without end, as in the game's own
+menus, under a dark tint that keeps them behind the text. They stand still
+while another window is in use, so that they cost the game no frames, and
+always when Windows is set to show no animations.
+
+"Keep all traffic" (Settings, Debugging) makes captures started by hand keep
+every program's traffic, not only the game's. It is off again when the app
+starts, and the header says so while it is on.
+
+#### The map
+
+Worked out in `lib/fightMap.ts` from the fight's record alone:
+
+- **Circles** are casts: hits of one attack no more than 1.2 s apart (4 s in
+  all). The icon is the ability's, the size its damage. Circles that would
+  cover each other are joined into one, which lists them all.
+- **Who is on the field** follows the skill calls: a character who starts
+  something is on it, but not from help given off the field (the game's
+  "XieTong" abilities) or in the second after somebody else came in.
+- **Esper reactions** are drawn where the switch happened, with an arrow from
+  the character who left to the one who came in, and as a bar on the enemy
+  for as long as they lasted. Which reaction it is follows from the two
+  elements. The bar ends with its last hit where the reaction's damage was
+  seen (Scorch, Nova, Blossom). Without damage, its length is the one in the
+  game's text and the bar is faint with a dashed edge: that one is worked
+  out, not seen. A character who came in without a Support Skill gets a
+  reaction only when its damage was seen, and the card says so.
+- **A switch that set nothing off** has a small circle on its arrow, and its
+  card says why: the same element twice, two elements that do not react, or
+  two that do (a larger, struck circle) without a Support Skill or damage of
+  the reaction. For the last one the likely cause is a Cycle gauge that was
+  not full; the gauge itself is not read from the traffic.
+- **Colours** are the elements', after the game's own signs. Chaos and Psyche
+  are moved a little apart, because colour-blind eyes cannot tell the game's
+  violet and blue apart. Characters who share an element get shades of its
+  colour, and every face carries its element's sign. A reaction's bar goes
+  from the colour of the element that left to that of the one that came in.
+- **Broken** marks when a Break bar was emptied, with the Break damage that
+  followed. It belongs to no attack, but it can be a large part of the total.
+- **Grey** is a time the game hid its interface, which the rate leaves out.
+
+The map keeps a scale of 12 pixels for a second, so a long fight is wider
+than the page. It then scrolls sideways (the bar under it, Shift and the
+mouse wheel, or dragging it) while the characters stay in place. A fight
+that is too long by a quarter or less is squeezed in instead, and a short
+one fills the width.
+
+Circles, reactions, Broken marks and Break damage add up to the fight's total
+damage; a test holds that. Buffs are not on the map: they are not read from
+the traffic yet.
+
+Not proven: that the order of the switch decides Scorch's damage type. The
+map shows the type the hits had and the order next to it. To find out, switch
+once each way, while capturing, between an Incantation and a Chaos character
+in a team without Zankou (her own Scorch is always Incantation).
+
+The icons need the ability and the element of each hit, which the record has
+since this page was made. An older fight falls back on the name of the hit's
+effect; "Read again" fills them in.
 
 Damage per second is the overlay's, from the same functions
 (`lib/combatLog.ts`). A character's is their damage over that same time.
@@ -1177,7 +1262,7 @@ logs are not looked for in old captures.
 
 When the decoder learns something (a name, whom a hit counts for), fights
 already stored can be read again from the captures they were seen in: "Read
-again from capture" for one, "Read all again from captures" under the list,
+again" for one, "Read all again from captures" under the list,
 or `nte log --reread`. Hits, skill calls, names and totals are worked out
 anew. Key presses and the times the game hid its interface are kept: only
 the live run knew those. A fight stays as it was when its capture is gone,
@@ -1191,8 +1276,11 @@ or when the new reading finds fewer hits than are stored.
   and one attack now counted for the character it belongs to; three older
   ones gained hits the decoder of the time had dropped (76 → 96, 77 → 88,
   48 → 57).
-- The page was looked at in a browser with those 13 fights and with made-up
-  ones: a boss, six enemies at once, a fight with no hits, a five-minute one.
+- The map's rules were run on the fights in 33 stored captures: circles,
+  reactions and Break damage add up to all of the damage in each of them.
+- The page was looked at in a browser at 1440x900 and 1180x700, with made-up
+  fights: a boss, six enemies at once, a 3.6-second one, a four-minute one
+  with four characters, and one with no hits.
 - Not checked: the installed app. That is, a new fight arriving in the list
   while the game runs, and a video opening from the app.
 
@@ -1708,6 +1796,10 @@ the app embeds, in `crates/nte-engine/data`:
 | `source.json`    | game version and language the two were made from                                                                                  | the folder's README                                                                                                                                                                                                    |
 | `kits.json`      | what each character's abilities do, their damage ratios, the glossary terms they use, and the Esper Cycle reactions               | `Character/DT_CharacterAbilityConfig`, `Skill/DT_GameplayAbilityTipsData`, `NounsExplanation/DT_NounsExplanation`, `Character/DT_Character`, `Reaction/DT_ReactionElementTypeData`, `Reaction/DT_ReactionDetailUIData` |
 
+`nte tables --icons apps/desktop/src/assets/game` copies the pictures the app
+shows into the app: characters' faces, their ability icons and the reaction
+icons, with `characters.json` (each character's element, for the reactions).
+
 Every name is resolved through `Localization/en/game.json`
 (`--language` picks another). The files are written one id per line in a
 fixed order, so a patch shows up as a readable diff.
@@ -1796,7 +1888,8 @@ The script (the working tree must be clean):
 
 1. fetches the newest snapshot from the remote `nte-assets` and merges it
    into the subtree as one commit, when there is one;
-2. runs `nte tables`, which rewrites the generated files;
+2. runs `nte tables`, which rewrites the generated files, and
+   `nte tables --icons`, which copies the pictures;
 3. lists what changed in them.
 
 Then look at the diff, rebuild and install the app

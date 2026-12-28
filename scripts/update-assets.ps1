@@ -10,7 +10,9 @@
     1. it fetches the newest snapshot of upstream's main branch and, when
        there is one, merges it into the subtree as one commit;
     2. it runs `nte tables`, which rewrites the tables the app embeds
-       (crates\nte-engine\data\names.json, instances.json, source.json, kits.json);
+       (crates\nte-engine\data\names.json, instances.json, source.json, kits.json),
+       and `nte tables --icons`, which copies the pictures the app shows
+       (apps\desktop\src\assets\game);
     3. it lists what changed in those tables.
 
   The tables are left uncommitted for you to look at. Rebuild and install
@@ -59,12 +61,16 @@ if (-not $SkipFetch) {
 ''
 if ($Nte) { & $Nte tables } else { cargo run --quiet -p nte-cli -- tables }
 if ($LASTEXITCODE -ne 0) { throw 'Generating the tables failed; see the messages above.' }
+$icons = 'apps/desktop/src/assets/game'
+if ($Nte) { & $Nte tables --icons $icons } else { cargo run --quiet -p nte-cli -- tables --icons $icons }
+if ($LASTEXITCODE -ne 0) { throw 'Copying the pictures failed; see the messages above.' }
 
 ''
-$changed = Invoke-Git status --porcelain -- crates/nte-engine/data
+$changed = Invoke-Git status --porcelain -- crates/nte-engine/data $icons
 if ($changed) {
     'Changed tables (git diff --stat):'
-    Invoke-Git --no-pager diff --stat -- crates/nte-engine/data
+    $changed
+    Invoke-Git --no-pager diff --stat -- crates/nte-engine/data $icons
     ''
     'Next: look at the diff, rebuild and install the app, then commit the tables.'
 }

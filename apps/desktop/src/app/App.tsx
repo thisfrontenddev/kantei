@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { Button } from "../components/ui";
 import { isTauri } from "../lib/backend";
 import { combatLabel } from "../lib/combat";
@@ -90,7 +90,7 @@ function Controls() {
   // On until the user says otherwise.
   const overlayVisible = useStore((state) => state.info?.overlay.enabled ?? true);
   const setOverlay = useStore((state) => state.setOverlay);
-  const [captureAll, setCaptureAll] = useState(false);
+  const captureAll = useStore((state) => state.captureAll);
 
   return (
     <div className="flex items-center gap-3">
@@ -102,18 +102,10 @@ function Controls() {
         {overlayVisible ? "Hide overlay" : "Show overlay"}
       </Button>
       <span className="h-5 w-px bg-line" />
-      {!live && (
-        <label
-          className="flex items-center gap-1.5 text-[11px] text-dim"
-          title="Debugging aid: also records traffic from every other program on this network adapter"
-        >
-          <input
-            type="checkbox"
-            checked={captureAll}
-            onChange={(event) => setCaptureAll(event.target.checked)}
-          />
-          Keep all traffic
-        </label>
+      {!live && captureAll && (
+        <span className="text-xs text-dim" title="Switched on in Settings, under Debugging">
+          Keeps every program's traffic
+        </span>
       )}
       {live ? (
         <Button variant="danger" onClick={() => void stopCapture()} disabled={busy}>
@@ -122,7 +114,7 @@ function Controls() {
       ) : (
         <Button
           variant="primary"
-          onClick={() => void startCapture(captureAll)}
+          onClick={() => void startCapture()}
           disabled={busy || !elevated}
           title={elevated ? undefined : "Needs administrator rights"}
         >
@@ -144,13 +136,8 @@ function Notices() {
   const diagnostics = info?.diagnostics;
   return (
     <>
-      {!isTauri && (
-        <p className="shrink-0 border-b border-line bg-raised px-4 py-1.5 text-xs text-dim">
-          Browser preview: the backend is simulated and every number here is made up.
-        </p>
-      )}
       {diagnostics && !diagnostics.elevated && (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-raised px-4 py-1.5 text-xs">
+        <div className="flex shrink-0 items-center justify-between gap-3 mx-4 mb-1 rounded-xl border border-line bg-surface px-4 py-2 text-xs">
           <span>
             <span className="font-medium text-warning">Administrator rights needed.</span>{" "}
             <span className="text-dim">
@@ -166,7 +153,7 @@ function Notices() {
         </div>
       )}
       {diagnostics?.localIpError && (
-        <p className="shrink-0 border-b border-line bg-raised px-4 py-1.5 text-xs text-dim">
+        <p className="shrink-0 mx-4 mb-1 rounded-xl border border-line bg-surface px-4 py-2 text-xs text-dim">
           <span className="font-medium text-warning">No network adapter found.</span>{" "}
           {diagnostics.localIpError}
         </p>
@@ -174,7 +161,7 @@ function Notices() {
       {(error ?? lastError) && (
         <div
           role="alert"
-          className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-raised px-4 py-1.5 text-xs"
+          className="flex shrink-0 items-center justify-between gap-3 mx-4 mb-1 rounded-xl border border-line bg-surface px-4 py-2 text-xs"
         >
           <span>
             <span className="font-medium text-critical">Problem:</span> {error ?? lastError}
@@ -183,6 +170,49 @@ function Notices() {
         </div>
       )}
     </>
+  );
+}
+
+/** The background's lanes, from the top, enough for a 4K window; the one at this place is pink. */
+const PINK_LANE = 1;
+const LANES = Array.from({ length: 15 }, (_, index) => ({
+  top: 107 + index * 220,
+  // As in the game: the pink lane and the one under it are fast, the others slow.
+  seconds: index === PINK_LANE ? 15 : index === PINK_LANE + 1 ? 13 : 33,
+}));
+/** Enough pieces to cross a 4K window with one to spare. */
+const PIECES = [0, 1, 2, 3, 4, 5, 6, 7];
+
+function Bands() {
+  const [focused, setFocused] = useState(() => document.hasFocus());
+  useEffect(() => {
+    const update = () => setFocused(document.hasFocus());
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    return () => {
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+    };
+  }, []);
+  return (
+    <div aria-hidden="true" className={`bands -z-10 ${focused ? "" : "bands-still"}`}>
+      {LANES.map(({ top, seconds }, index) => (
+        <div
+          key={top}
+          className={`${index === PINK_LANE ? "band-pink" : ""} ${index % 2 === 0 ? "band-left" : ""}`}
+          style={{ top, "--seconds": `${seconds}s` } as CSSProperties}
+        >
+          <div className="band-track">
+            {PIECES.map((piece) => (
+              <div key={piece} className="band-piece">
+                <span>KANTEI 鑑定 {"///"}</span>
+                {index === PINK_LANE && <span>鑑</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -201,21 +231,24 @@ export function App() {
   }, [refreshInfo]);
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-4">
+    <div className="relative isolate flex h-full flex-col">
+      <Bands />
+      <header className="flex h-13 shrink-0 items-center justify-between gap-4 px-4">
         <div className="flex items-center gap-5">
-          <h1 className="text-sm font-semibold">
+          <h1 className="text-base font-bold whitespace-nowrap">
             Kantei {version && <span className="text-[11px] font-normal text-dim">v{version}</span>}
           </h1>
-          <nav className="flex gap-1" aria-label="Views">
+          <nav className="flex rounded-full bg-surface p-1" aria-label="Views">
             {VIEWS.map((entry) => (
               <button
                 key={entry.value}
                 type="button"
                 aria-current={view === entry.value ? "page" : undefined}
                 onClick={() => setView(entry.value)}
-                className={`h-7 rounded px-3 text-xs ${
-                  view === entry.value ? "bg-raised text-ink" : "text-dim hover:text-ink"
+                className={`h-7 rounded-full px-3.5 text-[13px] ${
+                  view === entry.value
+                    ? "paper font-semibold text-print"
+                    : "text-dim hover:text-ink"
                 }`}
               >
                 {entry.label}
@@ -223,6 +256,14 @@ export function App() {
             ))}
           </nav>
           <StatusPill />
+          {!isTauri && (
+            <span
+              title="Browser preview: the backend is simulated and every number here is made up."
+              className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs whitespace-nowrap text-dim"
+            >
+              Preview<span className="hidden xl:inline">: made-up data</span>
+            </span>
+          )}
         </div>
         <Controls />
       </header>

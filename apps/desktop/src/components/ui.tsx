@@ -6,11 +6,11 @@ import type { Direction } from "../lib/types";
 type ButtonVariant = "primary" | "danger" | "quiet" | "chosen";
 
 const BUTTON_STYLE: Record<ButtonVariant, string> = {
-  primary: "bg-accent text-white hover:brightness-110",
+  primary: "paper paper-ringed text-print hover:brightness-110",
   danger: "bg-critical text-white hover:brightness-110",
-  quiet: "bg-raised text-ink border border-line hover:border-axis",
+  quiet: "bg-surface text-ink border border-line hover:border-axis",
   // A toggle that is on.
-  chosen: "bg-accent/25 text-ink border border-accent hover:brightness-110",
+  chosen: "paper text-print hover:brightness-110",
 };
 
 export function Button({
@@ -21,7 +21,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`h-7 rounded px-3 text-xs font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40 ${BUTTON_STYLE[variant]} ${className}`}
+      className={`h-7 rounded-full px-3.5 text-xs font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40 ${BUTTON_STYLE[variant]} ${className}`}
       {...props}
     />
   );
@@ -89,13 +89,18 @@ export function SplitButton({
   const part = `h-7 text-xs font-medium whitespace-nowrap ${BUTTON_STYLE.quiet}`;
   return (
     <div ref={root} className="relative flex">
-      <button type="button" className={`${part} rounded-l px-3`} onClick={onClick} title={title}>
+      <button
+        type="button"
+        className={`${part} rounded-l-full pr-2.5 pl-3.5`}
+        onClick={onClick}
+        title={title}
+      >
         {children}
       </button>
       <button
         ref={arrow}
         type="button"
-        className={`${part} -ml-px rounded-r px-1.5`}
+        className={`${part} -ml-px rounded-r-full pr-2.5 pl-1.5`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={menuLabel}
@@ -111,7 +116,7 @@ export function SplitButton({
           ref={menu}
           role="menu"
           aria-label={menuLabel}
-          className="absolute top-full right-0 z-20 mt-1 min-w-full rounded border border-line bg-raised py-1 shadow-lg"
+          className="absolute top-full right-0 z-20 mt-1 min-w-full rounded-lg border border-line bg-raised py-1 shadow-lg"
         >
           {items.map((item) => (
             <button
@@ -146,7 +151,7 @@ export function Panel({
 }) {
   return (
     <section
-      className={`flex min-h-0 flex-col rounded-md border border-line bg-surface ${className}`}
+      className={`flex min-h-0 flex-col rounded-xl border border-line bg-surface ${className}`}
     >
       <header className="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-line px-3">
         <h2 className="truncate text-xs font-semibold text-ink">{title}</h2>
@@ -154,6 +159,62 @@ export function Panel({
       </header>
       {children}
     </section>
+  );
+}
+
+/** A checkbox with its text, drawn like the game's: a ringed dot, pink with a tick when on. */
+export function Checkbox({
+  checked,
+  onChange,
+  children,
+  title,
+}: {
+  checked: boolean;
+  onChange(checked: boolean): void;
+  children: ReactNode;
+  title?: string;
+}) {
+  return (
+    <label
+      className="relative flex cursor-pointer items-center gap-1.5 text-xs whitespace-nowrap"
+      title={title}
+    >
+      <input
+        type="checkbox"
+        className="peer sr-only"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <svg
+        viewBox="0 0 22 22"
+        className="size-5.5 shrink-0 rounded-full peer-focus-visible:outline-2 peer-focus-visible:outline-ink"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <circle
+          cx="11"
+          cy="11"
+          r="9.500"
+          fill="#111"
+          stroke="var(--color-accent-deep)"
+          strokeWidth="2"
+        />
+        <circle cx="11" cy="11" r="6.7" fill={checked ? "var(--color-accent)" : "#6b6b6b"} />
+        {checked && (
+          <>
+            <path d="m7.500 11.200 2.700 2.700L16 7.500" stroke="#111" strokeWidth="4.6" />
+            <path
+              d="m7.500 11.200 2.700 2.700L16 7.500"
+              stroke="var(--color-ink)"
+              strokeWidth="2.200"
+            />
+          </>
+        )}
+      </svg>
+      {children}
+    </label>
   );
 }
 
@@ -205,15 +266,15 @@ export function Segmented<T extends string | number>({
   label: string;
 }) {
   return (
-    <fieldset className="flex overflow-hidden rounded border border-line" aria-label={label}>
+    <fieldset className="flex rounded-full bg-surface p-0.5" aria-label={label}>
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
-          className={`h-6 px-2 text-[11px] ${
-            option.value === value ? "bg-axis text-ink" : "bg-raised text-dim hover:text-ink"
+          className={`h-6 rounded-full px-2.5 text-xs ${
+            option.value === value ? "paper font-medium text-print" : "text-dim hover:text-ink"
           }`}
         >
           {option.label}

@@ -1,7 +1,18 @@
 // The Fights page's figures: a stored fight's timeline broken down by
 // character, attack, enemy and time.
 
-import { amount, breakAmount, clock, perSecond } from "./combatLog";
+import { amount, breakAmount, perSecond } from "./combatLog";
+import {
+  type Hit,
+  isBreakDamage,
+  type ReactionName,
+  reactionOf,
+  SLOT_NAMES,
+  type Slot,
+  slotOf,
+} from "./fightMap";
+import { formatClock } from "./format";
+import { placeLabel } from "./overlay";
 import type {
   BreakTaken,
   FightEntry,
@@ -10,6 +21,7 @@ import type {
   FightView,
   RereadReport,
   ShownVideo,
+  StoredFight,
 } from "./types";
 
 const SECOND = 1_000_000;
@@ -29,11 +41,6 @@ export function rate(fight: FightSummary, damage = fight.damage): number | null 
   return perSecond(view, endUs(fight));
 }
 
-/** A rate as text, with a dash for none. */
-export function rateAmount(value: number | null): string {
-  return value === null ? "–" : amount(value);
-}
-
 /** A share of the whole: `42%`, `<1%`. */
 export function percent(part: number, whole: number): string {
   if (part <= 0 || whole <= 0) return "0%";
@@ -48,6 +55,9 @@ export function playerHits(entries: readonly FightEntry[]): (FightHit & { atUs: 
 
 /** What the game calls the damage, else the section the attacker was in. */
 export function attackName(hit: FightHit): string {
+  const reaction = reactionOf(hit);
+  if (reaction) return reaction;
+  if (isBreakDamage(hit)) return "Break damage";
   return hit.dealtBy ?? hit.after ?? "Unknown attack";
 }
 
@@ -97,24 +107,16 @@ export function critText({ rolled, critical }: Rolls): string {
   return rolled > 0 ? `${Math.round((critical / rolled) * 100)}%` : "–";
 }
 
+/** The same in words that do not make much of a few hits: `6 of 8`, then `64%`. */
+export function critCount(rolls: Rolls): string {
+  if (rolls.rolled === 0 || rolls.rolled >= 20) return critText(rolls);
+  return `${rolls.critical} of ${rolls.rolled}`;
+}
+
 function roll(into: Rolls, hit: FightHit) {
   if (hit.critical === undefined) return;
   into.rolled += 1;
   if (hit.critical) into.critical += 1;
-}
-
-/** Each character's critical hits. */
-export function characterRolls(hits: readonly FightHit[]): Map<string, Rolls> {
-  const rolls = new Map<string, Rolls>();
-  for (const hit of hits) {
-    let its = rolls.get(hit.attacker);
-    if (!its) {
-      its = { rolled: 0, critical: 0 };
-      rolls.set(hit.attacker, its);
-    }
-    roll(its, hit);
-  }
-  return rolls;
 }
 
 /** What a hit did to a Break bar: `Break -0.9 to 68.18 of 70`. */
@@ -127,24 +129,31 @@ export function breakText(bar: BreakTaken): string {
     : `${taken} to ${breakAmount(bar.left)}${of}`;
 }
 
+/** What a skill call did, in the player's words, as far as its section says. */
+export function callText(section: string | null): string {
+  if (!section) return "started something unnamed";
+  if (/^Appear/.test(section)) return "came in";
+  if (section === "DissolveMontage") return "left";
+  if (!/Melee|Branch|Skill|QTE/.test(section)) return `started ${section}`;
+  const slot = slotOf({ effect: null, after: section } as FightHit);
+  const number = /\d+$/.exec(section)?.[0];
+  if (!slot) return `started ${section}`;
+  if (slot === "QTE") return "came in with the Support Skill";
+  const name = /Branch/.test(section) ? "held basic attack" : SLOT_NAMES[slot].toLowerCase();
+  return number ? `used ${name} (${number})` : `used ${name}`;
+}
+
 /** What was taken from Break bars, as a table cell; a dash for nothing. */
 export function breakTakenText(taken: number): string {
   return taken > 0 ? breakAmount(taken) : "–";
 }
 
-/** When an enemy's Break bar was emptied, since the fight's start. */
-export function breakMoments(
-  fight: FightSummary,
-  hits: readonly (FightHit & { atUs: number })[],
-): { atUs: number; target: string }[] {
-  return hits
-    .filter((hit) => hit.breakBar?.emptied)
-    .map((hit) => ({ atUs: Math.max(0, hit.atUs - fight.startedAtUs), target: hit.target }));
-}
-
 export interface AttackRow extends Rolls {
   attacker: string;
   attack: string;
+  /** The ability or the reaction it belongs to, for its picture. */
+  slot: Slot | null;
+  reaction: ReactionName | null;
   damage: number;
   hits: number;
   average: number;
@@ -165,6 +174,8 @@ export function attackRows(hits: readonly FightHit[]): AttackRow[] {
       row = {
         attacker: hit.attacker,
         attack,
+        slot: slotOf(hit),
+        reaction: reactionOf(hit),
         damage: 0,
         hits: 0,
         average: 0,
@@ -256,54 +267,6 @@ export function hiddenSpans(fight: FightSummary, entries: readonly FightEntry[])
   return spans;
 }
 
-/** Widths a chart column can stand for. */
-const BUCKETS_US = [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300].map((s) => s * SECOND);
-/** Most columns a chart draws. */
-const MAX_COLUMNS = 60;
-
-export interface DamageColumn extends Span {
-  /** Damage by character, in the order of `names`. */
-  damage: number[];
-  total: number;
-}
-
-export interface DamageOverTime {
-  bucketUs: number;
-  columns: DamageColumn[];
-}
-
-/** Damage by time and character: `names` gives the characters' order. */
-export function damageOverTime(
-  fight: FightSummary,
-  hits: readonly (FightHit & { atUs: number })[],
-  names: readonly string[],
-): DamageOverTime {
-  // A hit can be confirmed a moment after the fight's end.
-  const lastUs = Math.max(endUs(fight), hits.at(-1)?.atUs ?? 0);
-  const lengthUs = Math.max(1, lastUs - fight.startedAtUs);
-  const bucketUs =
-    BUCKETS_US.find((width) => lengthUs / width <= MAX_COLUMNS) ??
-    Math.ceil(lengthUs / MAX_COLUMNS / SECOND) * SECOND;
-  const columns: DamageColumn[] = Array.from(
-    { length: Math.ceil(lengthUs / bucketUs) },
-    (_, index) => ({
-      fromUs: index * bucketUs,
-      toUs: Math.min(lengthUs, (index + 1) * bucketUs),
-      damage: names.map(() => 0),
-      total: 0,
-    }),
-  );
-  for (const hit of hits) {
-    const index = Math.floor((hit.atUs - fight.startedAtUs) / bucketUs);
-    const column = columns[Math.min(columns.length - 1, Math.max(0, index))];
-    const who = names.indexOf(hit.attacker);
-    if (!column) continue;
-    if (who >= 0) column.damage[who] = (column.damage[who] ?? 0) + hit.damage;
-    column.total += hit.damage;
-  }
-  return { bucketUs, columns };
-}
-
 /** Round times for an axis of `lengthUs`, from 0, at most `most` steps apart. */
 export function timeTicks(lengthUs: number, most = 8): number[] {
   const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600].map((s) => s * SECOND);
@@ -311,12 +274,6 @@ export function timeTicks(lengthUs: number, most = 8): number[] {
   const ticks: number[] = [];
   for (let at = 0; at <= lengthUs; at += step) ticks.push(at);
   return ticks;
-}
-
-/** A length of a few seconds: `0.5 s`, `2 s`. */
-export function secondsText(us: number): string {
-  const seconds = us / SECOND;
-  return `${Number(seconds.toFixed(2))} s`;
 }
 
 export type TimelineFilter = "all" | "input" | "skill" | "hit";
@@ -335,10 +292,116 @@ export function lineAt(lines: readonly FightEntry[], atUs: number): number {
   return index < 0 ? Math.max(0, lines.length - 1) : index;
 }
 
-/** The enemy that took the most, and how many more there were. */
-export function mainEnemy(fight: FightSummary): { name: string; others: number } | null {
-  const [first, ...others] = fight.enemies;
-  return first ? { name: first.name, others: others.length } : null;
+/** The place's own name, for a place that has one; the open world has none. */
+function named(fight: FightSummary): string | null {
+  const { place } = fight;
+  if (!place || place.kind === "openWorld") return null;
+  return place.name || placeLabel({ place, sinceUs: 0 });
+}
+
+/** A moment of a fight: `0:31.4`. */
+export function moment(us: number): string {
+  const tenths = Math.max(0, Math.round(us / 100_000));
+  const seconds = String(Math.floor((tenths / 10) % 60)).padStart(2, "0");
+  return `${Math.floor(tenths / 600)}:${seconds}.${tenths % 10}`;
+}
+
+/** When a fight was, short: `Today 08:09`, `25 Dec 21:14`. */
+export function whenText(atUs: number, nowUs: number): string {
+  const day = dayLabel(atUs, nowUs);
+  const year = String(new Date(nowUs / 1_000).getFullYear());
+  // "Friday, 25 December 2026" -> "25 Dec"
+  const short = day
+    .replace(/^\w+, /, "")
+    .replace(` ${year}`, "")
+    .replace(/^(\d+ [A-Z][a-z]{2})[a-z]*/, "$1");
+  return `${short} ${formatClock(atUs).slice(0, 5)}`;
+}
+
+/** What to call a fight in a list: its one enemy, or where its many were. */
+export function fightName(fight: FightSummary): string {
+  const count = fight.enemies.length;
+  if (count === 0) return "No damage dealt";
+  if (count === 1) return fight.enemies[0]?.name ?? "";
+  return named(fight) ?? `${count} enemies`;
+}
+
+/** How a fight went, in one line: `Nestbound Bird defeated in 1m 08s`. */
+export function outcome(fight: FightSummary, length: string): string {
+  const count = fight.enemies.length;
+  const defeated = fight.enemies.filter((enemy) => enemy.defeated).length;
+  const when = fight.endedAtUs === null ? ", end not seen" : ` in ${length}`;
+  if (count === 0) return `No damage dealt${when}`;
+  if (count === 1) {
+    const name = fight.enemies[0]?.name ?? "";
+    return defeated === 1 ? `${name} defeated${when}` : `${name} not defeated${when}`;
+  }
+  const place = named(fight);
+  const which =
+    defeated < count ? `${defeated} of ${count}` : count === 2 ? "both" : `all ${count}`;
+  if (defeated === 0)
+    return `${place ? `${place}: ` : ""}none of ${count} enemies defeated${when}`.replace(
+      /^n/,
+      "N",
+    );
+  const all = `${which} enemies defeated${when}`;
+  return place ? `${place}: ${all}` : `${all[0]?.toUpperCase()}${all.slice(1)}`;
+}
+
+/** What two fights must share to be compared: where they were, or whom they were against. */
+function matchOf(fight: FightSummary): string | null {
+  const { place, enemies } = fight;
+  if (enemies.length === 0) return null;
+  if (enemies.length === 1) return `enemy ${enemies[0]?.name}`;
+  if (place && place.kind !== "openWorld") return `place ${JSON.stringify(place)}`;
+  return `enemies ${enemies
+    .map((enemy) => enemy.name.replace(/ \d+$/, ""))
+    .sort()
+    .join("\n")}`;
+}
+
+export interface Compared {
+  id: number;
+  startedAtUs: number;
+  rate: number;
+}
+
+/** The other stored fights like this one, best rate first. */
+export function fightsLike(
+  fight: FightSummary,
+  id: number,
+  stored: readonly StoredFight[],
+): Compared[] {
+  const match = matchOf(fight);
+  if (match === null) return [];
+  return stored
+    .filter((one) => one.id !== id && matchOf(one.fight) === match)
+    .flatMap((one) => {
+      const its = rate(one.fight);
+      return its === null ? [] : [{ id: one.id, startedAtUs: one.fight.startedAtUs, rate: its }];
+    })
+    .sort((a, b) => b.rate - a.rate);
+}
+
+/** How a fight's rate does next to the others like it. */
+export function verdict(own: number | null, others: readonly Compared[]): string | null {
+  if (own === null) return null;
+  const best = others[0];
+  if (!best) return "Your first stored fight like this one";
+  const count = others.length + 1;
+  const apart = Math.round(Math.abs(own / best.rate - 1) * 100);
+  const by = apart === 0 ? "level with" : `${apart}% ${own > best.rate ? "above" : "below"}`;
+  return own > best.rate
+    ? `Your best of ${count} fights like this one, ${by} the next best`
+    : `${by[0]?.toUpperCase()}${by.slice(1)} your best of ${count} fights like this one`;
+}
+
+/** What the player's characters took from enemies. */
+export function damageTaken(entries: readonly FightEntry[], team: readonly string[]) {
+  const taken = entries
+    .filter((entry): entry is Hit => entry.kind === "hit")
+    .filter((hit) => !hit.byPlayer && team.includes(hit.target));
+  return { damage: taken.reduce((sum, hit) => sum + hit.damage, 0), hits: taken.length };
 }
 
 /** The local day a fight was on: `Today`, `Yesterday` or the date with its weekday. */
@@ -380,10 +443,4 @@ export function rereadAllText(report: RereadReport): string {
   const read = `${count(report.read.length, "fight")} read again, ${amount(changed)} with other figures than before.`;
   if (report.failed.length === 0) return read;
   return `${read} ${amount(report.failed.length)} left as they were.`;
-}
-
-/** `0:12` for a chart's axis and tooltip, with tenths for a fight of seconds. */
-export function chartTime(us: number, bucketUs: number): string {
-  if (bucketUs >= SECOND) return clock(us);
-  return `${clock(us)}.${String(Math.floor((us % SECOND) / 10_000)).padStart(2, "0")}`;
 }

@@ -244,6 +244,10 @@ pub struct Claim {
     /// the hit. The game rolls it for Break damage too, whose damage does
     /// not depend on it.
     pub critical_factor: Option<f32>,
+    /// The element of the damage, by the game's number, from the same
+    /// calculation. It is the element this hit really had: some effects take
+    /// theirs from what set them off.
+    pub element: Option<u32>,
 }
 
 /// The parts of a client's hit report that are decoded: its request number,
@@ -436,6 +440,7 @@ pub fn parse_report(data: &[u8], start: usize, bits: usize) -> Option<HitReport>
                     health_before,
                     max_health,
                     critical_factor: None,
+                    element: None,
                 });
                 at += 3 * KEYED_BITS;
                 starts.push(at);
@@ -446,8 +451,10 @@ pub fn parse_report(data: &[u8], start: usize, bits: usize) -> Option<HitReport>
     for (index, claim) in claims.iter_mut().enumerate() {
         // A hit's calculation comes before the next hit.
         let until = starts.get(index + 1).copied().unwrap_or(end);
-        claim.critical_factor = (starts[index]..until)
-            .find_map(|at| critical_factor_at(data, at, until, claim.damage.to_bits()));
+        let found = (starts[index]..until)
+            .find_map(|at| calculation_at(data, at, until, claim.damage.to_bits()));
+        claim.critical_factor = found.map(|calculation| calculation.critical_factor);
+        claim.element = found.map(|calculation| calculation.element);
     }
     let effects = report_effects(data, start + REPORT_TYPE_BIT, end);
     Some(HitReport {
@@ -467,11 +474,22 @@ const MAX_ELEMENT: u32 = 16;
 /// The number that ends a calculation is below this.
 const MAX_ROLL: u32 = 1 << 15;
 
-/// The critical factor of the calculation at bit `at`, when one that gives
-/// `damage` (as bits of an `f32`) is there and ends by bit `end`.
-fn critical_factor_at(data: &[u8], at: usize, end: usize, damage: u32) -> Option<f32> {
+/// What is kept of a calculation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Calculation {
+    element: u32,
+    critical_factor: f32,
+}
+
+/// The calculation at bit `at`, when one that gives `damage` (as bits of an
+/// `f32`) is there and ends by bit `end`.
+fn calculation_at(data: &[u8], at: usize, end: usize, damage: u32) -> Option<Calculation> {
     let mut reader = Reader::new(data, at, end.checked_sub(at)?)?;
-    if reader.u32()? != damage || reader.u32()? >= MAX_ELEMENT {
+    if reader.u32()? != damage {
+        return None;
+    }
+    let element = reader.u32()?;
+    if element >= MAX_ELEMENT {
         return None;
     }
     let base = reader.f32()?;
@@ -485,7 +503,10 @@ fn critical_factor_at(data: &[u8], at: usize, end: usize, damage: u32) -> Option
             return None;
         }
     }
-    (reader.u32()? < MAX_ROLL).then_some(factors[0])
+    (reader.u32()? < MAX_ROLL).then_some(Calculation {
+        element,
+        critical_factor: factors[0],
+    })
 }
 
 /// The largest effect number taken for one; the game's table ends below
@@ -818,7 +839,7 @@ pub fn synth_report(report: &HitReport) -> (Vec<u8>, usize) {
         if let Some(critical) = claim.critical_factor {
             writer.write_bits(0x15, 5);
             writer.write_u32(claim.damage.to_bits());
-            writer.write_u32(3);
+            writer.write_u32(claim.element.unwrap_or(3));
             writer.write_u32((claim.damage / critical).to_bits());
             writer.write_u32(0);
             for factor in [critical, 1.0, 1.0, 1.0, 1.0, 1.0] {
@@ -1065,6 +1086,7 @@ mod tests {
             health_before: 2.0,
             max_health: 3.0,
             critical_factor: None,
+            element: None,
         };
         let mut report = HitReport {
             request: 7,
@@ -1106,7 +1128,9 @@ mod tests {
             (TEN_TICKS, 484.0, 1.0),
         ] {
             let data = bytes(hex);
-            let read = |at, end, damage: f32| critical_factor_at(&data, at, end, damage.to_bits());
+            let read = |at, end, damage: f32| {
+                calculation_at(&data, at, end, damage.to_bits()).map(|found| found.critical_factor)
+            };
             let found = read(5, 357, damage).expect("a calculation");
             assert!((found - factor).abs() < 1e-5);
             // Not a bit off, not cut short, not for another damage.
@@ -1123,6 +1147,7 @@ mod tests {
             health_before: 900.0,
             max_health: 1000.0,
             critical_factor,
+            element: critical_factor.map(|_| 5),
         };
         // Equal damage: only the place tells the calculations apart, and
         // the second hit's is not taken for the first's.
@@ -1146,12 +1171,14 @@ mod tests {
                     health_before: 552_091.0,
                     max_health: 564_229.0,
                     critical_factor: None,
+                    element: None,
                 },
                 Claim {
                     damage: 49.0,
                     health_before: 30_755.0,
                     max_health: 34_240.0,
                     critical_factor: None,
+                    element: None,
                 },
             ],
         };
@@ -1212,6 +1239,7 @@ mod tests {
                 health_before: 2.0,
                 max_health: 3.0,
                 critical_factor: None,
+                element: None,
             }],
         };
         let (arguments, bits) = synth_report(&report);

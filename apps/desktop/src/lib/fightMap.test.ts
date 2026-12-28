@@ -1,0 +1,271 @@
+import { describe, expect, it } from "vitest";
+import {
+  breaksOf,
+  castsOf,
+  discords,
+  endText,
+  type Hit,
+  longestWait,
+  quietSwitches,
+  quietText,
+  reactionBetween,
+  reactionOf,
+  reactionsOf,
+  slotOf,
+  stopsOf,
+  turnsOf,
+  typesText,
+} from "./fightMap";
+import { elementColor, elementIcon, teamColors } from "./pictures";
+import type { FightEntry, FightSummary } from "./types";
+
+const S = 1_000_000;
+const END = 100 * S;
+const FIGHT = { startedAtUs: 0, endedAtUs: END } as FightSummary;
+const ELEMENTS: Record<string, string> = {
+  Zankou: "Incantation",
+  Daffodill: "Chaos",
+  Blackbird: "Psyche",
+  Nitsa: "Cosmos",
+};
+const element = (name: string) => ELEMENTS[name] ?? null;
+
+function hit(at: number, overrides: Partial<Hit> = {}): Hit {
+  return {
+    atUs: at * S,
+    kind: "hit",
+    attacker: "Zankou",
+    target: "Bird",
+    damage: 100,
+    effect: "GE_Player_Zankou_Melee1_Damage",
+    dealtBy: "Wildfire",
+    after: null,
+    defeated: false,
+    byPlayer: true,
+    ...overrides,
+  };
+}
+
+const call = (at: number, character: string, section: string, ability: string | null = null) =>
+  ({ atUs: at * S, kind: "skill", character, section, ability }) as FightEntry;
+
+const scorch = (at: number, damage = 5) =>
+  hit(at, { effect: "Buff_Reaction_5_new_1036", element: 3, damage });
+const nova = (at: number) =>
+  hit(at, { effect: "Buff_Reaction_4_new", element: 7, attacker: "Blackbird", damage: 50 });
+const run = (entries: FightEntry[], hits: Hit[]) =>
+  reactionsOf(turnsOf(FIGHT, entries, END), hits, element, END);
+
+describe("abilities", () => {
+  it("come from the ability, else the effect, else the section", () => {
+    expect(slotOf(hit(0, { ability: "GA_Zankou_Skill" }))).toBe("Skill");
+    expect(slotOf(hit(0, { effect: "GE_Player_Zankou_DotUltraDamage" }))).toBe("UltraSkill");
+    expect(slotOf(hit(0, { effect: "GE_Player_Zankou_Branch1_Damage" }))).toBe("Melee");
+    expect(slotOf(hit(0, { effect: null, after: "QTE" }))).toBe("QTE");
+    expect(slotOf(hit(0, { effect: null }))).toBeNull();
+  });
+
+  it("are none for reactions and Break damage", () => {
+    expect(slotOf(scorch(0))).toBeNull();
+    expect(slotOf(hit(0, { effect: "Buff_Tenacity_damage" }))).toBeNull();
+  });
+});
+
+describe("who is on the field", () => {
+  it("changes when another character starts something", () => {
+    const turns = turnsOf(FIGHT, [call(1, "Zankou", "Melee1"), call(10, "Nitsa", "Melee1")], END);
+    expect(turns).toEqual([
+      { who: "Zankou", fromUs: 0, toUs: 10 * S, support: false },
+      { who: "Nitsa", fromUs: 10 * S, toUs: END, support: false },
+    ]);
+  });
+
+  it("ignores the one that leaves, its late calls, and help from off the field", () => {
+    const turns = turnsOf(
+      FIGHT,
+      [
+        call(1, "Zankou", "Melee1"),
+        call(10, "Daffodill", "QTE", "GA_Daffodill_QTE"),
+        call(10.2, "Zankou", "Melee2"),
+        call(12, "Zankou", "DissolveMontage"),
+        call(15, "Elyms", "SkillB", "GA_Elyms_XieTongSkillB"),
+      ],
+      END,
+    );
+    expect(turns.map((turn) => [turn.who, turn.support])).toEqual([
+      ["Zankou", false],
+      ["Daffodill", true],
+    ]);
+  });
+
+  it("falls back on whom the game reported hits under", () => {
+    const hits = [hit(1), hit(5, { attacker: "Blackbird", reportedBy: "Zankou" })];
+    expect(turnsOf(FIGHT, hits, END).map((turn) => turn.who)).toEqual(["Zankou"]);
+  });
+});
+
+describe("reactions", () => {
+  it("are the same for two elements whichever comes first", () => {
+    expect(reactionBetween("Incantation", "Chaos")).toBe("Scorch");
+    expect(reactionBetween("Chaos", "Incantation")).toBe("Scorch");
+    expect(reactionBetween("Chaos", "Chaos")).toBeNull();
+    expect(reactionBetween("Chaos", null)).toBeNull();
+    expect(reactionOf({ effect: "GE_ActorReaction_1_1019_Damage" })).toBe("Blossom");
+  });
+
+  it("keep their direction, their hits and how they ended", () => {
+    const hits = Array.from({ length: 15 }, (_, index) => scorch(11 + index));
+    const [one, ...more] = run([call(1, "Zankou", "Melee1"), call(10, "Daffodill", "QTE")], hits);
+    expect(more).toEqual([]);
+    expect(one).toMatchObject({
+      name: "Scorch",
+      fromUs: 10 * S,
+      toUs: 25 * S,
+      switch: { from: "Zankou", to: "Daffodill" },
+      sure: true,
+      damage: 75,
+      length: "seen",
+    });
+    if (one) expect(endText(one, END)).toBe("Ran out after 15 s");
+    expect(typesText(one?.hits ?? [])).toBe("Incantation");
+  });
+
+  it("take their length from the game's text when they deal no damage", () => {
+    const [one] = run([call(1, "Daffodill", "Melee1"), call(10, "Blackbird", "QTE")], []);
+    expect(one).toMatchObject({ name: "Nova", toUs: 15 * S, length: "text", damage: 0 });
+  });
+
+  it("need their damage to be seen after a switch without a Support Skill", () => {
+    const entries = [call(1, "Daffodill", "Melee1"), call(10, "Zankou", "Appear")];
+    expect(run(entries, [])).toEqual([]);
+    expect(run(entries, [scorch(11)])).toMatchObject([
+      { switch: { from: "Daffodill", to: "Zankou" }, sure: false },
+    ]);
+  });
+
+  it("say when no switch was seen", () => {
+    expect(run([call(1, "Zankou", "Melee1")], [scorch(40)])).toMatchObject([
+      { fromUs: 40 * S, switch: null },
+    ]);
+  });
+
+  it("count two bursts of Nova as two", () => {
+    const entries = [call(1, "Daffodill", "Melee1"), call(10, "Blackbird", "QTE")];
+    const both = run(entries, [nova(15), nova(15.1), nova(20)]);
+    expect(both.map((one) => one.hits.length)).toEqual([2, 1]);
+  });
+
+  it("make Discord while Nova and Scorch are both on", () => {
+    const entries = [
+      call(1, "Zankou", "Melee1"),
+      call(10, "Daffodill", "QTE"),
+      call(18, "Blackbird", "QTE"),
+    ];
+    const hits = [...Array.from({ length: 15 }, (_, index) => scorch(11 + index)), nova(23)];
+    expect(discords(run(entries, hits))).toEqual([{ fromUs: 18 * S, toUs: 23 * S }]);
+  });
+});
+
+describe("the map", () => {
+  it("accounts for every point of damage", () => {
+    const hits = [
+      hit(1),
+      hit(1.5),
+      hit(9),
+      scorch(10, 7),
+      hit(12, { effect: "Buff_Tenacity_damage", damage: 900 }),
+      nova(14),
+    ];
+    const sum = (all: { damage: number }[]) => all.reduce((total, one) => total + one.damage, 0);
+    expect(sum(castsOf(hits)) + sum(breaksOf(hits)) + sum(run([], hits))).toBe(sum(hits));
+  });
+
+  it("starts a new cast after a pause and for another attack", () => {
+    const hits = [hit(1), hit(1.5), hit(4), hit(4.2, { dealtBy: "Moonfall" })];
+    expect(castsOf(hits).map((cast) => cast.hits.length)).toEqual([2, 1, 1]);
+  });
+
+  it("joins circles that would cover each other, and loses nothing", () => {
+    const casts = castsOf([hit(1), hit(3), hit(50)]);
+    const stops = stopsOf(casts, 100, (atUs) => (atUs / S) * 5);
+    expect(stops.map((stop) => stop.casts.length)).toEqual([2, 1]);
+    expect(stops.map((stop) => stop.damage)).toEqual([200, 100]);
+  });
+
+  it("joins an emptied Break bar with the damage that follows", () => {
+    const emptied = { taken: 1, hits: 1, left: 0, max: 40, emptied: true };
+    const hits = [
+      hit(5, { breakBar: emptied }),
+      hit(5.4, { effect: "Buff_Tenacity_damage", damage: 900 }),
+      hit(30, { breakBar: emptied }),
+    ];
+    expect(breaksOf(hits)).toEqual([
+      { atUs: 5 * S, targets: ["Bird"], damage: 900, by: ["Zankou"] },
+      { atUs: 30 * S, targets: ["Bird"], damage: 0, by: [] },
+    ]);
+  });
+
+  it("leaves cutscenes out of the longest wait", () => {
+    const hits = [hit(1), hit(11), hit(16)];
+    const hidden = [{ fromUs: 2 * S, toUs: 9 * S }];
+    expect(longestWait(hits, hidden, 0)).toEqual({ fromUs: 11 * S, lengthUs: 5 * S });
+    expect(longestWait([hit(1)], [], 0)).toBeNull();
+  });
+});
+
+describe("switches that set nothing off", () => {
+  const who = { Zankou: "Incantation", Daffodill: "Chaos", Blackbird: "Psyche", Nitsa: "Psyche" };
+  const element = (name: string) => (who as Record<string, string>)[name] ?? null;
+  const turn = (who: string, from: number, to: number, support = false) => ({
+    who,
+    fromUs: from * S,
+    toUs: to * S,
+    support,
+  });
+
+  it("are told apart from the ones that did, with the reason", () => {
+    const turns = [
+      turn("Zankou", 0, 10),
+      turn("Daffodill", 10, 20, true),
+      turn("Blackbird", 20, 30),
+      turn("Nitsa", 30, 40),
+      turn("Zankou", 40, 50),
+    ];
+    const reactions = reactionsOf(turns, [], element, 50 * S);
+    expect(reactions.map((one) => one.name)).toEqual(["Scorch"]);
+    const quiet = quietSwitches(turns, reactions, element);
+    expect(quiet.map((one) => [one.atUs / S, one.could])).toEqual([
+      [20, "Nova"],
+      [30, null],
+      [40, null],
+    ]);
+    const why = quiet.map((one) => quietText(one, element));
+    expect(why[0]).toContain("Chaos and Psyche make Nova, but it did not come");
+    expect(why[1]).toBe("Both are Psyche. Two of the same element do not react.");
+    expect(why[2]).toBe("Psyche and Incantation do not react with each other.");
+  });
+});
+
+describe("colours", () => {
+  it("are the element's", () => {
+    const colors = teamColors(["Zankou", "Daffodill", "Blackbird"]);
+    expect(colors.get("Zankou")).toBe(elementColor("Incantation"));
+    expect(colors.get("Daffodill")).toBe(elementColor("Chaos"));
+    expect(colors.get("Blackbird")).toBe(elementColor("Psyche"));
+  });
+
+  it("are shades for characters who share an element", () => {
+    const colors = teamColors(["Nitsa", "Blackbird", "Zankou"]);
+    expect(colors.get("Blackbird")).toBe(elementColor("Psyche"));
+    expect(new Set(colors.values()).size).toBe(3);
+    // Whatever the order they come in.
+    expect(teamColors(["Blackbird", "Zankou", "Nitsa"])).toEqual(colors);
+  });
+
+  it("have a sign for every element a character has", () => {
+    for (const element of ["Cosmos", "Anima", "Incantation", "Chaos", "Psyche", "Lakshana"]) {
+      expect(elementIcon(element), element).not.toBeNull();
+    }
+    expect(elementIcon("Mental")).toBeNull();
+  });
+});
