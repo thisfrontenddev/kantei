@@ -94,21 +94,26 @@ describe("a fight's rate", () => {
 
 describe("fights that cannot be read", () => {
   it("are counted in one line, and not mentioned when there are none", () => {
-    expect(unreadableText(0)).toBeNull();
-    expect(unreadableText(1)).toBe(
+    expect(unreadableText(0, 0)).toBeNull();
+    expect(unreadableText(1, 0)).toBe(
       "1 stored fight cannot be read and is not in this list. It is kept as it is.",
     );
-    expect(unreadableText(12)).toContain("12 stored fights cannot be read");
+    expect(unreadableText(12, 0)).toContain("12 stored fights cannot be read");
+  });
+
+  it("say that videos are kept for a locked one", () => {
+    expect(unreadableText(1, 1)).toContain("old videos that could be its are not deleted");
+    expect(unreadableText(3, 1)).toContain("belong to a locked one are not deleted");
   });
 });
 
 describe("what an old record lacks", () => {
   it("is said, with what can be done about it", () => {
     expect(lacksText([hit(1), hit(2)], true)).toBe(
-      'Stored by an older version, without critical hits, Break data, or the ability and element of its hits. "Read again" gets them from its capture.',
+      'This fight\'s record has no critical hits, Break data, abilities or elements. If an older version stored it, "Read again" can add them.',
     );
     expect(lacksText([hit(1), hit(2, { critical: false })], false)).toBe(
-      "Stored by an older version, without the ability and element of its hits. Its capture is not there any more, so they cannot be added.",
+      "This fight's record has no ability or element of its hits. Its capture is not there any more, so they cannot be added.",
     );
   });
 

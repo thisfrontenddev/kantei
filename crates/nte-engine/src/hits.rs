@@ -1178,6 +1178,18 @@ mod tests {
         let left = update(&[(BREAK_LEFT, number(48.0))]);
         let bar = bars.update(hit.at_us, &left).unwrap().unwrap().break_bar;
         assert_eq!(bar.unwrap().taken, Some(1.5));
+
+        // Misread values: a record with one could not be read back.
+        for wrong in [f32::NAN, f32::NEG_INFINITY] {
+            hit.at_us += SECOND;
+            bars.hit(&hit);
+            let update = update(&[(BREAK_LEFT, number(wrong)), (BREAK_MAX, number(wrong))]);
+            assert_eq!(bars.update(hit.at_us, &update), Ok(None));
+        }
+        let left = update(&[(BREAK_LEFT, number(47.0))]);
+        let bar = bars.update(hit.at_us, &left).unwrap().unwrap().break_bar;
+        let bar = bar.unwrap();
+        assert_eq!((bar.taken, bar.max), (Some(1.0), Some(50.0)));
     }
 
     #[test]
