@@ -16,7 +16,7 @@ use nte_protocol::attributes::{
     AttributeUpdate, BREAK_LEFT, BREAK_MAX, BREAK_MAX_NOW, BROKEN, MAX_HEALTH,
 };
 use nte_protocol::hits::Unit;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
 use crate::hits::Hit;
@@ -44,6 +44,24 @@ pub struct BreakBar {
     pub max: Option<f32>,
     /// The bar was emptied: the target is Broken from here on.
     pub emptied: bool,
+}
+
+/// Read what a stored hit says of the Break bar. A bar without a value for
+/// `left` was written from a number JSON cannot hold: it says nothing, and
+/// must not keep the fight from opening.
+pub(crate) fn stored_bar<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<BreakBar>, D::Error> {
+    let bar = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match bar {
+        Some(bar) if bar.get("left").is_some_and(|left| !left.is_null()) => {
+            serde_json::from_value(bar)
+                .map(Some)
+                .map_err(serde::de::Error::custom)
+        }
+        Some(bar) if bar.get("left").is_none() => Err(serde::de::Error::missing_field("left")),
+        _ => Ok(None),
+    }
 }
 
 #[derive(Default)]
@@ -77,10 +95,11 @@ impl BreakBars {
     /// [`Hit::break_bar`], when the bar went down after one; `Err` when it
     /// went down after none.
     pub fn update(&mut self, at_us: i64, update: &AttributeUpdate) -> Result<Option<Hit>, ()> {
-        let left = update.number(BREAK_LEFT);
-        let max = update
-            .number(BREAK_MAX_NOW)
-            .or_else(|| update.number(BREAK_MAX));
+        // JSON has no word for NaN and infinity: a record with one could not
+        // be read back.
+        let number = |key| update.number(key).filter(|value| value.is_finite());
+        let left = number(BREAK_LEFT);
+        let max = number(BREAK_MAX_NOW).or_else(|| number(BREAK_MAX));
         let broken = update.byte(BROKEN).map(|byte| byte != 0);
         if left.is_none() && max.is_none() && broken.is_none() {
             return Ok(None);

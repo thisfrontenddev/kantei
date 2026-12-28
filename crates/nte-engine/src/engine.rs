@@ -260,8 +260,10 @@ impl Engine {
         }
     }
 
-    /// Lock a fight, so its video is kept, or unlock it.
+    /// Lock a fight, so its video is kept, or unlock it. An error means that
+    /// nothing was changed: a fight that cannot be read is refused first.
     pub fn set_fight_locked(&self, id: i64, locked: bool) -> Result<FightDetail, EngineError> {
+        self.fight(id)?;
         fights::set_locked(&self.store, id, locked)?;
         self.fight(id)
     }

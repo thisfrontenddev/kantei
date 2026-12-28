@@ -88,9 +88,8 @@ pub fn enemies(entries: &[Entry]) -> Vec<EnemyTaken> {
 }
 
 /// A fight's record without its timeline: [`FightLog`] less its entries,
-/// plus `enemies`. The database keeps it as JSON (`fight.summary`), so the
-/// rule for its fields is the one of [`crate::combat_log`]: older records
-/// lack what was added after them, and still have to be read.
+/// plus `enemies`. The database keeps it as JSON (`fight.summary`): older
+/// records lack what was added after them, and still have to be read.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct FightSummary {
@@ -104,7 +103,8 @@ pub struct FightSummary {
     pub hits: u32,
     pub damage: i64,
     pub dealt: Vec<Dealt>,
-    /// See [`FightLog::paused_us`] and [`FightLog::paused_since_us`].
+    /// How long the game hid its interface during the fight, hides that
+    /// have ended only; and since when it is hidden, while it is.
     #[serde(default)]
     pub paused_us: i64,
     pub paused_since_us: Option<i64>,
@@ -112,10 +112,11 @@ pub struct FightSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub video: Option<String>,
-    /// See [`FightLog::first_hit_us`]. `None` with damage dealt is a record
-    /// from before this was kept.
+    /// The first hit by one of the player's characters: damage per second
+    /// counts from here. `None` with damage dealt is a record from before
+    /// this was kept.
     pub first_hit_us: Option<i64>,
-    /// See [`FightLog::paused_before_hit_us`].
+    /// The part of `paused_us` from before that hit.
     #[serde(default)]
     pub paused_before_hit_us: i64,
     /// Lines lost from the front of a very long fight.
@@ -191,6 +192,9 @@ pub struct FightList {
     /// How many were left out of this list because their record cannot be
     /// read. They are counted in `total`, and stay stored as they are.
     pub unreadable: u32,
+    /// How many of those are locked: the clean-up keeps the videos that could
+    /// be theirs.
+    pub unreadable_locked: u32,
     pub fights: Vec<StoredFight>,
 }
 
@@ -432,13 +436,15 @@ pub(crate) fn list(
         return Ok(None);
     }
     let mut fights = Vec::new();
-    let mut unreadable = 0;
+    let (mut unreadable, mut unreadable_locked) = (0, 0);
     for row in store.fights(limit)? {
+        let locked = row.locked;
         match stored(row) {
             Ok(fight) => fights.push(fight),
             Err(error) => {
                 tracing::warn!("left out of the list of fights: {error}");
                 unreadable += 1;
+                unreadable_locked += u32::from(locked);
             }
         }
     }
@@ -446,23 +452,27 @@ pub(crate) fn list(
         revision,
         total,
         unreadable,
+        unreadable_locked,
         fights,
     }))
+}
+
+/// Whether a stored name is a plain file name of a video, as the app writes it.
+fn is_video_name(name: &str) -> bool {
+    let name = Path::new(name);
+    let mut parts = name.components();
+    let plain = matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none();
+    plain
+        && name
+            .extension()
+            .is_some_and(|extension| extension == "mp4" || extension == "mkv")
 }
 
 /// A fight's video, when it has one and the file is there. The name comes
 /// from the database: only a plain file name in the recordings folder is
 /// taken.
 fn video_path(recordings: &Path, video: Option<&str>) -> Option<PathBuf> {
-    let name = Path::new(video?);
-    let mut parts = name.components();
-    let plain = matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none();
-    let is_video = name
-        .extension()
-        .is_some_and(|extension| extension == "mp4" || extension == "mkv");
-    if !(plain && is_video) {
-        return None;
-    }
+    let name = video.filter(|name| is_video_name(name))?;
     // A recording is a Matroska file until it is finished, and those of
     // older builds stay so until they are asked for; see [`crate::share`].
     ["mp4", "mkv"]
@@ -522,6 +532,10 @@ pub(crate) fn video_usage(recordings: &Path) -> (u32, u64) {
         })
 }
 
+/// Fights with a video they may share start at most this far apart: the
+/// longest video, and a minute for ffmpeg to start and stop.
+const SHARED_WITHIN_US: u64 = (MAX_SECONDS as u64 + 60) * 1_000_000;
+
 /// The videos of the locked fights, by [`share::stem`]: a lock holds the video
 /// in either format and its small copy.
 ///
@@ -544,17 +558,20 @@ impl Held {
             // may still have it.
             let video = serde_json::from_str::<Value>(&row.summary)
                 .ok()
-                .and_then(|fight| Some(share::stem(fight["video"].as_str()?).to_owned()));
+                .and_then(|fight| Some(fight["video"].as_str()?.to_owned()))
+                .filter(|name| is_video_name(name))
+                .map(|name| share::stem(&name).to_owned());
             let (id, locked, started_at_us) = (row.id, row.locked, row.started_at_us);
             match video {
                 Some(video) if locked => drop(named.insert(video)),
                 Some(video) => others.push((started_at_us, video)),
                 // A record in order that names no video has none.
                 None if locked => {
-                    if let Err(error) = stored(row) {
+                    let has_none = stored(row).is_ok_and(|fight| fight.fight.video.is_none());
+                    if !has_none {
                         tracing::warn!(
-                            "fight {id} is locked and its video is not known, so videos that \
-                             could be it are kept: {error}"
+                            "fight {id} is locked and its video is not known: videos that \
+                             could be it are kept"
                         );
                         unknown.push(started_at_us);
                     }
@@ -565,7 +582,7 @@ impl Held {
         let near = |at_us: i64| {
             unknown
                 .iter()
-                .any(|lost| at_us.abs_diff(*lost) <= u64::from(MAX_SECONDS) * 1_000_000)
+                .any(|lost| at_us.abs_diff(*lost) <= SHARED_WITHIN_US)
         };
         let only_others = (!unknown.is_empty()).then(|| {
             let near_ones: HashSet<&String> = others
@@ -1331,6 +1348,13 @@ mod tests {
         let ids: Vec<_> = list.fights.iter().map(|fight| fight.id).collect();
         assert_eq!(ids, [last, first]);
         assert_eq!((list.total, list.unreadable), (3, 1));
+        assert_eq!(list.unreadable_locked, 0);
+        // It cannot be locked: nothing is changed when that is refused.
+        assert!(engine.set_fight_locked(bad, true).is_err());
+        assert!(!directory.store().fight(bad).unwrap().unwrap().0.locked);
+        directory.store().set_fight_locked(bad, true, 9).unwrap();
+        let list = engine.fights(10, None).unwrap().unwrap();
+        assert_eq!((list.unreadable, list.unreadable_locked), (1, 1));
         // Only the fights looked at are counted.
         let list = engine.fights(1, None).unwrap().unwrap();
         assert_eq!((list.total, list.unreadable), (3, 0));
@@ -1399,7 +1423,11 @@ mod tests {
         let all = ["fight-day0.mp4", "fight-day1.mp4", "fight-day2.mp4"];
 
         // Its video cannot be told: what no other fight names is kept.
-        for (name, summary) in [("cut", r#"{"index":1,"vid"#), ("nameless", "{}")] {
+        for (name, summary) in [
+            ("cut", r#"{"index":1,"vid"#),
+            ("nameless", "{}"),
+            ("a path", r#"{"video":"C:\\x\\fight-day1.mp4"}"#),
+        ] {
             let directory = TempDir::new(name);
             let [_, bad, _] = with_a_bad_one(&directory, summary, "[]");
             directory.store().set_fight_locked(bad, true, 9).unwrap();
@@ -1429,6 +1457,29 @@ mod tests {
         old_files(&directory, &all);
         assert_eq!(clean(&directory).videos, 2);
         assert_eq!(left(&directory), ["fight-day1.mp4"]);
+    }
+
+    /// Numbers JSON cannot hold were stored as `null` by older builds.
+    #[test]
+    fn a_break_value_json_cannot_hold_does_not_close_the_fight() {
+        let read = |bar: &str| {
+            let hit = format!(
+                r#"{{"atUs":1,"kind":"hit","attacker":"a","target":"b","damage":1,
+                    "defeated":false,"byPlayer":true,"breakBar":{bar}}}"#
+            );
+            serde_json::from_str::<Entry>(&hit).map(|entry| match entry.what {
+                What::Hit { break_bar, .. } => break_bar,
+                _ => unreachable!(),
+            })
+        };
+        let lost = r#"{"taken":null,"hits":1,"left":null,"max":null,"emptied":false}"#;
+        assert_eq!(read(lost).unwrap(), None);
+        let kept = r#"{"taken":0.9,"hits":1,"left":3.1,"max":null,"emptied":false}"#;
+        let kept = read(kept).unwrap().unwrap();
+        assert_eq!((kept.taken, kept.left), (Some(0.9), 3.1));
+        // Anything else that does not fit is still an error.
+        assert!(read(r#"{"hits":1,"emptied":false}"#).is_err());
+        assert!(read(r#"{"left":1,"hits":"x","emptied":false}"#).is_err());
     }
 
     #[test]

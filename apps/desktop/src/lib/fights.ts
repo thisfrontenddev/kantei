@@ -419,22 +419,31 @@ export function dayLabel(atUs: number, nowUs: number): string {
   });
 }
 
-/** That some stored fights are not in the list; null when all are. */
-export function unreadableText(unreadable: number): string | null {
+/**
+ * That some stored fights are not in the list; null when all are. Of a locked
+ * one the video may not be known, so old videos stay for it.
+ */
+export function unreadableText(unreadable: number, locked: number): string | null {
   if (unreadable === 0) return null;
+  const left =
+    unreadable === 1
+      ? "1 stored fight cannot be read and is not in this list. It is kept as it is."
+      : `${amount(unreadable)} stored fights cannot be read and are not in this list. They are kept as they are.`;
+  if (locked === 0) return left;
   return unreadable === 1
-    ? "1 stored fight cannot be read and is not in this list. It is kept as it is."
-    : `${amount(unreadable)} stored fights cannot be read and are not in this list. They are kept as they are.`;
+    ? `${left} It is locked, so old videos that could be its are not deleted.`
+    : `${left} Old videos that could belong to a locked one are not deleted.`;
 }
 
 /**
- * What a fight's record does not hold because the version that stored it did
- * not read it yet, and what to do about it; null when nothing is missing.
+ * What a fight's record does not say of its hits, and what can be done about
+ * it; null when nothing is missing.
  *
- * A hit that did not roll says nothing about being critical, and one that
- * took nothing from a Break bar has no Break data, in new records too. So a
- * record counts as old only when none of its hits has an ability or an
- * element either: those were added last.
+ * Mostly the version that stored it did not read this yet, but the record
+ * does not say so: a hit that did not roll says nothing about being critical,
+ * one that took nothing from a Break bar has no Break data, and some damage
+ * has no known ability and no element. So this counts only when none of the
+ * hits has an ability or an element, which were added last.
  */
 export function lacksText(entries: readonly FightEntry[], hasCapture: boolean): string | null {
   const hits = playerHits(entries);
@@ -442,12 +451,12 @@ export function lacksText(entries: readonly FightEntry[], hasCapture: boolean): 
   if (hits.some((hit) => hit.ability !== undefined || hit.element !== undefined)) return null;
   const rolls = hits.some((hit) => hit.critical !== undefined || hit.breakBar !== undefined);
   const missing = rolls
-    ? "the ability and element of its hits"
-    : "critical hits, Break data, or the ability and element of its hits";
+    ? "no ability or element of its hits"
+    : "no critical hits, Break data, abilities or elements";
   const next = hasCapture
-    ? '"Read again" gets them from its capture.'
+    ? 'If an older version stored it, "Read again" can add them.'
     : "Its capture is not there any more, so they cannot be added.";
-  return `Stored by an older version, without ${missing}. ${next}`;
+  return `This fight's record has ${missing}. ${next}`;
 }
 
 const count = (value: number, one: string) => `${amount(value)} ${one}${value === 1 ? "" : "s"}`;

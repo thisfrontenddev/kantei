@@ -2054,6 +2054,12 @@ fn list_fights(engine: &Engine, limit: usize) -> Result<()> {
             list.unreadable
         );
     }
+    if list.unreadable_locked > 0 {
+        println!(
+            "Of those, {} are locked: old videos that could be theirs are not deleted.",
+            list.unreadable_locked
+        );
+    }
     Ok(())
 }
 
