@@ -36,7 +36,10 @@ const put = (file, text = "") => {
 put("repos/CLAUDE.md");
 put("repos/NTE_Assets/README.md");
 put("repos/NTE_Assets/DataTable/Reaction/DT_ReactionData.json", "[]");
+put("repos/NTE_Assets/UI/Skill/a.png");
 put("scripts/update-assets.ps1");
+put("crates/nte-cli/Cargo.toml");
+put("apps/desktop/src-tauri/Cargo.toml");
 put("apps/desktop/package.json", '{ "scripts": { "dev": "vite", "tauri": "tauri" } }');
 put(
   "package.json",
@@ -48,7 +51,7 @@ const env = {
   _: "C:/Program Files/Git/usr/bin/bun",
   APPDATA: "C:\\Users\\player\\AppData\\Roaming",
   USERPROFILE: "C:\\Users\\player",
-  HOME: "/c/Users/player",
+  LOCALAPPDATA: "C:\\Users\\player\\AppData\\Local",
   CLAUDE_PROJECT_DIR: root,
 };
 const call = (tool_name, tool_input, cwd = root) => check({ tool_name, tool_input, cwd }, env);
@@ -346,6 +349,98 @@ describe("listings piped into something that opens the files", () => {
   );
 });
 
+describe("found in review", () => {
+  const data = "$APPDATA/dev.kantei.desktop";
+  const newest = `$(ls -t "${data}/captures"/*.pcap | head -1)`;
+  shell(
+    "Bash",
+    [
+      "cargo run -- log",
+      "cargo run -qp nte-cli -- log",
+      "cd crates/nte-cli && cargo run -q -- log",
+      "cargo run -q --manifest-path crates/nte-cli/Cargo.toml -- log",
+      "cd apps/desktop/src-tauri && cargo run",
+      `nice -n 10 ${NTE} log`,
+      `cmd //c start //low //b //wait ${NTE} log`,
+      'cmd /c "cargo run -q -p nte-cli -- log"',
+      'cd "$HOME/AppData/Roaming/dev.kantei.desktop" && sqlite3 companion.sqlite .schema',
+      "ls repos/NTE_Assets/UI/*",
+      "ls repos/NTE_Assets/*/*",
+      "du -a repos",
+      "cmd /c dir /s /b repos",
+      'powershell -Command "ls -r repos"',
+      `cp "${newest}" data/test/`,
+      `${NTE} hits "${newest}"`,
+      `for f in $(ls "${data}/captures"); do cat "$f"; done`,
+      'cat "$SOMEWHERE/dev.kantei.desktop/companion.sqlite"',
+      `python -c "import os; open(f\\"{os.environ['APPDATA']}/dev.kantei.desktop/companion.sqlite\\")"`,
+      `echo hi > "${data}/app.log"`,
+      `rm "${data}/app.log"`,
+      `git commit --dry-run -m "$(cat <<'EOF'\nDon't open it\nEOF\n)" && ${NTE} log`,
+    ],
+    [
+      "cargo run -- fights a.pcap",
+      "cargo run -- --data-dir data/test log",
+      "cargo run --example log",
+      "cargo test run log",
+      `nice ${NTE} kit Zankou`,
+      `cmd //c start //low //b //wait ${NTE} fights a.pcap`,
+      "ls repos/NTE_Assets/DataTable/Reaction/*",
+      "ls -d repos/NTE_Assets/UI/*",
+      "du -sh repos",
+      "ls repos/NTE_Assets/DataTable/Reaction | head -1 | xargs -I{} head -c 300 repos/NTE_Assets/DataTable/Reaction/{}",
+      `echo "${newest}"`,
+      `echo "$(ls "${data}/captures" | wc -l) captures"`,
+      `while read -r line; do echo "$line"; done < "${data}/app.log"`,
+      "rg -I open_engine",
+      "rg -n -g '*.rs' 'dev.kantei.desktop/captures'",
+      'rm -rf "$LOCALAPPDATA/dev.kantei.desktop/EBWebView"',
+      `explorer.exe "${data}"`,
+      'cat "$HOME/notes.txt"',
+      // Made-up folders of the same name, and texts about the real one.
+      'W=$(cygpath -w x); bun tools/mk.ts "$W/fake/dev.kantei.desktop/companion.sqlite"',
+      'rm -rf "$W/fake/Roaming/dev.kantei.desktop/captures"',
+      'bun -e "open(process.argv[1])" "$W/fake/dev.kantei.desktop/companion.sqlite"',
+      `python - <<'E'\nold = r"%APPDATA%\\dev.kantei.desktop\\captures"\nE`,
+      `python - <<'E'\nnew = 'join(base, "dev.kantei.desktop", "companion.sqlite")'\nE`,
+      `git commit --dry-run -m "$(cat <<'EOF'\nDon't (yet) run nte log\nEOF\n)" && ls`,
+    ],
+  );
+  shell(
+    "PowerShell",
+    [
+      "Start-Process cargo -ArgumentList 'run -q -p nte-cli -- log' -Wait",
+      "Start-Process -FilePath cargo -ArgumentList 'run','-q','-p','nte-cli','--','log'",
+      'Copy-Item "$HOME\\AppData\\Roaming\\dev.kantei.desktop\\companion.sqlite" data\\test',
+      "Get-ChildItem repos\\NTE_Assets -Depth 3",
+      "Get-ChildItem repos\\NTE_Assets\\*\\*",
+      "$d = Join-Path $env:APPDATA 'dev.kantei.desktop'; Copy-Item (Join-Path $d 'companion.sqlite') data\\test",
+      "(Get-ChildItem $env:APPDATA\\dev.kantei.desktop\\captures)[-1] | Get-Content -TotalCount 1",
+      "Clear-Content $env:APPDATA\\dev.kantei.desktop\\app.log",
+      "Select-String -Path $env:APPDATA\\dev.kantei.desktop\\names.json -Pattern x",
+      `$env:KANTEI_DATA_DIR = (Join-Path $env:APPDATA 'dev.kantei.desktop'); ${NTE} log`,
+    ],
+    [
+      `$env:KANTEI_DATA_DIR = (Resolve-Path data\\test).Path; ${NTE} log`,
+      `$env:KANTEI_DATA_DIR = Join-Path $PWD 'data\\test'; ${NTE} log`,
+      "Get-ChildItem repos\\NTE_Assets\\DataTable\\Reaction | Sort-Object Length | Select-Object -Last 1 | Get-Content -TotalCount 5",
+      "Invoke-Item $env:APPDATA\\dev.kantei.desktop",
+      "Start-Process $env:APPDATA\\dev.kantei.desktop",
+      "Start-Process notepad README.md",
+      "<# old:\nGet-ChildItem -Recurse repos\n#> Get-ChildItem crates",
+      "$d = Join-Path $env:APPDATA 'dev.kantei.desktop'; Get-Content (Join-Path $d 'app.log') -Tail 5",
+      "(Get-Content README.md)[0] | Select-String Kantei",
+    ],
+  );
+  test("the vendored data is not edited, and Monitor is read as Bash", () => {
+    const file = path.join(root, "repos/NTE_Assets/README.md");
+    expect(call("Edit", { file_path: file })).toBeString();
+    expect(call("Edit", { file_path: path.join(root, "repos/CLAUDE.md") })).toBeNull();
+    expect(call("Monitor", { command: "grep -r x repos" })).toBeString();
+    expect(call("Monitor", { ws: { url: "wss://example.com" } })).toBeNull();
+  });
+});
+
 describe("commits", () => {
   const git = (...args) => {
     const done = spawnSync("git", args, { cwd: root, encoding: "utf8" });
@@ -369,6 +464,7 @@ describe("commits", () => {
       expect(commit("git add fight.mkv; git commit -m x", tool)).toContain("fight.mkv");
       expect(commit("git add -A; git commit -m x", tool)).toContain("companion.sqlite");
     }
+    expect(commit('git add "$PWD/app.log" && git commit -m x')).toContain("app.log");
     git("add", "app.log");
     expect(commit("git commit -m x")).toContain("app.log");
     expect(commit(`cd / && git -C "${slashes}" commit -m x`)).toContain("app.log");
@@ -386,7 +482,12 @@ describe("commits", () => {
     symlinkSync(path.join(PROJECT, "node_modules"), path.join(root, "node_modules"), "junction");
     put("biome.json", '{ "files": { "includes": ["src/**"] } }\n');
     put("src/bad.js", "export  const a = 1\n");
+    // Not part of the commit: somebody else's.
+    expect(commit("git add src.txt && git commit -m x")).toBeNull();
+    git("add", "src/bad.js");
     expect(commit("git commit -m x")).toContain("lint fails");
+    expect(commit("bun run lint; git commit -m x")).toContain("lint fails");
+    expect(commit("git add biome.json && git commit -m x")).toContain("lint fails");
     expect(commit("bun run format && git commit -m x")).toBeNull();
 
     const file = path.join(root, "src/bad.js");
