@@ -14,8 +14,9 @@
     "typecheck": "bun run --cwd apps/desktop typecheck",
     "types": "cargo test --quiet -p kantei write_the_types -- --ignored",
     "test:web": "bun run --cwd apps/desktop test",
+    "test:hooks": "bun test ./.claude/hooks/hooks.test.mjs",
     "test:rust": "cargo test",
-    "check": "bun run lint && bun run typecheck && bun run test:web && bun run web:build && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
+    "check": "bun run lint && bun run typecheck && bun run test:web && bun run test:hooks && bun run web:build && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12"

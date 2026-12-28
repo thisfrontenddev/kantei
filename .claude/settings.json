@@ -1,0 +1,54 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__terminal__read_terminal",
+      "mcp__terminal__list_terminal_tabs",
+      "Bash(tasklist)",
+      "Bash(tasklist *)",
+      "Bash(bun run check)",
+      "Bash(bun run lint)",
+      "Bash(bun run typecheck)",
+      "Bash(bun run test:web)",
+      "Bash(bunx tsc --noEmit)",
+      "Bash(bunx tsc --noEmit -p .)",
+      "Bash(bunx vitest run)",
+      "Bash(bunx biome check .)",
+      "Bash(bunx biome check src)",
+      "Bash(cargo fmt --all --check)",
+      "Bash(cargo clippy --workspace --all-targets -- -D warnings)",
+      "Bash(cargo test --workspace)",
+      "Bash(cargo run -q -p nte-cli -- tables --find *)",
+      "Bash(cargo run -q -p nte-cli -- tables --describe *)",
+      "Bash(cargo run -q -p nte-cli -- tables --text *)",
+      "Bash(cargo run -q -p nte-cli -- kit *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Read|Edit|Write|NotebookEdit|Glob|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.mjs"],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/format.mjs"],
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
