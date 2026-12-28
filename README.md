@@ -1167,6 +1167,12 @@ Critical hits and Break (see "Critical hits" and "Break bar"):
 - A fight stored before these were read has dashes until it is read again
   from its capture.
 
+The main window has no Windows frame. It is transparent, and the page paints
+it with round corners (none while it is maximized). The header moves it, a
+double click there maximizes it, its edges resize it, and its own three
+buttons are at the top right
+([`WindowControls.tsx`](apps/desktop/src/components/WindowControls.tsx)).
+
 The slanted bands behind every page slide without end, as in the game's own
 menus, under a dark tint that keeps them behind the text. They stand still
 while another window is in use, so that they cost the game no frames, and
