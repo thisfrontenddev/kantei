@@ -1670,6 +1670,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kantei"
+version = "0.1.0"
+dependencies = [
+ "nte-engine",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tracing",
+ "tracing-subscriber",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "keyboard-types"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1932,21 +1947,6 @@ dependencies = [
  "nte-gamedata",
  "serde_json",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "nte-companion"
-version = "0.1.0"
-dependencies = [
- "nte-engine",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tracing",
- "tracing-subscriber",
- "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  Install a new build of NTE Companion over the running one, with no
-  administrator prompt, through the "NTE Companion update" scheduled task.
+  Install a new build of Kantei over the running one, with no
+  administrator prompt, through the "Kantei update" scheduled task.
 
 .DESCRIPTION
   Copies the build to the staging folder next to the installed app, starts
@@ -10,18 +10,18 @@
   notification area. Needs `scripts\setup-update-task.ps1` to have run once.
 
 .PARAMETER Source
-  The built executable. Defaults to target\release\nte-companion.exe in the
+  The built executable. Defaults to target\release\kantei.exe in the
   repository; pass it when CARGO_TARGET_DIR points elsewhere.
 
 .EXAMPLE
-  .\scripts\update.ps1 -Source D:\build\release\nte-companion.exe
+  .\scripts\update.ps1 -Source D:\build\release\kantei.exe
 #>
 param(
-    [string]$Source = (Join-Path $PSScriptRoot '..\target\release\nte-companion.exe')
+    [string]$Source = (Join-Path $PSScriptRoot '..\target\release\kantei.exe')
 )
 $ErrorActionPreference = 'Stop'
-$taskName = 'NTE Companion update'
-$install = Join-Path $env:LOCALAPPDATA 'Programs\NTE Companion'
+$taskName = 'Kantei update'
+$install = Join-Path $env:LOCALAPPDATA 'Programs\Kantei'
 $log = Join-Path $install 'update.log'
 
 if (-not (Test-Path $Source)) { throw "No built app at $Source." }
@@ -30,7 +30,7 @@ if (-not (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) 
 }
 $staging = Join-Path $install 'staging'
 New-Item -ItemType Directory -Force $staging | Out-Null
-Copy-Item $Source (Join-Path $staging 'nte-companion.exe') -Force
+Copy-Item $Source (Join-Path $staging 'kantei.exe') -Force
 if (Test-Path $log) { Remove-Item $log -Confirm:$false }
 
 Start-ScheduledTask -TaskName $taskName

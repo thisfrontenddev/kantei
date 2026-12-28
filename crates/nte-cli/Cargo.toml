@@ -1,6 +1,6 @@
 [package]
 name = "nte-cli"
-description = "Headless command-line front end for the NTE companion engine"
+description = "Headless command-line front end for the Kantei engine"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

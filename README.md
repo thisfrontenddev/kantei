@@ -1,4 +1,4 @@
-# NTE Companion
+# Kantei
 
 A desktop companion for _Neverness to Everness_: record what the game sends over
 the network, work out what the messages mean, and build tools on top of that
@@ -105,7 +105,7 @@ window. The desktop shell only forwards calls.
 - WebView2 runtime (preinstalled on Windows 11)
 - Optional: `ffmpeg` on `PATH`, for the "Record fights" debug setting
 
-Keep the checkout at a short path such as `C:\dev\nte-companion`. Deep paths
+Keep the checkout at a short path such as `C:\dev\kantei`. Deep paths
 push build outputs past Windows' 260-character limit and both the linker and
 the TypeScript tooling fail.
 
@@ -378,9 +378,26 @@ Known limits of this capture method:
   without a word. The rules are tested, moving a real
   capture is not.
 
-Data is stored under `%APPDATA%\dev.ntecompanion.desktop` (override with
-`NTE_COMPANION_DATA_DIR` or `--data-dir`): capture files in `captures\`, the
+Data is stored under `%APPDATA%\dev.kantei.desktop` (override with
+`KANTEI_DATA_DIR` or `--data-dir`): capture files in `captures\`, the
 session index, stored pull history and settings in `companion.sqlite`.
+
+#### The old name
+
+Until 28 December 2026 the app was called NTE Companion. Its first start as
+Kantei copies the data of the old name: `%APPDATA%\dev.ntecompanion.desktop`
+(captures, recordings, database) and the interface's storage under
+`%LOCALAPPDATA%\dev.ntecompanion.desktop` (overlay layout and theme). The
+database goes in last, after a check, with the captures' paths changed to the
+new folder; until it is there, the app and `nte` go on using the old folder. A
+new folder that has a database is never overwritten, and the old folders are
+never changed or deleted. The two apps do not run at the same time. The code
+is in `crates/nte-engine/src/old_name.rs`.
+
+`.\scripts\move-to-kantei.ps1` replaces an installed NTE Companion: it asks for
+administrator rights once, installs the build, creates the tasks under their
+new names, and removes the old program, tasks and Start menu entry once the
+data is in the new folder.
 
 ### Automatic capture
 
@@ -406,7 +423,7 @@ area (click the icon to open it; its menu or Settings has Quit). Only one copy
 runs at a time.
 
 **Settings → Start with Windows** has the app create a scheduled task named
-"NTE Companion" that starts it at sign-in, with administrator rights and no
+"Kantei" that starts it at sign-in, with administrator rights and no
 prompt, hidden in the notification area (`--background`). The app creates and
 removes the task through `schtasks.exe`; turning the switch on or off needs
 administrator rights. The task points at the executable that was running when
@@ -414,7 +431,7 @@ the switch was turned on, so run the app from a place that stays put:
 
 ```powershell
 bun run --cwd apps/desktop tauri build --no-bundle   # standalone executable
-.\scripts\install.ps1                                # copy it to %LOCALAPPDATA%\Programs\NTE Companion
+.\scripts\install.ps1                                # copy it to %LOCALAPPDATA%\Programs\Kantei
 ```
 
 Trade-off to know about: the task runs that file with full rights, and the
@@ -430,8 +447,8 @@ scheduled task once (this asks for administrator rights), then install
 through it:
 
 ```powershell
-.\scripts\setup-update-task.ps1                     # once: creates the task "NTE Companion update"
-.\scripts\update.ps1 -Source <built nte-companion.exe>   # every time after: no prompt
+.\scripts\setup-update-task.ps1                     # once: creates the task "Kantei update"
+.\scripts\update.ps1 -Source <built kantei.exe>   # every time after: no prompt
 ```
 
 `update.ps1` copies the build to `staging\` next to the installed app and
@@ -447,7 +464,7 @@ start the task, and so run with administrator rights without a prompt.
 Remove the task when you no longer want that:
 
 ```powershell
-schtasks /Delete /TN "NTE Companion update" /F
+schtasks /Delete /TN "Kantei update" /F
 ```
 
 The rules are unit-tested (`crates/nte-engine/src/auto.rs`), and the window,

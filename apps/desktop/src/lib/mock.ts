@@ -210,7 +210,7 @@ export function createMockBackend(): Backend {
     recorder: {
       enabled: false,
       ffmpeg: "C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe",
-      directory: "C:\\Users\\you\\AppData\\Roaming\\dev.ntecompanion.desktop\\recordings",
+      directory: "C:\\Users\\you\\AppData\\Roaming\\dev.kantei.desktop\\recordings",
       keepDays: 7,
       videos: 4,
       videoBytes: 412_000_000,

@@ -24,6 +24,7 @@ mod location;
 mod model;
 mod monsters;
 mod names;
+mod old_name;
 mod overlay;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod pending;
@@ -79,6 +80,7 @@ pub use nte_capture::{Direction, Transport};
 pub use nte_protocol::scan::FoundString;
 pub use nte_protocol::unreal::Sender;
 pub use nte_store::SessionRow;
+pub use old_name::take_over_old_data;
 pub use overlay::OverlaySettings;
 pub use pulls::{
     history_from_boards, read_pull_history, summarize, GameBoard, PullEntry, PullHistory,
@@ -89,18 +91,27 @@ pub use share::{share_video, Shared};
 
 /// Reverse-DNS identifier shared with the desktop bundle, so the CLI and the app
 /// use the same data directory.
-pub const APP_IDENTIFIER: &str = "dev.ntecompanion.desktop";
+pub const APP_IDENTIFIER: &str = "dev.kantei.desktop";
 
 /// Executable name of the game client (the launcher is a different process).
 pub const DEFAULT_GAME_PROCESS: &str = "HTGame.exe";
 
+/// Names another data directory when set.
+const DATA_DIR_VARIABLE: &str = "KANTEI_DATA_DIR";
+
 /// Where captures and the database live unless overridden:
-/// `%APPDATA%\dev.ntecompanion.desktop` on Windows.
+/// `%APPDATA%\dev.kantei.desktop` on Windows, or the folder of the app's old
+/// name until [`take_over_old_data`] has copied it.
 pub fn default_data_dir() -> Option<PathBuf> {
-    if let Some(explicit) = std::env::var_os("NTE_COMPANION_DATA_DIR") {
+    if let Some(explicit) = std::env::var_os(DATA_DIR_VARIABLE) {
         return Some(PathBuf::from(explicit));
     }
-    let base = if cfg!(windows) {
+    data_base().map(|base| old_name::data_dir_in(&base))
+}
+
+/// The folder that holds the programs' data folders.
+fn data_base() -> Option<PathBuf> {
+    if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
     } else {
         std::env::var_os("XDG_DATA_HOME")
@@ -108,8 +119,7 @@ pub fn default_data_dir() -> Option<PathBuf> {
             .or_else(|| {
                 std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
             })
-    };
-    base.map(|dir| dir.join(APP_IDENTIFIER))
+    }
 }
 
 /// Whether this process can open a live capture right now.

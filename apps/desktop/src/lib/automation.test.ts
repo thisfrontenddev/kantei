@@ -11,7 +11,7 @@ const startup = (enabled: boolean, pointsHere = enabled): AutostartStatus => ({
   supported: true,
   enabled,
   pointsHere,
-  command: enabled && !pointsHere ? "C:\\Old\\nte-companion.exe" : null,
+  command: enabled && !pointsHere ? "C:\\Old\\kantei.exe" : null,
 });
 
 describe("recorderLine", () => {
@@ -66,7 +66,7 @@ describe("autostartLine", () => {
   it("tells a task for another copy of the app apart", () => {
     expect(autostartLine(startup(false))).toMatch(/^Off\./);
     expect(autostartLine(startup(true))).toMatch(/without a prompt\.$/);
-    expect(autostartLine(startup(true, false))).toContain("(C:\\Old\\nte-companion.exe)");
+    expect(autostartLine(startup(true, false))).toContain("(C:\\Old\\kantei.exe)");
     expect(autostartLine({ ...startup(false), supported: false })).toBe(
       "Only available on Windows.",
     );

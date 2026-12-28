@@ -3,13 +3,13 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "nte-companion",
+      "name": "kantei",
       "devDependencies": {
         "@biomejs/biome": "^2.6.12",
       },
     },
     "apps/desktop": {
-      "name": "@nte-companion/desktop",
+      "name": "@kantei/desktop",
       "version": "0.1.0",
       "dependencies": {
         "@tanstack/react-virtual": "^3.15.4",
@@ -65,7 +65,7 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@nte-companion/desktop": ["@nte-companion/desktop@workspace:apps/desktop"],
+    "@kantei/desktop": ["@kantei/desktop@workspace:apps/desktop"],
 
     "@oxc-project/types": ["@oxc-project/types@0.164.0", "", {}, "sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g=="],
 

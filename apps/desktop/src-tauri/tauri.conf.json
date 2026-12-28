@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "NTE Companion",
+  "productName": "Kantei",
   "version": "0.1.0",
-  "identifier": "dev.ntecompanion.desktop",
+  "identifier": "dev.kantei.desktop",
   "build": {
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "NTE Companion",
+        "title": "Kantei",
         "width": 1440,
         "height": 900,
         "minWidth": 1180,
@@ -22,7 +22,7 @@
       },
       {
         "label": "overlay",
-        "title": "NTE Companion Overlay",
+        "title": "Kantei Overlay",
         "url": "index.html?window=overlay",
         "width": 640,
         "height": 360,

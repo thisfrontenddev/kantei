@@ -284,6 +284,8 @@ fn write_pull_board(connection: &Connection, board: &PullBoard) -> Result<(), St
 pub enum StoreError {
     #[error("database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
+    #[error("the database is damaged: {0}")]
+    Damaged(String),
     #[error("database schema version {found} is newer than this build supports ({supported})")]
     SchemaTooNew { found: i64, supported: i64 },
 }
@@ -403,6 +405,42 @@ impl Store {
             .query_map([], SessionRow::from_row)?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
+    }
+
+    /// Captures stored below `from` are below `to` now. Others keep their path.
+    pub fn move_captures(&self, from: &Path, to: &Path) -> Result<(), StoreError> {
+        let sessions = self.sessions()?;
+        let mut connection = self.lock();
+        let transaction = connection.transaction()?;
+        for session in sessions {
+            if let Ok(rest) = Path::new(&session.pcap_path).strip_prefix(from) {
+                transaction.execute(
+                    "UPDATE capture_session SET pcap_path = ?2 WHERE id = ?1",
+                    params![session.id, to.join(rest).to_string_lossy()],
+                )?;
+            }
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Check the whole database and bring every change into its main file, so
+    /// that the file can be renamed once this store is closed.
+    pub fn check_and_settle(&self) -> Result<(), StoreError> {
+        let connection = self.lock();
+        let verdict: String =
+            connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        if verdict != "ok" {
+            return Err(StoreError::Damaged(verdict));
+        }
+        let busy: i64 =
+            connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+        if busy != 0 {
+            return Err(StoreError::Damaged(
+                "another program is using it".to_owned(),
+            ));
+        }
+        Ok(())
     }
 
     /// The session that was recording at `at_us`, if any.
