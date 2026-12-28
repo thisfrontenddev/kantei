@@ -1031,8 +1031,63 @@ fn survey(
     Ok(())
 }
 
+/// Stops when the game data is not in the shape the generator reads.
+/// Called before anything is written, for the tables and the pictures alike.
+fn check_shape(assets: &Path, language: &str) -> Result<()> {
+    nte_gamedata::shape::check(assets, language).with_context(|| {
+        format!(
+            "cannot use the game data in {}; no file was written. Teach crates/nte-gamedata \
+             the new shape (its list of fields is in src/shape.rs)",
+            assets.display()
+        )
+    })
+}
+
+/// Says what this run found much less of than there was before it.
+fn print_drops(drops: &[nte_gamedata::drops::Drop]) {
+    for drop in drops {
+        println!("LARGE DROP     : {drop}");
+    }
+    if !drops.is_empty() {
+        println!("               : find out why before you commit; the game may write these another way now");
+    }
+}
+
+/// Which kind of picture a file in the pictures folder is, by its name.
+fn picture_kind(id: &str) -> Option<&'static str> {
+    if id.bytes().all(|byte| byte.is_ascii_digit()) {
+        Some("characters")
+    } else if id.starts_with("GA_") {
+        Some("abilities")
+    } else if id.starts_with("Buff_Reaction_") {
+        Some("Esper Cycle effects")
+    } else if id.starts_with("CHARACTER_ELEMENT_TYPE_") {
+        Some("elements")
+    } else {
+        None
+    }
+}
+
+/// How many pictures of each kind the folder `out` has.
+fn pictures_in(out: &Path) -> Result<std::collections::BTreeMap<&'static str, usize>> {
+    let mut found = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(out).with_context(|| format!("reading {}", out.display()))? {
+        let path = entry?.path();
+        let kind = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .filter(|_| path.extension().is_some_and(|extension| extension == "png"))
+            .and_then(picture_kind);
+        if let Some(kind) = kind {
+            *found.entry(kind).or_default() += 1;
+        }
+    }
+    Ok(found)
+}
+
 /// Copies the pictures the app shows, named after what they are of.
 fn copy_icons(assets: &Path, language: &str, out: &Path) -> Result<()> {
+    check_shape(assets, language)?;
     let reading = || format!("reading the game data in {}", assets.display());
     let kits = nte_gamedata::kits::generate(assets, language).with_context(reading)?;
     let used: std::collections::BTreeSet<&str> = kits
@@ -1043,11 +1098,16 @@ fn copy_icons(assets: &Path, language: &str, out: &Path) -> Result<()> {
         .filter(|ability| ability.group == "active")
         .map(|ability| ability.id.as_str())
         .collect();
-    let abilities = nte_gamedata::icons::abilities(assets, |id| used.contains(id));
-    let faces = nte_gamedata::icons::faces(assets, |id| kits.characters.contains_key(id));
-    let reactions = nte_gamedata::icons::buffs(assets, |id| id.starts_with("Buff_Reaction_"));
-    let elements = nte_gamedata::icons::elements(assets);
+    let abilities =
+        nte_gamedata::icons::abilities(assets, |id| used.contains(id)).with_context(reading)?;
+    let faces = nte_gamedata::icons::faces(assets, |id| kits.characters.contains_key(id))
+        .with_context(reading)?;
+    let reactions = nte_gamedata::icons::buffs(assets, |id| id.starts_with("Buff_Reaction_"))
+        .with_context(reading)?;
+    let elements = nte_gamedata::icons::elements(assets).with_context(reading)?;
     std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
+    let before = pictures_in(out)?;
+    let mut drops = Vec::new();
 
     // What the app needs to find a picture by a character's name: fights name
     // characters the way the game shows them.
@@ -1066,14 +1126,19 @@ fn copy_icons(assets: &Path, language: &str, out: &Path) -> Result<()> {
     }
     let list = out.join("characters.json");
     let text = serde_json::to_string_pretty(&characters)?;
+    drops.extend(nte_gamedata::drops::between(
+        "characters.json",
+        &std::fs::read_to_string(&list).unwrap_or_default(),
+        &text,
+    ));
     std::fs::write(&list, text + "\n").with_context(|| format!("writing {}", list.display()))?;
     println!("{} characters in {}", characters.len(), list.display());
 
     for (what, icons) in [
-        ("characters", faces.with_context(reading)?),
-        ("abilities", abilities.with_context(reading)?),
-        ("Esper Cycle effects", reactions.with_context(reading)?),
-        ("elements", elements.with_context(reading)?),
+        ("characters", faces),
+        ("abilities", abilities),
+        ("Esper Cycle effects", reactions),
+        ("elements", elements),
     ] {
         for (id, file) in &icons.files {
             let to = out.join(format!("{id}.png"));
@@ -1087,11 +1152,21 @@ fn copy_icons(assets: &Path, language: &str, out: &Path) -> Result<()> {
             if icons.missing.is_empty() { "" } else { ": " },
             icons.missing.join(", ")
         );
+        let (before, now) = (before.get(what).copied().unwrap_or(0), icons.files.len());
+        if nte_gamedata::drops::is_large(before, now) {
+            drops.push(nte_gamedata::drops::Drop {
+                what: format!("pictures of {what}"),
+                before,
+                now,
+            });
+        }
     }
+    print_drops(&drops);
     Ok(())
 }
 
 fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> {
+    check_shape(assets, language)?;
     let fallback_path = out.join(nte_gamedata::FALLBACK_FILE);
     let fallback = match std::fs::read_to_string(&fallback_path) {
         Ok(text) => Some(text),
@@ -1249,6 +1324,7 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
     let effects_text = effects.render();
     let monsters_text = monsters.render();
     let mut stale = Vec::new();
+    let mut drops = Vec::new();
     for (name, text) in files.each().into_iter().chain([
         (nte_gamedata::kits::KITS_FILE, kits_text.as_str()),
         (nte_gamedata::effects::EFFECTS_FILE, effects_text.as_str()),
@@ -1263,10 +1339,12 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
             continue;
         }
         stale.push(name);
+        drops.extend(nte_gamedata::drops::between(name, &current, text));
         if !check {
             std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
         }
     }
+    print_drops(&drops);
     match (stale.is_empty(), check) {
         (true, _) => println!("Tables         : up to date in {}", out.display()),
         (false, false) => println!(
@@ -2064,4 +2142,48 @@ fn sessions(engine: Engine) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn game_data_in_another_shape_leaves_the_generated_files_alone() {
+        let root = std::env::temp_dir().join(format!("nte-cli-shape-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (assets, out) = (root.join("assets"), root.join("out"));
+        std::fs::create_dir_all(assets.join("DataTable/Character")).unwrap();
+        std::fs::create_dir_all(assets.join("Localization/en")).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(assets.join("Localization/en/game.json"), "{}").unwrap();
+        std::fs::write(
+            assets.join("DataTable/Character/DT_Character.json"),
+            r#"[{"Rows":{"1036":{"ItemDisplayName":{"Key":"a"}}}}]"#,
+        )
+        .unwrap();
+        std::fs::write(out.join("names.json"), "as it was").unwrap();
+
+        for result in [
+            tables(&assets, &out, "en", false),
+            copy_icons(&assets, "en", &out),
+        ] {
+            let told = format!("{:#}", result.unwrap_err());
+            assert!(told.contains("no file was written"), "{told}");
+            assert!(
+                told.contains("Character/DT_Character, field ItemName: expected a game text"),
+                "{told}"
+            );
+        }
+        let files: Vec<_> = std::fs::read_dir(&out)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(files, ["names.json"]);
+        assert_eq!(
+            std::fs::read_to_string(out.join("names.json")).unwrap(),
+            "as it was"
+        );
+        std::fs::remove_dir_all(root).ok();
+    }
 }
