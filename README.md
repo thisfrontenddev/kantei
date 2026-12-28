@@ -2031,14 +2031,16 @@ against that in two ways, for the generated files and the pictures alike:
   once, and writes no file:
 
   ```
-  - Character/DT_Character, field ItemName: expected a game text (an object with a Key), found no such field (similar names there: ItemDisplayName), in 32 of 32 rows (first: 1003)
+  - Character/DT_Character, field ItemName: expected a game text (an object with a Key and a TableId), found no such field (similar names there: ItemDisplayName), in 32 of 32 rows (first: 1003)
   ```
 
-- **A large drop is reported.** When there is far less of something than in
-  the files on disk (more than a tenth less, or none left), it writes the
-  files and prints a line such as
-  `LARGE DROP     : names.json: boards went from 13 to 1`. A second run
-  compares with the new files, so it no longer says so.
+- **A large drop is reported.** When more than a tenth of the ids of one
+  kind that are in the files on disk are gone (or all of them), it says so
+  and still writes the files:
+  `LARGE DROP     : names.json: boards: 12 of 13 are gone, 1 now (Lottery_A, ...)`.
+  A second run compares with the new files, so it no longer says so.
+  Pictures are different: a picture the game no longer has stays in the
+  folder, and the drop is told on every run until you delete it there.
 
 It cannot see a value that changed its meaning but not its kind: that is what
 the diff is for. The steps for Claude are in the skill `update-game-data`.
