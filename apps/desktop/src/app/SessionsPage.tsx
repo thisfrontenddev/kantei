@@ -12,7 +12,7 @@ export function SessionsPage() {
   const loadSample = useStore((state) => state.loadSample);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 px-gutter pt-3 pb-gutter">
       <Panel
         className="flex-1"
         title="Recorded captures"

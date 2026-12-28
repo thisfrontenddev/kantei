@@ -38,6 +38,8 @@ rounded:
   card: "12px"
   menu: "8px"
   pill: "9999px"
+spacing:
+  gutter: "32px"
 components:
   button-primary:
     backgroundColor: "{colors.paper}"
@@ -95,7 +97,13 @@ own fonts are not used.
 ## Layout
 
 The window opens at 1440 x 900 and is never smaller than 1180 x 700. The main
-result fits without scrolling at 1440 x 900. What grows with time, such as the
+result fits without scrolling at 1440 x 900.
+
+One margin, `gutter` (32px), lies between the window and everything in it: the
+header, notices and every page (`px-gutter`, `pb-gutter`, or `page-scroll` for a
+page that scrolls). Left and right edges line up from the header down.
+
+What grows with time, such as the
 map of a fight, scrolls sideways inside its card while its row names stay.
 
 ## Elevation & Depth
@@ -109,8 +117,7 @@ and for a player who asked Windows for less motion.
 
 ## Shapes
 
-The window has 28px corners: a card's 12px and the 16px of space around it, so
-the two curves run side by side. Controls are full pills; cards have 12px corners; characters, abilities and
+The window has 28px corners. Controls are full pills; cards have 12px corners; characters, abilities and
 checkboxes are circles.
 
 ## Components

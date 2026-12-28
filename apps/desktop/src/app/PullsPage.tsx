@@ -571,7 +571,7 @@ export function PullsPage() {
 
   if (!report || !history || !summary) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 px-gutter pt-3 pb-gutter">
         <div className="flex shrink-0 justify-end">{picker}</div>
         {report && <OtherBoards boards={otherBoards} rules={report.rules} />}
         {!report ? (
@@ -596,7 +596,7 @@ export function PullsPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 px-gutter pt-3 pb-gutter">
       <div className="flex shrink-0 items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3 text-xs">
           {summaries.length > 1 ? (

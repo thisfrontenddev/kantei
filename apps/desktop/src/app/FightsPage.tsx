@@ -523,7 +523,7 @@ function FightBody({ detail }: { detail: FightDetail }) {
           onPick={open}
         />
       </section>
-      <div className="grid min-h-56 flex-1 grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-3.5">
+      <div className="grid min-h-52 flex-1 grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-3.5">
         <section className="flex min-h-0 flex-col rounded-xl bg-surface p-3">
           <div className="flex shrink-0 pb-1">
             <Segmented
@@ -596,7 +596,7 @@ function FightView({ detail }: { detail: FightDetail }) {
   const colors = useMemo(() => teamColors(namesOf(fight)), [fight]);
   const said = reread?.id === detail.id ? rereadText(reread.report, detail.id) : null;
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3.5 overflow-y-auto px-6 pt-3 pb-4">
+    <div className="flex min-h-0 page-scroll min-w-0 flex-1 flex-col gap-3.5">
       <Result detail={detail} said={said} colors={colors} />
       {fight.hits > 0 ? (
         <FightBody detail={detail} />
@@ -636,7 +636,7 @@ export function FightsPage() {
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 px-6 pt-3">
+      <div className="shrink-0 px-gutter pt-3">
         <FightPicker />
       </div>
       {detail ? (

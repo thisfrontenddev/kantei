@@ -147,7 +147,7 @@ function Notices() {
   return (
     <>
       {diagnostics && !diagnostics.elevated && (
-        <div className="flex shrink-0 items-center justify-between gap-3 mx-4 mb-1 rounded-xl border border-line bg-surface px-4 py-2 text-xs">
+        <div className="flex shrink-0 items-center justify-between gap-3 mx-gutter mb-1 rounded-xl border border-line bg-surface px-4 py-2 text-xs">
           <span>
             <span className="font-medium text-warning">Administrator rights needed.</span>{" "}
             <span className="text-dim">
@@ -163,7 +163,7 @@ function Notices() {
         </div>
       )}
       {diagnostics?.localIpError && (
-        <p className="shrink-0 mx-4 mb-1 rounded-xl border border-line bg-surface px-4 py-2 text-xs text-dim">
+        <p className="shrink-0 mx-gutter mb-1 rounded-xl border border-line bg-surface px-4 py-2 text-xs text-dim">
           <span className="font-medium text-warning">No network adapter found.</span>{" "}
           {diagnostics.localIpError}
         </p>
@@ -171,7 +171,7 @@ function Notices() {
       {(error ?? lastError) && (
         <div
           role="alert"
-          className="flex shrink-0 items-center justify-between gap-3 mx-4 mb-1 rounded-xl border border-line bg-surface px-4 py-2 text-xs"
+          className="flex shrink-0 items-center justify-between gap-3 mx-gutter mb-1 rounded-xl border border-line bg-surface px-4 py-2 text-xs"
         >
           <span>
             <span className="font-medium text-critical">Problem:</span> {error ?? lastError}
@@ -249,11 +249,14 @@ export function App() {
       {/* Everything in the header that is not a button moves the window. */}
       <header
         data-tauri-drag-region="deep"
-        className="flex h-14 shrink-0 items-center justify-between gap-4 px-4 select-none"
+        className="flex shrink-0 items-center justify-between gap-4 px-gutter pt-6 pb-2 select-none"
       >
         <div className="flex min-w-0 items-center gap-5">
           <h1 className="text-base font-bold whitespace-nowrap">
-            Kantei {version && <span className="text-[11px] font-normal text-dim">v{version}</span>}
+            Kantei{" "}
+            {version && (
+              <span className="hidden text-[11px] font-normal text-dim xl:inline">v{version}</span>
+            )}
           </h1>
           <nav className="flex rounded-full bg-surface p-1" aria-label="Views">
             {VIEWS.map((entry) => (

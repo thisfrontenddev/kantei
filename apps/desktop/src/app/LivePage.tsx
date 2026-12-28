@@ -156,7 +156,7 @@ export function LivePage() {
   const sourceName = status.source ? fileName(status.source) : "";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 px-gutter pt-3 pb-gutter">
       <Tiles stats={stats} ignored={status.ignoredPackets} filtering={status.filtering} />
 
       <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_380px] gap-3">
