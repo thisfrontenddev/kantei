@@ -182,7 +182,7 @@ function Result({
             </p>
           </div>
         )}
-        {own !== null && <Figure value={amount(fight.damage)}>total damage</Figure>}
+        {fight.damage > 0 && <Figure value={amount(fight.damage)}>total damage</Figure>}
         {best && (
           <div className="flex shrink-0 items-center gap-2.5">
             <CharacterFace name={best.name} color={colors.get(best.name) ?? ""} size={52} />
@@ -399,6 +399,9 @@ function Comparison({ detail }: { detail: FightDetail }) {
     [detail, list],
   );
   const most = Math.max(own, others[0]?.rate ?? 0, 1);
+  if (own === 0) {
+    return <p className="text-sm text-dim">This fight has no damage per second to compare.</p>;
+  }
   if (others.length === 0) {
     return (
       <p className="text-sm text-dim">
