@@ -185,6 +185,13 @@ pub enum What {
         /// The gameplay effect that dealt it, as the game's files name it,
         /// when the report says.
         effect: Option<String>,
+        /// The ability that effect belongs to, as the game's files name it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ability: Option<String>,
+        /// The element of the damage, by the game's number, when the client's
+        /// report says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<u32>,
         /// What the game calls that damage, else the section in `after`.
         dealt_by: Option<String>,
         /// The section the attacker started last, when one is linked.
@@ -697,6 +704,11 @@ impl CombatLog {
                     crate::effects::effect(number)
                         .map_or_else(|| format!("effect {number}"), |effect| effect.name.clone())
                 }),
+                ability: hit
+                    .effect
+                    .and_then(crate::effects::effect)
+                    .and_then(|effect| effect.ability.clone()),
+                element: hit.element,
                 dealt_by: hit.dealt_by(),
                 after: hit.skill.as_ref().map(SkillRef::label),
                 defeated: hit.defeated,
@@ -1023,6 +1035,7 @@ mod tests {
             health_left: 100.0,
             defeated: false,
             critical: None,
+            element: None,
             break_bar: None,
             claimed: None,
             max_health: None,
@@ -1074,6 +1087,24 @@ mod tests {
                 What::Interface { shown } => format!("interface {shown}"),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_hit_is_listed_with_its_ability_and_element() {
+        let mut log = CombatLog::new(Names::builtin());
+        log.fight_started(&fight(10 * SECOND, None), None);
+        let mut known = hit(11 * SECOND, zankou(), zankou(), 500, None);
+        // GE_Player_Zankou_Branch1_Damage
+        known.effect = Some(5253);
+        known.element = Some(3);
+        log.hit(&known);
+        log.hit(&hit(12 * SECOND, zankou(), zankou(), 500, None));
+        let fight = serde_json::to_value(log.newest().unwrap()).unwrap();
+        assert_eq!(fight["entries"][0]["ability"], "GA_Zankou_Melee");
+        assert_eq!(fight["entries"][0]["element"], 3);
+        // What is not known is left out.
+        assert!(fight["entries"][1].get("ability").is_none());
+        assert!(fight["entries"][1].get("element").is_none());
     }
 
     #[test]

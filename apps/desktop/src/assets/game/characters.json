@@ -1,0 +1,137 @@
+{
+  "Adler": {
+    "element": "Incantation",
+    "id": "1033",
+    "key": "Adler"
+  },
+  "Akane Rin": {
+    "element": "Lakshana",
+    "id": "1057",
+    "key": "Akane"
+  },
+  "Aurelia": {
+    "element": "Psyche",
+    "id": "1070",
+    "key": "Mitsuki"
+  },
+  "Baicang": {
+    "element": "Incantation",
+    "id": "1023",
+    "key": "Cang"
+  },
+  "Blackbird": {
+    "element": "Psyche",
+    "id": "1042",
+    "key": "BlackBird"
+  },
+  "Chaos": {
+    "element": "Lakshana",
+    "id": "1071",
+    "key": "Chaos071"
+  },
+  "Chiz": {
+    "element": "Cosmos",
+    "id": "1073",
+    "key": "Chiichan073"
+  },
+  "Daffodill": {
+    "element": "Chaos",
+    "id": "1054",
+    "key": "Daffodill"
+  },
+  "Edgar": {
+    "element": "Cosmos",
+    "id": "1021",
+    "key": "Edgar"
+  },
+  "Elyms": {
+    "element": "Cosmos",
+    "id": "1090",
+    "key": "Elyms"
+  },
+  "Exe": {
+    "element": "Chaos",
+    "id": "1074",
+    "key": "Exe"
+  },
+  "Fadia": {
+    "element": "Psyche",
+    "id": "1039",
+    "key": "Fadia"
+  },
+  "Haniel": {
+    "element": "Psyche",
+    "id": "1020",
+    "key": "Haniel"
+  },
+  "Hathor": {
+    "element": "Lakshana",
+    "id": "1025",
+    "key": "Hathor"
+  },
+  "Hotori": {
+    "element": "Cosmos",
+    "id": "1052",
+    "key": "Jin"
+  },
+  "Iroi": {
+    "element": "Anima",
+    "id": "1075",
+    "key": "Oneiroi"
+  },
+  "Jiuyuan": {
+    "element": "Anima",
+    "id": "1055",
+    "key": "Kuhara"
+  },
+  "Lacrimosa": {
+    "element": "Chaos",
+    "id": "1004",
+    "key": "Lacrimosa"
+  },
+  "Linko": {
+    "element": "Anima",
+    "id": "1072",
+    "key": "Radio072"
+  },
+  "Mint": {
+    "element": "Anima",
+    "id": "1019",
+    "key": "Mint019"
+  },
+  "Nanally": {
+    "element": "Anima",
+    "id": "1010",
+    "key": "Nanally"
+  },
+  "Nitsa": {
+    "element": "Psyche",
+    "id": "1078",
+    "key": "Nitsa"
+  },
+  "Sakiri": {
+    "element": "Incantation",
+    "id": "1003",
+    "key": "Sagiri"
+  },
+  "Shinku": {
+    "element": "Cosmos",
+    "id": "1076",
+    "key": "Shinku"
+  },
+  "Skia": {
+    "element": "Lakshana",
+    "id": "1008",
+    "key": "Skia"
+  },
+  "Zankou": {
+    "element": "Incantation",
+    "id": "1036",
+    "key": "Zankou"
+  },
+  "Zero": {
+    "element": "Cosmos",
+    "id": "1046",
+    "key": "Female046"
+  }
+}

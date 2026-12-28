@@ -549,7 +549,7 @@ export function PullsPage() {
     <div className="flex items-center gap-2">
       <select
         aria-label="Pull history to show"
-        className="h-7 max-w-64 rounded border border-line bg-raised px-2 text-xs text-ink"
+        className="h-7 max-w-64 rounded-full border border-line bg-raised px-3 text-xs text-ink"
         value={picked ?? ""}
         disabled={loading}
         onChange={(event) =>

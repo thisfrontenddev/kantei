@@ -515,6 +515,10 @@ export interface FightHit {
   damage: number;
   /** The gameplay effect that dealt it, as the game's files name it. */
   effect: string | null;
+  /** The ability that effect belongs to; absent when not known or not read yet. */
+  ability?: string;
+  /** The element of the damage, by the game's number; absent likewise. */
+  element?: number;
   /** What the game calls that damage. */
   dealtBy: string | null;
   /** The section the attacker started last. */

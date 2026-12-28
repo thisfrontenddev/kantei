@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { PacketDetail } from "../components/PacketDetail";
 import { PacketTable } from "../components/PacketTable";
 import { RateChart } from "../components/RateChart";
-import { Button, DirectionMark, EmptyState, Panel, Segmented } from "../components/ui";
+import { Button, Checkbox, DirectionMark, EmptyState, Panel, Segmented } from "../components/ui";
 import { isTauri } from "../lib/backend";
 import { fileName, formatBytes, formatCount } from "../lib/format";
 import type { FlowStat, PacketSummary, Stats } from "../lib/types";
@@ -179,14 +179,9 @@ export function LivePage() {
           }
           actions={
             <div className="flex items-center gap-2">
-              <label className="flex items-center gap-1.5 text-[11px] text-dim">
-                <input
-                  type="checkbox"
-                  checked={readableOnly}
-                  onChange={(event) => setReadableOnly(event.target.checked)}
-                />
+              <Checkbox checked={readableOnly} onChange={setReadableOnly}>
                 Readable only
-              </label>
+              </Checkbox>
               <Segmented
                 options={DIRECTIONS}
                 value={direction}
@@ -199,7 +194,7 @@ export function LivePage() {
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Filter by text, address or port"
                 aria-label="Filter packets"
-                className="h-6 w-44 rounded border border-line bg-raised px-2 text-[11px] placeholder:text-dim"
+                className="h-6 w-44 rounded-full border border-line bg-raised px-3 text-[11px] placeholder:text-dim"
               />
               <Button onClick={() => setFollow(true)} disabled={follow} className="h-6">
                 Jump to newest

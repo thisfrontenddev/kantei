@@ -1,30 +1,34 @@
 import { describe, expect, it } from "vitest";
 import {
   attackRows,
-  breakMoments,
   breakText,
-  characterRolls,
+  callText,
+  critCount,
   critText,
-  damageOverTime,
+  damageTaken,
   dayLabel,
   enemyRows,
+  fightName,
+  fightsLike,
   hiddenSpans,
   keepDaysName,
   lineAt,
-  mainEnemy,
+  moment,
+  outcome,
   percent,
   playerHits,
   rate,
-  rateAmount,
   rereadAllText,
   rereadText,
   shownText,
   timelineLines,
   timeTicks,
+  verdict,
   videoFate,
+  whenText,
 } from "./fights";
 import { createMockFights } from "./mockFights";
-import type { FightEntry, FightHit, FightSummary } from "./types";
+import type { FightEntry, FightHit, FightSummary, StoredFight } from "./types";
 
 const SECOND = 1_000_000;
 const START = 1_000 * SECOND;
@@ -75,7 +79,6 @@ describe("a fight's rate", () => {
 
   it("is none without damage", () => {
     expect(rate(fight())).toBeNull();
-    expect(rateAmount(rate(fight()))).toBe("–");
   });
 });
 
@@ -148,8 +151,6 @@ describe("damage by attack and by enemy", () => {
     expect(wildfire?.breakTaken).toBeCloseTo(1.8);
     expect(critText(wildfire ?? { rolled: 0, critical: 0 })).toBe("67%");
     expect(critText({ rolled: 0, critical: 0 })).toBe("–");
-    expect(characterRolls(rolled).get("Zankou")).toEqual({ rolled: 3, critical: 2 });
-    expect(characterRolls(rolled).get("Nitsa")).toEqual({ rolled: 0, critical: 0 });
     const [boss] = enemyRows(rolled);
     expect(boss).toMatchObject({ rolled: 3, critical: 2, emptied: 1 });
     expect(boss?.breakTaken).toBeCloseTo(70);
@@ -165,14 +166,6 @@ describe("damage by attack and by enemy", () => {
     expect(breakText({ ...bar, taken: 65.485, left: 0, emptied: true })).toBe(
       "Break -65.5, bar emptied: Broken",
     );
-    const fight = { startedAtUs: START } as FightSummary;
-    expect(
-      breakMoments(fight, [
-        hit(1),
-        hit(2, { breakBar: { ...bar, taken: 1, left: 0, emptied: true } }),
-        hit(3, { breakBar: { ...bar, taken: 1, left: 69 } }),
-      ]),
-    ).toEqual([{ atUs: 2 * SECOND, target: "Sample Boss" }]);
   });
 
   it("lists each enemy with what hit it and whether it was defeated", () => {
@@ -202,36 +195,7 @@ describe("damage by attack and by enemy", () => {
   });
 });
 
-describe("damage over time", () => {
-  it("counts every hit once, also those outside the fight's own times", () => {
-    const hits = [
-      hit(-0.5, { damage: 1 }),
-      hit(0, { damage: 10 }),
-      hit(0.4, { damage: 20, attacker: "Nitsa" }),
-      hit(20.3, { damage: 40 }),
-    ];
-    const { bucketUs, columns } = damageOverTime(fight(), hits, ["Zankou", "Nitsa"]);
-    expect(bucketUs).toBe(SECOND / 2);
-    expect(columns).toHaveLength(41);
-    expect(columns[0]).toMatchObject({ damage: [11, 20], total: 31 });
-    expect(columns.at(-1)).toMatchObject({ damage: [40, 0], total: 40 });
-    expect(columns.reduce((sum, column) => sum + column.total, 0)).toBe(71);
-  });
-
-  it("uses wider columns for a longer fight, and at most sixty", () => {
-    for (const [seconds, width] of [
-      [3.5, 0.25],
-      [60, 1],
-      [302.6, 10],
-      [40_000, 667],
-    ] as const) {
-      const long = fight({ endedAtUs: START + seconds * SECOND });
-      const { bucketUs, columns } = damageOverTime(long, [], []);
-      expect(bucketUs).toBe(width * SECOND);
-      expect(columns.length).toBeLessThanOrEqual(60);
-    }
-  });
-
+describe("the map's axis", () => {
   it("puts the axis' times at round steps", () => {
     expect(timeTicks(20 * SECOND).map((at) => at / SECOND)).toEqual([0, 5, 10, 15, 20]);
     expect(timeTicks(300 * SECOND)).toHaveLength(6);
@@ -264,18 +228,91 @@ describe("the list of fights", () => {
     expect(dayLabel(at(24, 12), at(27, 1))).toContain("24 December 2026");
   });
 
-  it("names the enemy that took the most, and counts the others", () => {
-    const enemy = { damage: 5, hits: 1, defeated: false };
-    const enemies = [
-      { name: "Sample Boss", ...enemy },
-      { name: "Sample Add", ...enemy },
+  const enemy = (name: string, defeated = true) => ({ name, damage: 5, hits: 1, defeated });
+  const bird = { kind: "instance" as const, id: "1", name: "Bird Nest", category: null, level: 3 };
+
+  it("calls a fight by its one enemy, or by where its many were", () => {
+    expect(fightName(fight())).toBe("No damage dealt");
+    expect(fightName(fight({ enemies: [enemy("Bird")] }))).toBe("Bird");
+    const two = { enemies: [enemy("Bird"), enemy("Bird 2", false)] };
+    expect(fightName(fight(two))).toBe("2 enemies");
+    expect(fightName(fight({ ...two, place: bird }))).toBe("Bird Nest");
+  });
+
+  it("says how a fight went", () => {
+    expect(outcome(fight(), "8.0s")).toBe("No damage dealt in 8.0s");
+    expect(outcome(fight({ enemies: [enemy("Bird")] }), "20s")).toBe("Bird defeated in 20s");
+    expect(outcome(fight({ enemies: [enemy("Bird", false)], endedAtUs: null }), "20s")).toBe(
+      "Bird not defeated, end not seen",
+    );
+    const enemies = [enemy("Bird"), enemy("Bird 2", false)];
+    expect(outcome(fight({ enemies }), "20s")).toBe("1 of 2 enemies defeated in 20s");
+    expect(outcome(fight({ enemies: enemies.slice(0, 1).concat(enemy("Cone")) }), "20s")).toBe(
+      "Both enemies defeated in 20s",
+    );
+  });
+
+  it("compares a fight only with others like it, best first", () => {
+    const stored = [
+      { id: 1, fight: fight({ damage: 100, firstHitUs: START, enemies: [enemy("Bird")] }) },
+      { id: 2, fight: fight({ damage: 300, firstHitUs: START, enemies: [enemy("Bird")] }) },
+      { id: 3, fight: fight({ damage: 900, firstHitUs: START, enemies: [enemy("Cone")] }) },
+      { id: 4, fight: fight({ damage: 200, firstHitUs: START, enemies: [enemy("Bird")] }) },
+      { id: 5, fight: fight({ enemies: [enemy("Bird")] }) },
+    ] as StoredFight[];
+    const own = stored[3]?.fight ?? fight();
+    const others = fightsLike(own, 4, stored);
+    expect(others.map((one) => one.id)).toEqual([2, 1]);
+    expect(verdict(rate(own), others)).toBe("33% below your best of 3 fights like this one");
+    expect(verdict(rate(own), others.slice(1))).toBe(
+      "Your best of 2 fights like this one, 100% above the next best",
+    );
+    expect(verdict(rate(own), [])).toBe("Your first stored fight like this one");
+    expect(verdict(null, others)).toBeNull();
+  });
+
+  it("writes moments and days short", () => {
+    expect([moment(31_449_000), moment(59_960_000), moment(0)]).toEqual([
+      "0:31.4",
+      "1:00.0",
+      "0:00.0",
+    ]);
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime() * 1_000;
+    expect(whenText(at(28, 8), at(28, 9))).toBe("Today 08:00");
+    expect(whenText(at(25, 21), at(28, 9))).toBe("25 Dec 21:00");
+  });
+
+  it("counts critical hits instead of a share when there were few", () => {
+    expect(critCount({ rolled: 6, critical: 5 })).toBe("5 of 6");
+    expect(critCount({ rolled: 40, critical: 10 })).toBe("25%");
+    expect(critCount({ rolled: 0, critical: 0 })).toBe("–");
+  });
+
+  it("adds up what the team took, not what others did", () => {
+    const entries = [
+      hit(0),
+      hit(1, { byPlayer: false, attacker: "Bird", target: "Zankou", damage: 7 }),
+      hit(2, { byPlayer: false, attacker: "Bird", target: "Someone", damage: 9 }),
     ];
-    expect(mainEnemy(fight({ enemies }))).toEqual({ name: "Sample Boss", others: 1 });
-    expect(mainEnemy(fight())).toBeNull();
+    expect(damageTaken(entries, ["Zankou"])).toEqual({ damage: 7, hits: 1 });
   });
 });
 
 describe("the timeline", () => {
+  it("says what a skill call did instead of its section", () => {
+    expect(
+      ["Melee2", "Branch1", "Skill1", "UltraSkill", "QTE", "Appear", "Odd"].map(callText),
+    ).toEqual([
+      "used basic attack (2)",
+      "used held basic attack (1)",
+      "used skill (1)",
+      "used ultimate",
+      "came in with the Support Skill",
+      "came in",
+      "started Odd",
+    ]);
+  });
+
   it("finds the line at a time, or the last one", () => {
     const lines = [hit(0), hit(1), hit(4)];
     expect(lineAt(lines, START + 2 * SECOND)).toBe(2);

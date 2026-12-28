@@ -55,7 +55,7 @@ function Choice<T extends string>({
   return (
     <select
       aria-label={label}
-      className="h-7 rounded border border-line bg-raised px-2 text-xs font-medium text-ink hover:border-axis"
+      className="h-7 rounded-full border border-line bg-raised px-3 text-xs font-medium text-ink hover:border-axis"
       value={value}
       onChange={(event) => {
         const chosen = options.find((option) => option === event.target.value);
@@ -73,6 +73,8 @@ function Choice<T extends string>({
 
 export function SettingsPage() {
   const info = useStore((state) => state.info);
+  const captureAll = useStore((state) => state.captureAll);
+  const setCaptureAll = useStore((state) => state.setCaptureAll);
   const busy = useStore((state) => state.busy);
   const setAutoCapture = useStore((state) => state.setAutoCapture);
   const setAutostart = useStore((state) => state.setAutostart);
@@ -249,6 +251,24 @@ export function SettingsPage() {
           }
         />
         <Setting
+          title="Keep all traffic"
+          about={
+            <>
+              A capture you start yourself also keeps the traffic of every other program on this
+              network adapter. It is only for looking into problems. Do not share such a capture. It
+              is off again the next time the app starts.
+            </>
+          }
+          status={
+            captureAll
+              ? "On from the next capture you start."
+              : "Off. Only the game's traffic is kept."
+          }
+          control={
+            <Switch label="Keep all traffic" checked={captureAll} onChange={setCaptureAll} />
+          }
+        />
+        <Setting
           title="Delete old videos"
           about={
             <>
@@ -265,7 +285,7 @@ export function SettingsPage() {
           control={
             <select
               aria-label="Delete old videos"
-              className="h-7 rounded border border-line bg-raised px-2 text-xs font-medium text-ink hover:border-axis"
+              className="h-7 rounded-full border border-line bg-raised px-3 text-xs font-medium text-ink hover:border-axis"
               disabled={busy}
               value={String(recorder.keepDays)}
               onChange={(event) => {

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { backend, errorMessage } from "../lib/backend";
+import { type FightQuery, NO_QUERY } from "../lib/fightSearch";
 import type {
   AppInfo,
   FightDetail,
@@ -25,8 +26,8 @@ const PULLS_REFRESH_MS = 2_000;
 
 /** How often the list of stored fights is asked for while its page is open. */
 const FIGHTS_REFRESH_MS = 2_000;
-/** How many fights the list starts with, and how many "Show more" adds. */
-export const FIGHTS_PAGE = 200;
+/** Every stored fight is loaded (without its timeline), so that a search misses none. */
+const ALL_FIGHTS = 1_000_000;
 
 /** The pull report on screen, as text: a refresh that changes nothing redraws nothing. */
 let pullsShown = "";
@@ -40,8 +41,13 @@ interface Store {
   view: View;
   /** The stored fights, newest first; null before the first load. */
   fights: FightList | null;
-  /** How many of them to list. */
-  fightsLimit: number;
+  /**
+   * Captures started by hand keep every program's traffic, not only the
+   * game's. Never saved: it is off again when the app starts.
+   */
+  captureAll: boolean;
+  /** Which of them the Fights page lists. */
+  fightQuery: FightQuery;
   /** The fight picked from the list; null before there is one. */
   fightId: number | null;
   /** That fight with its timeline; null while loading. */
@@ -81,7 +87,8 @@ interface Store {
   refreshSessions(): Promise<void>;
   /** Read the list of fights, and the picked one again when the list changed. */
   refreshFights(): Promise<void>;
-  showMoreFights(): Promise<void>;
+  /** What the Fights page looks for. */
+  searchFights(query: FightQuery): void;
   pickFight(id: number): Promise<void>;
   /** Read one fight's hits again from its capture, or every fight's (null). */
   rereadFights(id: number | null): Promise<void>;
@@ -93,7 +100,8 @@ interface Store {
   loadPulls(session: number | null): Promise<void>;
   /** Read the same history again without showing it as loading. */
   refreshPulls(): Promise<void>;
-  startCapture(captureAll: boolean): Promise<void>;
+  startCapture(): Promise<void>;
+  setCaptureAll(on: boolean): void;
   stopCapture(): Promise<void>;
   loadSample(): Promise<void>;
   openCaptureFile(): Promise<void>;
@@ -121,7 +129,8 @@ export const useStore = create<Store>()((set, get) => {
   return {
     view: "live",
     fights: null,
-    fightsLimit: FIGHTS_PAGE,
+    captureAll: false,
+    fightQuery: NO_QUERY,
     fightId: null,
     fight: null,
     rereading: false,
@@ -187,29 +196,23 @@ export const useStore = create<Store>()((set, get) => {
     },
 
     refreshFights: async () => {
-      const { fightsLimit: limit, fights: shown } = get();
+      const { fights: shown } = get();
       try {
-        const list = await backend.fights(limit, shown?.revision ?? null);
-        if (!list || get().fightsLimit !== limit) return;
+        const list = await backend.fights(ALL_FIGHTS, shown?.revision ?? null);
+        if (!list) return;
+        // Open on the newest fight there is something to see of, and go on to
+        // a newer one when it comes, unless another fight was picked.
+        const newest = (from: FightList | null) =>
+          (from?.fights.find((one) => one.fight.hits > 0) ?? from?.fights[0])?.id;
+        const picked = get().fightId;
+        const id = picked === null || picked === newest(shown) ? newest(list) : picked;
         set({ fights: list });
-        // Open on the newest fight there is something to see of.
-        const id =
-          get().fightId ?? (list.fights.find((one) => one.fight.hits > 0) ?? list.fights[0])?.id;
         if (id !== undefined) await get().pickFight(id);
       } catch (error) {
         set({ error: errorMessage(error) });
       }
     },
-    showMoreFights: async () => {
-      const limit = get().fightsLimit + FIGHTS_PAGE;
-      set({ fightsLimit: limit });
-      try {
-        const list = await backend.fights(limit, null);
-        if (list && get().fightsLimit === limit) set({ fights: list });
-      } catch (error) {
-        set({ error: errorMessage(error) });
-      }
-    },
+    searchFights: (query) => set({ fightQuery: query }),
     pickFight: async (id) => {
       // The same fight again: keep it on screen until its new record is here.
       if (get().fightId !== id) set({ fightId: id, fight: null });
@@ -293,9 +296,10 @@ export const useStore = create<Store>()((set, get) => {
       }
     },
 
-    startCapture: (captureAll) =>
+    setCaptureAll: (on) => set({ captureAll: on }),
+    startCapture: () =>
       run(async () => {
-        set({ status: await backend.startCapture(captureAll), view: "live" });
+        set({ status: await backend.startCapture(get().captureAll), view: "live" });
       }),
     stopCapture: () =>
       run(async () => {

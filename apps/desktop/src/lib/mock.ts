@@ -339,7 +339,7 @@ export function createMockBackend(): Backend {
     sessions: async () => [],
     openSession: async () => status(),
     openCaptureFile: async () => null,
-    ...createMockFights(nowUs()),
+    ...createMockFights(nowUs(), 40),
     pullReport: async (session) => createMockPullReport(session),
     loadSample: async () => {
       // Whole seconds, so the first and last chart buckets are complete.

@@ -198,6 +198,9 @@ pub struct Hit {
     /// report has none for the hit, as for most hits that are not an
     /// attack's. Break damage is never critical.
     pub critical: Option<bool>,
+    /// The element of the damage, by the game's number, from the same
+    /// calculation.
+    pub element: Option<u32>,
     /// What the hit took from the target's Break bar. `None` when the bar
     /// did not go down after it.
     pub break_bar: Option<BreakBar>,
@@ -647,6 +650,7 @@ impl HitTracker {
                                         effects[index].is_some_and(crate::effects::is_break_damage);
                                     Some(factor > 1.0 && !breaks)
                                 }),
+                                element: claim.and_then(|claim| claim.element),
                                 break_bar: None,
                                 claimed: claim.map(|claim| claim.damage),
                                 max_health: claim.map(|claim| claim.max_health),
@@ -916,6 +920,7 @@ mod tests {
             health_before: max_health,
             max_health,
             critical_factor: None,
+            element: None,
         }
     }
 
@@ -954,6 +959,7 @@ mod tests {
                 health_left: 506.0,
                 defeated: false,
                 critical: None,
+                element: None,
                 break_bar: None,
                 claimed: Some(49.0),
                 max_health: Some(1000.0),

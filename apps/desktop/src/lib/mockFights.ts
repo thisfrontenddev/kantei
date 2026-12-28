@@ -3,13 +3,24 @@
 // whose capture is gone. Never used inside the Tauri shell.
 
 import type { Backend } from "./backend";
+import { REACTIONS, reactionBetween } from "./fightMap";
+import { elementOf } from "./pictures";
 import type { EnemyTaken, FightDetail, FightEntry, Place, StoredFight } from "./types";
 
 const SECOND = 1_000_000;
 /** How long the made-up clean-up keeps a video. */
 const KEPT_FOR = 7 * 24 * 3_600 * SECOND;
+/** The number the game gives each element of damage. */
+const ELEMENT: Record<string, number> = {
+  Cosmos: 1,
+  Anima: 2,
+  Incantation: 3,
+  Chaos: 4,
+  Psyche: 5,
+  Lakshana: 6,
+};
 /** A full Break bar in the made-up fights. */
-const BREAK_BAR = 40;
+const BREAK_BAR = 80;
 const HOUR = 3_600 * SECOND;
 
 interface Move {
@@ -39,7 +50,14 @@ const MOVES: Record<string, Move[]> = {
     move("E", "Skill", 0.2, "Skill1", "Moonlit Ledger", 43_000, 1, 1.2),
     move("E", "Skill", 0.2, "Skill3", "Moonlit Ledger: Final Entry", 128_000, 1, 1.6),
   ],
+  Daffodill: [
+    move("LMB", "Attack", 0.13, "Melee1", "Still Waters", 2_900, 3, 0.9),
+    move("E", "Skill", 0.2, "Skill1", "Resonance", 9_100, 4, 1.2),
+    move("E", "Skill", 0.2, "Skill2", "Echoes", 24_000, 3, 1.3),
+    move("Q", "Ultimate", 0.22, "UltraSkill", "Finale", 13_500, 8, 2.1, 2.4),
+  ],
   Blackbird: [
+    move("LMB", "Attack", 0.12, "Melee1", "Pyreflame", 6_300, 4, 1.2),
     move("E", "Skill", 0.2, "Skill1", "Coordinated Attack", 9_800, 5, 1.1),
     move("RMB", "Dodge", 0.14, "FrontEvade", "Feather Counter", 21_000, 1, 0.9),
   ],
@@ -104,7 +122,7 @@ const PLANS: Plan[] = [
     hoursAgo: 0.6,
     seconds: 68.4,
     place: BIRD,
-    team: ["Zankou", "Nitsa", "Blackbird"],
+    team: ["Zankou", "Daffodill", "Blackbird"],
     enemies: ["Nestbound Bird"],
     defeated: 1,
     video: "there",
@@ -141,6 +159,24 @@ const PLANS: Plan[] = [
     capture: true,
   },
   {
+    hoursAgo: 26,
+    seconds: 245,
+    place: TRICKS,
+    team: ["Zankou", "Daffodill", "Blackbird", "Nitsa"],
+    enemies: ["Octowpus", "Cone Head"],
+    defeated: 0,
+    capture: true,
+  },
+  ...[27, 28.5, 51].map((hoursAgo) => ({
+    hoursAgo,
+    seconds: 74 + (hoursAgo % 7) * 3,
+    place: BIRD,
+    team: ["Zankou", "Daffodill", "Blackbird"],
+    enemies: ["Nestbound Bird"],
+    defeated: hoursAgo === 51 ? 0 : 1,
+    capture: true,
+  })),
+  {
     hoursAgo: 73,
     seconds: 16.2,
     place: null,
@@ -160,6 +196,32 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
   const dealt = new Map<string, { damage: number; hits: number }>();
   const bars = new Map<string, number>();
   const until = (plan.until ?? plan.seconds) - 2;
+  /** A hit nobody's attack dealt: a reaction's, or the damage of a Break. */
+  const extra = (seconds: number, who: string, effect: string, damage: number, element: number) => {
+    const target = plan.enemies.find((name) => !taken.get(name)?.defeated);
+    if (!target || seconds > until + 1) return;
+    const enemy = taken.get(target) ?? { name: target, damage: 0, hits: 0, defeated: false };
+    enemy.damage += damage;
+    enemy.hits += 1;
+    taken.set(target, enemy);
+    const its = dealt.get(who) ?? { damage: 0, hits: 0 };
+    its.damage += damage;
+    its.hits += 1;
+    dealt.set(who, its);
+    entries.push({
+      atUs: at(seconds),
+      kind: "hit",
+      attacker: who,
+      target,
+      damage,
+      effect,
+      element,
+      dealtBy: effect,
+      after: null,
+      defeated: false,
+      byPlayer: true,
+    });
+  };
   let pausedUs = 0;
   let t = plan.quiet ?? 0;
   let turn = 0;
@@ -173,6 +235,42 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
       const key = String(plan.team.indexOf(who) + 1);
       entries.push({ atUs: at(t), kind: "input", key, action: "Switch", heldUs: 110_000 });
       t += 0.3;
+      const from = plan.team[(Math.floor(turn / 5) - 1) % plan.team.length] ?? "";
+      const reaction = reactionBetween(elementOf(from), elementOf(who));
+      // The Cycle gauge is not always full.
+      if (reaction && turn % 4 !== 0) {
+        entries.push({
+          atUs: at(t),
+          kind: "skill",
+          character: who,
+          section: "QTE",
+          ability: `GA_Sample_${who}_QTE`,
+        });
+        if (reaction === "Scorch") {
+          const owner = from === "Zankou" ? from : who;
+          for (let tick = 1; tick <= 15; tick++) {
+            extra(t + tick, owner, "Buff_Reaction_5_new_1036", tick % 3 === 0 ? 18_867 : 5_159, 3);
+          }
+        } else if (reaction === "Nova") {
+          extra(
+            t + (REACTIONS.Nova.lastsUs ?? 0) / SECOND,
+            "Blackbird",
+            "Buff_Reaction_4_new",
+            47_654,
+            7,
+          );
+        }
+        t += 0.9;
+      } else {
+        entries.push({
+          atUs: at(t),
+          kind: "skill",
+          character: who,
+          section: "Appear",
+          ability: null,
+        });
+        t += 0.4;
+      }
     }
     const moves = MOVES[who] ?? [];
     const pick = moves[Math.floor(random() ** 1.4 * moves.length)];
@@ -230,6 +328,8 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
           target,
           damage,
           effect: `GE_Sample_${who}_${pick.section}_Damage`,
+          ability: `GA_Sample_${who}_${pick.section.replace(/\d+$/, "")}`,
+          element: ELEMENT[elementOf(who) ?? ""] ?? 0,
           dealtBy: pick.attack,
           after: pick.section,
           defeated: enemy.defeated,
@@ -243,6 +343,10 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
             emptied: left === 0,
           },
         });
+        if (left === 0) {
+          const when = t + 0.4 + (index * pick.takes) / (pick.hits + 1);
+          extra(when, who, "Buff_Tenacity_damage", 96_000, 0);
+        }
       }
     }
     if (turn % 7 === 3) {
@@ -302,6 +406,8 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
 /** The part of the simulated backend that holds fights. */
 export function createMockFights(
   nowUs: number,
+  /** How many times to play all of the plans again, on earlier days. */
+  again = 0,
 ): Pick<
   Backend,
   "fights" | "fight" | "rereadFights" | "openFightVideo" | "showFightVideo" | "setFightLocked"
@@ -311,7 +417,12 @@ export function createMockFights(
     seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
     return seed / 0x1_0000_0000;
   };
-  const fights = PLANS.map((plan, index) => make(PLANS.length - index, plan, nowUs, random));
+  const plans = Array.from({ length: again + 1 }, (_, round) =>
+    PLANS.map((plan) => ({ ...plan, hoursAgo: plan.hoursAgo + round * 75 })),
+  )
+    .flat()
+    .sort((a, b) => a.hoursAgo - b.hoursAgo);
+  const fights = plans.map((plan, index) => make(plans.length - index, plan, nowUs, random));
   let revision = 1;
   const shown = new Set<number>();
   const find = (id: number) => {

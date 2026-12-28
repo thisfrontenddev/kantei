@@ -15,7 +15,7 @@ const MARGIN = { top: 10, right: 14, bottom: 22, left: 46 };
 
 // Chart chrome and series colours (dark surface). Series colours match the
 // `inbound` / `outbound` theme tokens used for direction marks elsewhere.
-const SURFACE = "#191919";
+const SURFACE = "#1a1a1a";
 const GRID = "#303030";
 const AXIS = "#474747";
 const SERIES = [

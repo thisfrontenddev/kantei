@@ -880,6 +880,7 @@ mod tests {
                     health_before: 9_000.0,
                     max_health: 9_000.0,
                     critical_factor: None,
+                    element: None,
                 }],
             });
             let block = synth_call_block(256, &[(101, &report, bits)]);

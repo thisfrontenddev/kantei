@@ -182,6 +182,11 @@ enum Command {
         /// wording has these words.
         #[arg(long, value_name = "WORDS", conflicts_with = "check")]
         text: Option<String>,
+        /// Copy the pictures of the characters, their abilities and the
+        /// Esper Cycle's effects here, with a list of the characters
+        /// (characters.json), instead of generating the tables.
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["check", "find", "describe", "text"])]
+        icons: Option<PathBuf>,
     },
 }
 
@@ -278,6 +283,12 @@ fn main() -> Result<()> {
             row.as_deref(),
             text.as_deref(),
         ),
+        Command::Tables {
+            assets,
+            language,
+            icons: Some(icons),
+            ..
+        } => copy_icons(&assets, &language, &icons),
         Command::Tables {
             assets,
             out,
@@ -1020,6 +1031,66 @@ fn survey(
     Ok(())
 }
 
+/// Copies the pictures the app shows, named after what they are of.
+fn copy_icons(assets: &Path, language: &str, out: &Path) -> Result<()> {
+    let reading = || format!("reading the game data in {}", assets.display());
+    let kits = nte_gamedata::kits::generate(assets, language).with_context(reading)?;
+    let used: std::collections::BTreeSet<&str> = kits
+        .characters
+        .values()
+        .flat_map(|kit| &kit.abilities)
+        // Passives are not cast, so nothing shows their picture.
+        .filter(|ability| ability.group == "active")
+        .map(|ability| ability.id.as_str())
+        .collect();
+    let abilities = nte_gamedata::icons::abilities(assets, |id| used.contains(id));
+    let faces = nte_gamedata::icons::faces(assets, |id| kits.characters.contains_key(id));
+    let reactions = nte_gamedata::icons::buffs(assets, |id| id.starts_with("Buff_Reaction_"));
+    let elements = nte_gamedata::icons::elements(assets);
+    std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
+
+    // What the app needs to find a picture by a character's name: fights name
+    // characters the way the game shows them.
+    let names = nte_engine::Names::builtin();
+    let mut characters = std::collections::BTreeMap::new();
+    for (id, kit) in &kits.characters {
+        let key = kit
+            .abilities
+            .iter()
+            .find_map(|ability| ability.id.strip_prefix("GA_")?.strip_suffix("_Melee"));
+        if let (Some(info), Some(key)) = (names.get(id), key) {
+            characters.entry(info.name.clone()).or_insert_with(
+                || serde_json::json!({"id": id, "key": key, "element": kit.element}),
+            );
+        }
+    }
+    let list = out.join("characters.json");
+    let text = serde_json::to_string_pretty(&characters)?;
+    std::fs::write(&list, text + "\n").with_context(|| format!("writing {}", list.display()))?;
+    println!("{} characters in {}", characters.len(), list.display());
+
+    for (what, icons) in [
+        ("characters", faces.with_context(reading)?),
+        ("abilities", abilities.with_context(reading)?),
+        ("Esper Cycle effects", reactions.with_context(reading)?),
+        ("elements", elements.with_context(reading)?),
+    ] {
+        for (id, file) in &icons.files {
+            let to = out.join(format!("{id}.png"));
+            std::fs::copy(file, &to).with_context(|| format!("copying to {}", to.display()))?;
+        }
+        println!(
+            "{} pictures of {what} in {}; {} named but not in the files{}{}",
+            icons.files.len(),
+            out.display(),
+            icons.missing.len(),
+            if icons.missing.is_empty() { "" } else { ": " },
+            icons.missing.join(", ")
+        );
+    }
+    Ok(())
+}
+
 fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> {
     let fallback_path = out.join(nte_gamedata::FALLBACK_FILE);
     let fallback = match std::fs::read_to_string(&fallback_path) {
@@ -1597,13 +1668,13 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
 
     if let Some(path) = csv {
         let mut out = String::from(
-            "seconds,utc,fight,request,attacker,attacker_id,target,target_id,damage,health_left,max_health,defeated,client_damage,other_changes,server_seconds,dealt_by,effect_number,effect,effect_ability,effect_kind,after,ability,ability_id,seconds_before,reported_by,critical,break_taken,break_hits,break_left,break_max,break_emptied\n",
+            "seconds,utc,fight,request,attacker,attacker_id,target,target_id,damage,health_left,max_health,defeated,client_damage,other_changes,server_seconds,dealt_by,effect_number,effect,effect_ability,effect_kind,after,ability,ability_id,seconds_before,reported_by,critical,break_taken,break_hits,break_left,break_max,break_emptied,element\n",
         );
         for hit in &list.hits {
             let effect = hit.effect.and_then(nte_engine::effect);
             let bar = hit.break_bar;
             out.push_str(&format!(
-                "{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
+                "{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
                 seconds(hit.at_us - origin),
                 utc_clock(hit.at_us),
                 fight_of(hit).map_or_else(String::new, |index| (index + 1).to_string()),
@@ -1662,6 +1733,8 @@ fn print_hits(file: &Path, only: Option<usize>, limit: usize, csv: Option<&Path>
                 bar.and_then(|bar| bar.max)
                     .map_or_else(String::new, |max| max.to_string()),
                 bar.map_or_else(String::new, |bar| bar.emptied.to_string()),
+                hit.element
+                    .map_or_else(String::new, |element| element.to_string()),
             ));
         }
         std::fs::write(path, out).with_context(|| format!("could not write {}", path.display()))?;

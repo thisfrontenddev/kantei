@@ -1,10 +1,17 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { amount } from "../lib/combatLog";
-import { attackName, breakText, lineAt, type TimelineFilter, timelineLines } from "../lib/fights";
+import {
+  attackName,
+  breakText,
+  callText,
+  lineAt,
+  type TimelineFilter,
+  timelineLines,
+} from "../lib/fights";
 import { formatOffset } from "../lib/format";
 import type { FightEntry } from "../lib/types";
-import { EmptyState, Panel, Segmented } from "./ui";
+import { EmptyState, Segmented } from "./ui";
 
 const ROW_HEIGHT = 24;
 
@@ -35,12 +42,11 @@ function line(entry: FightEntry): { text: ReactNode; value: string; title: strin
       return {
         text: (
           <>
-            {entry.character ?? "?"} <span className="text-dim">starts</span>{" "}
-            {entry.section ?? "an unnamed section"}
+            {entry.character ?? "?"} <span className="text-dim">{callText(entry.section)}</span>
           </>
         ),
         value: "",
-        title: `Skill call${entry.ability ? ` of ${entry.ability}` : ""}`,
+        title: `Skill call: section ${entry.section ?? "not named"}${entry.ability ? ` of ${entry.ability}` : ""}`,
       };
     case "hit":
       return {
@@ -71,11 +77,12 @@ function line(entry: FightEntry): { text: ReactNode; value: string; title: strin
       return {
         text: (
           <span className="text-dim italic">
-            The game {entry.shown ? "shows its interface again" : "hides its interface"}
+            {entry.shown ? "The cutscene ends" : "A cutscene starts"}
           </span>
         ),
         value: "",
-        title: "An ultimate's cinematic, mostly: this time is not counted in the rate",
+        title:
+          "The game hides its own interface: an ultimate's cutscene, mostly. This time is not counted in the damage per second.",
       };
   }
 }
@@ -116,13 +123,10 @@ export function FightTimeline({
   }, [jump, startedAtUs, virtualizer]);
 
   return (
-    <Panel
-      className="min-w-0"
-      title="Timeline"
-      actions={
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 pb-2">
         <Segmented label="Lines to show" options={FILTERS} value={filter} onChange={setFilter} />
-      }
-    >
+      </div>
       {dropped > 0 && (
         <p className="shrink-0 border-b border-line px-3 py-1 text-[11px] text-dim">
           A very long fight: its first {amount(dropped)} lines were not kept.
@@ -160,6 +164,6 @@ export function FightTimeline({
           </div>
         </div>
       )}
-    </Panel>
+    </div>
   );
 }

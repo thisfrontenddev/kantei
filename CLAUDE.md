@@ -58,3 +58,8 @@ How the game is played, as its player describes it (default bindings):
   --json <file>` writes one out) lists key presses with their hold times
   next to the skill calls and hits, on the capture's clock: use it to tell
   which input led to which call.
+
+## Task board
+
+Track tasks for this repo in the Kanzo project `kantei`. Always pass
+`project: "kantei"`.
