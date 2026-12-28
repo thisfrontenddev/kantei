@@ -44,6 +44,8 @@ put(
 );
 
 const env = {
+  // Set by Git Bash, and not what `$_` means in a command.
+  _: "C:/Program Files/Git/usr/bin/bun",
   APPDATA: "C:\\Users\\player\\AppData\\Roaming",
   USERPROFILE: "C:\\Users\\player",
   HOME: "/c/Users/player",
