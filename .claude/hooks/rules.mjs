@@ -6,7 +6,7 @@
 // they let a command through.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { expand, split } from "./shell.mjs";
@@ -32,11 +32,20 @@ const DEFAULT_FOLDER =
   "Without a data folder this opens the installed Kantei's database, and a newer build " +
   `upgrades it so that the installed app refuses it. ${COPY} KANTEI_DATA_DIR works too; scripts/start-test-app.ps1 opens the app on it.`;
 
+const VENDORED =
+  "repos/NTE_Assets is another project's data and is never edited here: " +
+  "scripts/update-assets.ps1 updates it. A value the app needs comes from the generator (nte-gamedata).";
+
 const DATA_FOLDER = /\/appdata\/roaming\/dev\.(kantei|ntecompanion)\.desktop(\/|$)/;
-const DATA_FILE = /dev\.(kantei|ntecompanion)\.desktop[\\/]+(?!app\.log(?![\w.-]))[\w*]/i;
+// The folder's name where the place is not known: at the start, or after a
+// variable or $( ). Below another named folder it is a made-up one.
+const DATA_FILE =
+  /(^|^\$[^\\/]+[\\/]+|appdata[\\/]+roaming[\\/]+)dev\.(kantei|ntecompanion)\.desktop[\\/]+(?!app\.log(?![\w.-]))[\w*]/i;
 const DATA_NAME = /^\.?$|sqlite|captures|recordings|backup-before|names\.json|app-errors|\*/i;
+// The same in a program's text, which must also say where: "%APPDATA%\..."
+// there is a text about the folder, not a way in.
 const DATA_IN_CODE =
-  /(%APPDATA%[\\/]+)?dev\.(?:kantei|ntecompanion)\.desktop["'\s,\\/)]+(?:companion\.sqlite|captures|recordings|backup-before)/gi;
+  /(^|["'`\s(}][\\/]*|appdata[\\/]+roaming[\\/]+)dev\.(kantei|ntecompanion)\.desktop["'\s,\\/)]+(companion\.sqlite|captures|recordings|backup-before)/i;
 
 /** Commands that may name the installed data: they show names, not contents. */
 const HARMLESS = new Set(
@@ -46,6 +55,10 @@ const HARMLESS = new Set(
     "split-path get-filehash sha256sum md5sum"
   ).split(" "),
 );
+// These show a folder; a file they would open.
+const SHOWS_FOLDER = /^(explorer|invoke-item|ii)$/;
+const CHANGES_FILES =
+  /^(rm|del|erase|ri|remove-item|mv|move|move-item|tee|tee-object|truncate|out-file|(set|add|clear)-content|sc|ac|clc)$/;
 const INTERPRETERS = /^(python[\d.]*|py|node|bun|deno|ruby|perl|sqlite3)$/;
 const READERS = new Set(
   "cat head tail less more bat nl jq sed awk strings sort get-content gc type".split(" "),
@@ -62,6 +75,10 @@ const OPENS_FILES = new Set(
 // PowerShell hands these the files of a listing; Bash only pipes the names.
 const TAKES_FILES =
   /^(get-content|gc|cat|type|select-string|sls|(copy|move|remove)-item|copy|cp|cpi|move|mv|mi|rm|del|ri)$/;
+// Flags of a search whose next word is no path and not the pattern.
+const GREP_VALUES = /^-[a-zA-Z]*[efmABC]$|^--(include|exclude|exclude-dir)$/;
+const RG_VALUES = /^-[a-zA-Z]*[efmgtTABCjrdE]$|^--(glob|iglob|type|regexp|max-count)$/;
+const SEARCHES = /^([ef]?grep|rg|ag|ack|sls|select-string|findstr|sed|awk)$/;
 const WRAPPERS = new Set(
   "if then do else elif while until ! time sudo command env nohup exec builtin".split(" "),
 );
@@ -76,7 +93,7 @@ export function check(input, env = process.env) {
   const tool = input.tool_name;
   const args = input.tool_input ?? {};
   const context = new Context(input.cwd ?? process.cwd(), env, tool === "PowerShell");
-  if (tool === "Bash" || tool === "PowerShell") {
+  if (tool === "Bash" || tool === "PowerShell" || tool === "Monitor") {
     return context.command(String(args.command ?? ""), tool === "PowerShell");
   }
   const target = context.resolve(args.file_path ?? args.notebook_path ?? args.path ?? ".");
@@ -85,6 +102,7 @@ export function check(input, env = process.env) {
       return INSTALLED_DATA;
     }
   }
+  if (/^(Edit|Write|NotebookEdit)$/.test(tool) && inRepos(target)) return VENDORED;
   if (tool === "Grep") {
     if (inRepos(target) && !isFile(target)) return BROAD_INSIDE;
     if (namesRepos(args.glob)) return BROAD_INSIDE;
@@ -120,6 +138,18 @@ class Context {
     this.outer = null;
     this.blocks = [];
     this.last = "";
+    // The protected folder that a $( ) just listed, for the command around it.
+    this.substituted = null;
+    // The variable that waits for the value in brackets: `$x = (...)`.
+    this.assigning = null;
+  }
+
+  variable(name) {
+    const key = name.toLowerCase();
+    // Bash runs in this.cwd, whatever folder the hook was started in.
+    if (key === "pwd") return this.cwd ?? undefined;
+    if (key === "home") return this.env.get("userprofile") ?? this.env.get("home");
+    return this.env.get(key);
   }
 
   /** A path as one full, lower-case spelling with forward slashes. */
@@ -138,19 +168,28 @@ class Context {
 
   command(text, powershell) {
     const scopes = [];
+    const outside = this.powershell;
+    this.powershell = powershell;
     for (const part of split(text, powershell)) {
-      if (part.scope === "open") scopes.push([this.cwd, this.pipe]);
-      else if (part.scope === "close") [this.cwd, this.pipe] = scopes.pop() ?? [this.cwd, null];
-      else if (part.scope === "{") this.openBlock();
+      if (part.scope === "open") {
+        scopes.push([this.cwd, this.pipe]);
+      } else if (part.scope === "close") {
+        if (this.pipe !== this.outer) this.substituted = this.pipe;
+        [this.cwd, this.pipe] = scopes.pop() ?? [this.cwd, null];
+      } else if (part.scope === "{") this.openBlock();
       else if (part.scope === "}") this.closeBlock();
       else {
         if (!powershell && part.words[0] === "done") this.closeBlock();
-        if (!part.piped) this.pipe = this.outer;
+        // `(gci ...)[0] | ...` goes on with what stood in the brackets.
+        const goesOn = powershell && /^(\[-?\d+\]$|\.\w)/.test(part.words[0] ?? "");
+        if (!part.piped && !goesOn) this.pipe = this.outer;
         const reason = this.part(part, powershell);
+        this.substituted = null;
         if (reason) return reason;
         if (!powershell && /^(while|until|for)$/.test(part.words[0] ?? "")) this.openBlock();
       }
     }
+    this.powershell = outside;
     return null;
   }
 
@@ -169,7 +208,7 @@ class Context {
   }
 
   part(part, powershell) {
-    const fill = (word) => expand(word, (name) => this.env.get(name.toLowerCase()));
+    const fill = (word) => expand(word, (name) => this.variable(name));
     const raw = [...part.words];
     const own = new Map();
     let exported = false;
@@ -180,11 +219,17 @@ class Context {
       if (variable && (variable[2] !== undefined || raw[1] === "=")) {
         const value = raw.slice(variable[2] === undefined ? 2 : 1);
         if (variable[2]) value.unshift(variable[2]);
-        if (value.length === 1) {
-          this.env.set(variable[1].toLowerCase(), fill(value[0]));
+        this.assigning = variable[1].toLowerCase();
+        raw.splice(0, raw.length, ...value);
+      }
+      const value = simpleValue(raw.map(fill));
+      if (this.assigning && raw.length > 0) {
+        const name = this.assigning;
+        this.assigning = null;
+        if (value !== null) {
+          this.env.set(name, value);
           return null;
         }
-        raw.splice(0, raw.length, ...value);
       }
     }
     while (raw.length > 0) {
@@ -195,6 +240,8 @@ class Context {
       else if (raw[0] === "xargs") {
         fromList = true;
         while (/^-/.test(raw[1] ?? "")) raw.splice(1, /^-[IdnPLsE]$/.test(raw[1]) ? 2 : 1);
+      } else if (raw[0] === "nice") {
+        while (/^-|^\d+$/.test(raw[1] ?? "")) raw.splice(1, 1);
       } else if (!WRAPPERS.has(raw[0])) break;
       raw.shift();
     }
@@ -202,10 +249,11 @@ class Context {
       for (const [name, value] of own) this.env.set(name, value);
     }
 
-    const words = raw.map(fill);
+    const words = this.started(raw.map(fill));
     for (const target of part.redirects.map(fill)) {
       if (this.opensInstalled(target)) return INSTALLED_DATA;
     }
+    if (part.writes.map(fill).some((word) => this.isLog(word))) return INSTALLED_DATA;
     if (words.length === 0) return null;
     const name = programName(words[0]);
     const args = words.slice(1);
@@ -236,12 +284,43 @@ class Context {
     );
   }
 
+  /** What `cmd /c`, `start` and `Start-Process` run, as words of its own. */
+  started(words) {
+    const name = programName(words[0] ?? "");
+    if (name === "cmd" && /^\/\/?[ck]$/i.test(words[1] ?? "")) {
+      const rest = words
+        .slice(2)
+        .map((word) => word.replace(/%(\w+)%/g, (all, variable) => this.variable(variable) ?? all));
+      // One quoted text is a command to read on its own.
+      if (rest.length === 1 && /\s/.test(rest[0])) return ["cmd", "/c", rest[0]];
+      if (rest[0] !== "start") return rest;
+      return rest.slice(1).filter((word, at, all) => word && !all.slice(0, at + 1).every(isSwitch));
+    }
+    if (!/^(start-process|start|saps)$/.test(name)) return words;
+    const flags = /^-(filepath|argumentlist|args|wait|nonewwindow|passthru|verb|windowstyle)$/i;
+    const [program, ...args] = words
+      .slice(1)
+      .filter((word) => !flags.test(word))
+      .flatMap((word, at) => (at === 0 ? [word] : word.split(/[\s,]+/)))
+      .filter(Boolean);
+    if (!program) return words;
+    return args.length > 0 || /\.exe$/i.test(program) ? [program, ...args] : ["ii", program];
+  }
+
   // --- Listings piped into a command that opens the files ----------------
 
   /** A listing alone is fine; opening every file of it is not. */
   listed(name, args, piped, powershell, fromList) {
+    if (this.substituted && args.some((word) => word.includes("$()"))) {
+      if (OPENS_FILES.has(name)) return this.substituted.reason;
+      if (name === "for") this.pipe = this.substituted;
+    }
     if (this.pipe) {
       const { reason, text } = this.pipe;
+      // One file of repos/ may be opened.
+      if (reason === BROAD_INSIDE && takesOne(name, args)) this.pipe = null;
+      // A count names no file.
+      if (/^(wc|measure-object|measure)$/.test(name)) this.pipe = null;
       if (fromList && !HARMLESS.has(name) && name !== "wc") return reason;
       if (piped && powershell && TAKES_FILES.test(name)) {
         // Select-String on printed names searches the names.
@@ -288,28 +367,37 @@ class Context {
       text.replace(/^--?[\w-]+[=:]/, "").replace(/^file:(\/\/)?(\/(?=[a-z]:))?/i, ""),
     );
     return texts.some((text) => {
-      if (!/\s/.test(text) && DATA_FILE.test(text)) return true;
       const relative = !/^([a-z]:|[\\/~])/i.test(text);
+      if (relative && !/\s/.test(text) && DATA_FILE.test(text)) return true;
       if (relative && !DATA_NAME.test(text)) return false;
       const target = this.resolve(text);
       return isInstalledData(target) && !target.endsWith(".desktop/app.log");
     });
   }
 
+  isLog(word) {
+    const target = this.resolve(word);
+    return isInstalledData(target) && target.endsWith(".desktop/app.log");
+  }
+
   installedData(name, words, part) {
     if (HARMLESS.has(name)) return null;
-    if (name === "find" && !words.some((word) => /^-(exec|ok|delete)/.test(word))) return null;
-    let checked = words;
-    // The words to look for are not a path.
-    if (/^([ef]?grep|rg|ag|ack|sls|select-string|findstr|sed|awk)$/.test(name)) {
-      const pattern = words.findIndex((word, at) => at > 0 && !/^[-/]\w/.test(word));
-      checked = words.filter((_, at) => at !== pattern);
+    const opensFile = words.slice(1).some((word) => /\.(?!desktop$)\w+$/.test(word));
+    if (SHOWS_FOLDER.test(name) && !opensFile) return null;
+    if (CHANGES_FILES.test(name) && words.some((word) => this.isLog(word))) return INSTALLED_DATA;
+    if (name === "join-path") {
+      return DATA_FILE.test(simpleValue(words) ?? "") ? INSTALLED_DATA : null;
     }
+    if (name === "find" && !words.some((word) => /^-(exec|ok|delete)/.test(word))) return null;
+    // The words to look for are not a path.
+    const checked = SEARCHES.test(name) ? searchedPaths(name, words.slice(1)) : words;
     if (checked.some((word) => this.opensInstalled(word))) return INSTALLED_DATA;
     if (INTERPRETERS.test(name)) {
-      const code = `${words.join(" ")}\n${part.heredoc}`;
-      // "%APPDATA%\..." in code is a text about the folder, not a way in.
-      for (const found of code.matchAll(DATA_IN_CODE)) if (!found[1]) return INSTALLED_DATA;
+      // A word without spaces is a path, and was looked at above.
+      const code = [...words.filter((word) => /[\s(]/.test(word)), part.heredoc];
+      if (code.some((text) => /appdata/i.test(text) && DATA_IN_CODE.test(text))) {
+        return INSTALLED_DATA;
+      }
     }
     return null;
   }
@@ -321,20 +409,13 @@ class Context {
 
     let args = null;
     if (name === "nte") args = words.slice(1);
-    if (name === "cargo" && words.some((word) => /^(run|r)$/.test(word))) {
-      const line = words.join(" ");
-      const own = words.indexOf("--");
-      if (/ (-p ?|--package[ =])nte-cli\b| --bin[ =]nte\b/.test(line)) {
-        args = own < 0 ? [] : words.slice(own + 1);
-      }
-      if (/ (-p ?|--package[ =]|--bin[ =])kantei( |$)/.test(line)) return DEFAULT_FOLDER;
+    if (name === "cargo") {
+      const run = this.cargoRun(words.slice(1));
+      if (run?.program === "kantei") return DEFAULT_FOLDER;
+      if (run?.program === "nte") args = run.args;
     }
     if (args) return needsDatabase(args) ? DEFAULT_FOLDER : null;
-
-    const started = /^(start-process|start|saps)$/.test(name)
-      ? (words.slice(1).find((word) => /kantei(\.exe)?$/i.test(word)) ?? "")
-      : words[0];
-    if (/(^|[\\/])(debug|release)[\\/]kantei(\.exe)?$/i.test(started)) return DEFAULT_FOLDER;
+    if (/(^|[\\/])(debug|release)[\\/]kantei(\.exe)?$/i.test(words[0])) return DEFAULT_FOLDER;
 
     const tauri = words.findIndex((word) => programName(word) === "tauri");
     if (tauri >= 0 && words[tauri + 1] === "dev" && /^(bunx?|npx|cargo|tauri)$/.test(name)) {
@@ -343,6 +424,34 @@ class Context {
     return name === "bun" && this.scriptOf(words.slice(1)).includes("tauri dev")
       ? DEFAULT_FOLDER
       : null;
+  }
+
+  /** Which of the two programs `cargo run` starts, and with which words. */
+  cargoRun(words) {
+    const at = words.findIndex((word) => !/^[-+]/.test(word));
+    if (!/^(run|r)$/.test(words[at] ?? "")) return null;
+    let wanted = null;
+    let folder = this.cwd;
+    let i = at + 1;
+    for (; i < words.length && words[i].startsWith("-") && words[i] !== "--"; i++) {
+      const [flag, joined] = words[i].split(/=(.*)/s);
+      const takesValue =
+        /^(-[a-z]*p|-j|-F|--(package|bin|example|manifest-path|features|profile|target|jobs|target-dir))$/;
+      const value = joined ?? (takesValue.test(flag) ? words[++i] : "");
+      if (/^(-[a-z]*p|--(package|bin|example))$/.test(flag)) wanted = value;
+      if (flag === "--manifest-path") folder = this.resolve(path.win32.dirname(value ?? "."));
+    }
+    const args = words.slice(words[i] === "--" ? i + 1 : i);
+    if (wanted !== null) {
+      const program = { "nte-cli": "nte", nte: "nte", kantei: "kantei" }[wanted];
+      return program ? { program, args } : null;
+    }
+    // Without a name, the folder decides: `nte` is the workspace's only
+    // program besides the app.
+    if (folder === null) return null;
+    if (/\/apps\/desktop\/src-tauri(\/|$)/.test(folder)) return { program: "kantei", args };
+    const isCli = /\/crates\/nte-cli(\/|$)/.test(folder);
+    return isCli || existsSync(`${folder}/crates/nte-cli`) ? { program: "nte", args } : null;
   }
 
   /** What package.json runs for `bun run <script>`. */
@@ -375,7 +484,7 @@ class Context {
 
     if (/^([ef]?grep|rgrep)$/.test(name)) {
       recursive = name === "rgrep" || has(/^-[a-z]*r|^--(dereference-)?recursive$/i);
-      targets = afterPattern(args, /^-[a-zA-Z]*[efmABC]$|^--(include|exclude|exclude-dir)$/);
+      targets = afterPattern(args, GREP_VALUES);
       filters = valuesOf(args, /^--include$/);
       if (!recursive && targets.length === 0) return null;
     } else if (/^(rg|ag|ack|fd)$/.test(name)) {
@@ -383,11 +492,12 @@ class Context {
       const files = name === "rg" && has(/^--files$/);
       targets = files
         ? args.filter((word, at) => !/^-/.test(word) && !/^(-g|--glob|-t)$/.test(args[at - 1]))
-        : afterPattern(args, /^-[a-zA-Z]*[efmgtTABCjrdE]$|^--(glob|type|regexp|max-count)$/);
+        : afterPattern(args, RG_VALUES);
       filters = valuesOf(args, /^(-g|--glob|--iglob)$/);
       if (filters.some(namesRepos)) return BROAD_INSIDE;
       // They read .ignore, which leaves repos/ out.
-      skipsRepos = !has(/^-[a-z]*u|^--(no-ignore|unrestricted)|^-[a-zA-Z]*I/);
+      skipsRepos =
+        !has(/^-[a-z]*u|^--(no-ignore|unrestricted)/) && !(name === "fd" && has(/^-\w*I/));
       filters = filters.filter((filter) => !filter.startsWith("!"));
     } else if (name === "find") {
       const first = args.findIndex((word) => /^[-(!]/.test(word));
@@ -402,21 +512,31 @@ class Context {
       targets = args.filter((word, at) => !/^[-/]/.test(word) && !/^-[LIP]$/.test(args[at - 1]));
       depth = Number(valuesOf(args, /^-L$/)[0] ?? depth);
     } else if (/^(ls|dir|gci|get-childitem)$/.test(name)) {
-      recursive = this.powershell ? has(/^-(r|rec\w*|s)$/i) : has(/^-[a-zA-Z]*R|^--recursive$/);
-      if (!recursive) return null;
+      recursive = this.powershell
+        ? has(/^-(r|rec\w*|s|depth)$/i)
+        : has(/^-[a-zA-Z]*R|^--recursive$/);
+      // cmd's `dir /s`.
+      if (name === "dir" && args.some((word) => /^\/s$/i.test(word))) recursive = true;
       const taken = /^-(filter|include|exclude|depth|erroraction|ea|attributes)$/i;
-      targets = args.filter((word, at) => !/^-/.test(word) && !taken.test(args[at - 1] ?? ""));
+      targets = args.filter(
+        (word, at) => !/^-|^\/[a-z]$/i.test(word) && !taken.test(args[at - 1] ?? ""),
+      );
+      if (!recursive) {
+        const whole = !this.powershell && !has(/^-[a-zA-Z]*d|^--directory$/);
+        return targets.some((word) => this.isWideListing(word, whole)) ? BROAD_INSIDE : null;
+      }
       depth = Number(valuesOf(args, /^-depth$/i)[0] ?? depth) + 1;
       filters = valuesOf(args, /^-(filter|include)$/i);
+    } else if (name === "du") {
+      if (!has(/^-[a-z]*a|^--all$/)) return null;
+      recursive = true;
+      targets = args.filter((word) => !/^-/.test(word));
     } else if (/^(select-string|sls)$/.test(name)) {
-      const paths = valuesOf(args, /^-(path|literalpath)$/i);
-      const pattern = valuesOf(args, /^-pattern$/i);
-      const bare = args.filter((word, at) => !/^-/.test(word) && !/^-/.test(args[at - 1] ?? ""));
-      targets = [...paths, ...bare.slice(pattern.length > 0 ? 0 : 1)];
+      targets = searchedPaths(name, args);
       if (targets.length === 0) return null;
     } else if (name === "findstr") {
       recursive = args.some((word) => /^\/s$/i.test(word));
-      targets = args.filter((word) => !/^\//.test(word)).slice(1);
+      targets = searchedPaths(name, args);
     } else if (name === "git" && gitCall(args).name === "grep") {
       recursive = true;
       targets = afterPattern(gitCall(args).args, /^-[a-zA-Z]*[efmABC]$/);
@@ -443,10 +563,21 @@ class Context {
     return null;
   }
 
+  /** `*` over folders lists each of them; so do two wildcards. */
+  isWideListing(text, whole) {
+    const target = this.resolve(text);
+    const folder = target?.replace(/\/[^/]*[*?].*$/, "") ?? null;
+    if (folder === target || !inRepos(folder)) return false;
+    const rest = target.slice(folder.length + 1);
+    return rest.includes("/") || (whole && rest === "*" && hasFolders(folder));
+  }
+
   // --- Commits --------------------------------------------------------------
 
+  /** A command that formats first may well mend what the lint would refuse. */
   noteLint(words) {
-    if (/\bbiome\b|\bbun run (lint|format|check)\b/.test(words.join(" "))) this.lints = true;
+    const line = words.join(" ");
+    if (/^(bunx? |npx )?(\S*biome\S* .*--(write|fix)\b|run format\b)/.test(line)) this.lints = true;
     return null;
   }
 
@@ -464,7 +595,8 @@ class Context {
     const top = run("git", ["rev-parse", "--show-toplevel"], folder).out.trim();
     if (!top || !existsSync(`${top}/scripts/update-assets.ps1`)) return null;
 
-    const refused = this.committed(call.args, folder).filter(
+    const files = this.committed(call.args, folder);
+    const refused = files.filter(
       (file) =>
         NEVER_COMMITTED.test(file) && !TEST_CAPTURE.test(file) && !file.startsWith("repos/"),
     );
@@ -475,9 +607,18 @@ class Context {
       );
     }
     const biome = biomeOf(top);
-    // A command that runs the lint or the formatter first judges itself.
     if (!biome || this.lints) return null;
-    const problems = biomeProblems(biome, ["."], top);
+    // Only what is committed: another session's half-done file is not ours.
+    const judged = files.filter(
+      (file) => !file.startsWith("repos/") && existsSync(`${top}/${file}`),
+    );
+    if (judged.length === 0) return null;
+    const all = judged.length > 100 || judged.includes("biome.json");
+    const problems = biomeProblems(
+      biome,
+      ["--no-errors-on-unmatched", ...(all ? ["."] : judged)],
+      top,
+    );
     return problems === null
       ? null
       : `The lint fails, so nothing was committed. Fix it (\`bun run format\` does most):\n${problems}`;
@@ -491,6 +632,8 @@ class Context {
         .filter(Boolean);
     const files = list(["--cached"]);
     if (args.some((word) => /^-[a-zA-Z]*a|^--all$/.test(word))) files.push(...list(["HEAD"]));
+    const paths = commitPaths(args);
+    if (paths.length > 0) files.push(...list(["HEAD", "--", ...paths]));
     for (const add of this.added) {
       const prefix = run("git", ["rev-parse", "--show-prefix"], add.folder).out.trim();
       const dry = run("git", ["add", "--dry-run", ...add.args], add.folder).out;
@@ -513,8 +656,29 @@ function programName(word) {
     .replace(/\.(exe|cmd|bat)$/, "");
 }
 
+/** A switch of cmd's `start`, or its empty title. */
+function isSwitch(word) {
+  return word === "" || word.startsWith("/");
+}
+
+/** The value of a PowerShell expression that is one word or one path, else null. */
+function simpleValue(words) {
+  if (words.length === 1) return words[0];
+  const paths = words.slice(1).filter((word) => !/^-/.test(word));
+  if (/^join-path$/i.test(words[0] ?? "") && paths.length > 1) return paths.join("\\");
+  if (/^(resolve-path|rvpa)$/i.test(words[0] ?? "") && paths.length === 1) return paths[0];
+  return null;
+}
+
+/** Whether a pipe step keeps one file: `head -1`, `Select-Object -First 1`. */
+function takesOne(name, args) {
+  if (/^(head|tail)$/.test(name)) return /^-(n ?)?1$/.test(args.join(" "));
+  return /^select(-object)?$/.test(name) && /-(first|last) 1( |$)/i.test(args.join(" "));
+}
+
 /** The command given to another shell: `bash -c "..."`, `powershell -Command ...`. */
 function nestedCommand(name, args) {
+  if (name === "cmd" && args.length === 2) return { text: args[1], powershell: true };
   if (name === "eval") return { text: args.join(" "), powershell: false };
   if (/^(bash|sh|zsh)$/.test(name)) {
     const at = args.findIndex((word) => /^-[a-z]*c$/.test(word));
@@ -563,6 +727,27 @@ function afterPattern(args, takesValue) {
   return separate ? bare : bare.slice(1);
 }
 
+/** Where a search looks: its words without the pattern. */
+function searchedPaths(name, args) {
+  if (/grep$/.test(name)) return afterPattern(args, GREP_VALUES);
+  if (/^(rg|ag|ack)$/.test(name)) return afterPattern(args, RG_VALUES);
+  if (name === "findstr") return args.filter((word) => !/^\//.test(word)).slice(1);
+  if (/^(sed|awk)$/.test(name)) {
+    const pattern = args.findIndex((word) => !/^-/.test(word));
+    return args.filter((_, at) => at !== pattern);
+  }
+  const paths = valuesOf(args, /^-(path|literalpath)$/i);
+  const named = args.some((word) => /^-pattern$/i.test(word));
+  const bare = args.filter((word, at) => !/^-/.test(word) && !/^-/.test(args[at - 1] ?? ""));
+  return [...paths, ...bare.slice(named ? 0 : 1)];
+}
+
+/** The files that `git commit <file>` names. */
+function commitPaths(args) {
+  const values = /^-[a-zA-Z]*[mFCct]$|^--(message|file|author|date|template|trailer|cleanup)$/;
+  return args.filter((word, at) => !/^-/.test(word) && !values.test(args[at - 1] ?? ""));
+}
+
 /** The values of a flag, written `--flag value` or `--flag=value`. */
 function valuesOf(args, flag) {
   return args.flatMap((word, at) => {
@@ -604,6 +789,14 @@ function holdsRepos(target, project) {
   return project.startsWith(`${target}/`) && existsSync(`${project}/repos/nte_assets`);
 }
 
+function hasFolders(target) {
+  try {
+    return readdirSync(target, { withFileTypes: true }).some((entry) => entry.isDirectory());
+  } catch {
+    return false;
+  }
+}
+
 function isFile(target) {
   try {
     return statSync(target).isFile();
@@ -612,8 +805,10 @@ function isFile(target) {
   }
 }
 
+/** Kantei's own biome, when this is a checkout of it and it is installed. */
 export function biomeOf(top) {
-  if (!existsSync(`${top}/biome.json`)) return null;
+  if (!existsSync(`${top}/biome.json`) || !existsSync(`${top}/scripts/update-assets.ps1`))
+    return null;
   const names = process.platform === "win32" ? ["biome.exe"] : ["biome"];
   return names.map((name) => `${top}/node_modules/.bin/${name}`).find(existsSync) ?? null;
 }

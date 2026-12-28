@@ -36,6 +36,7 @@ jobs:
       - run: bun run typecheck
       - run: bun run test:web
       - run: bun run test:hooks
+      - run: bun run test:scripts
       - run: bun run web:build
 
   rust:

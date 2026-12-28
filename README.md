@@ -158,6 +158,7 @@ bun run typecheck
 bun run types          # the pages' types, made anew from the Rust ones
 bun run test:web       # Vitest
 bun run test:hooks     # the guards for Claude Code, see below
+bun run test:scripts   # update-assets.ps1, in a made-up repository
 bun run test:rust      # cargo test
 ```
 
@@ -191,10 +192,10 @@ cargo run -p nte-cli -- pulls <file.pcap>     # the pages of one capture file on
 `.claude/settings.json` starts two small scripts (with Bun) around Claude's
 tool calls, in the main checkout and in every worktree:
 
-| Script       | When              | What it does                                                                                                                                                        |
-| ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `guard.mjs`  | before a tool     | refuses broad searches over `repos/`, and any way into the installed app's data except its `app.log`; at a `git commit`, refuses data files and runs the lint first |
-| `format.mjs` | after a file edit | formats the file with biome and sorts its imports                                                                                                                   |
+| Script       | When              | What it does                                                                                                                                                                                     |
+| ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `guard.mjs`  | before a tool     | refuses broad searches over `repos/`, edits in `repos/NTE_Assets`, and any way into the installed app's data except its `app.log`; at a `git commit`, refuses data files and runs the lint first |
+| `format.mjs` | after a file edit | formats the file with biome and sorts its imports                                                                                                                                                |
 
 - `nte` and the desktop app use the installed data when no folder is given, so
   `nte log`, `pulls`, `sessions`, `inspect`, `capture`, `record-fights` and
@@ -207,6 +208,8 @@ tool calls, in the main checkout and in every worktree:
   it is not sure, it lets the command through. A hook that fails by itself
   shows a notice and stops nothing.
 - They only watch Claude. A commit from your own terminal is not checked.
+- The lint looks at the files of the commit. Without `node_modules` (a new
+  worktree before `bun install`) there is no lint and no formatting.
 - A listing of the installed data or of a folder in `repos/` is fine, also
   sorted or counted. Piped into something that opens the files, it is refused.
 
@@ -2078,7 +2081,10 @@ Things to know:
 - **Long paths.** Some image paths are over 100 characters. Where the project
   itself sits in a deep folder, they pass Windows' 260-character limit; this
   repository sets `core.longpaths`, but other tools may not cope.
-- Pushing to the `nte-assets` remote is disabled.
+- Pushing to the `nte-assets` remote is disabled. A new clone does not have
+  this remote: the script's help shows how to add it.
+- After the first update, git calls the checkout a shallow repository: only
+  the newest snapshot of upstream was fetched, on purpose.
 - **It is no part of the code.** CI does not check `repos/` out and does not
   run for changes inside it; the linter and search tools skip it
   (`biome.json`, `.ignore`). `nte tables` reads it and
