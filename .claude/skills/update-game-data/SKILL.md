@@ -5,21 +5,28 @@ description: Bring Kantei up to date after a game update - fetch the new game da
 
 # Update the game data
 
-Nothing under `repos/` is read or searched by hand: look with `nte tables`
-(see the `game-data` skill). In Bash, first
+The game data is a clone outside the repository (`KANTEI_ASSETS`, else
+`~/Projects/nte-assets`), shared by every worktree. Nothing in it is read or
+searched by hand: look with `nte tables` (see the `game-data` skill). In Bash, first
 `export PATH="$HOME/.cargo/bin:$PATH"`. Run from the repository root.
 
 ## 1. Fetch and generate
-
-The working tree must be clean, and the script makes a merge commit when
-there is new data: be on a branch, not on `main`.
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/update-assets.ps1
 ```
 
-"up to date" and no changed tables: upstream has not extracted the new game
-version yet. Tell the user and stop.
+It moves the shared clone forward, pushes it to the private mirror (the
+clone's remote `mirror`), runs the generator and writes the map
+(`.claude/skills/game-data/map.md`). It commits nothing here: be on a
+branch, not on `main`, for the generated files.
+
+- "up to date" and no changed tables: upstream has not extracted the new
+  game version yet. Tell the user and stop.
+- "the mirror was NOT updated": the data is fine, the backup is behind. Tell
+  the user; the next run pushes again.
+- Other worktrees read the same clone: after an update, their
+  `nte tables --check` says "out of date" until they have the new tables.
 
 ## 2. Read the report
 
@@ -51,8 +58,8 @@ version yet. Tell the user and stop.
    rows lack the field or hold `null`, and the code that reads it passes
    over such rows, change that field from `Always` to `Somewhere`.
 3. Change the small tables in the tests to the new shape.
-4. The fetch is already committed, so commit the fix and run the script
-   again with `-SkipFetch`, or run the two commands it runs:
+4. The clone is already updated, so run the script again with
+   `-SkipFetch`, or run the two commands it runs:
    `cargo run -q -p nte-cli -- tables` and
    `cargo run -q -p nte-cli -- tables --icons apps/desktop/src/assets/game`.
 
@@ -64,13 +71,13 @@ parts). Expect mostly added lines. Look for:
 
 - removed ids, and names that became another name;
 - ranks, elements or abilities that disappeared from lines that stay;
-- the new game version in `source.json`.
+- the new game version and the new `commit` in `source.json`.
 
 The check cannot see a value that changed its meaning but not its kind.
 
 ## 5. Finish
 
 `bun run check` must pass, and `cargo run -q -p nte-cli -- tables --check`
-must say "up to date". Commit the generated files. Tell the user what is
+must say "up to date". Commit the generated files and the map. Tell the user what is
 new, what has no name yet and what you did not verify. Installing the new
 build is the user's decision (the `install` skill).

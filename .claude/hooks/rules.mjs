@@ -12,14 +12,12 @@ import path from "node:path";
 import { expand, split } from "./shell.mjs";
 
 const BROAD_SEARCH =
-  "This searches or lists a large part of repos/ (4 GB of game data). Ask " +
+  "This searches or lists a large part of the game data (the clone of NTE_Assets, 12 GB). Ask " +
   '`cargo run -q -p nte-cli -- tables --find "<words>"`, `--describe <table> [--row <id>]` ' +
   'or `--text "<words>"` first. When those cannot answer, open one known file; ' +
-  "repos/CLAUDE.md is the map. ";
+  ".claude/skills/game-data/map.md is the map. ";
 const BROAD_INSIDE = `${BROAD_SEARCH}`.trim();
-const BROAD_ROOT =
-  `${BROAD_SEARCH}To search the project's own code, use the Grep tool or rg (they skip ` +
-  "repos/), or name the folders: apps, crates, scripts.";
+const BROAD_ROOT = `${BROAD_SEARCH}The folder searched here holds the game data: name the project's folder instead.`;
 
 const COPY =
   "Use the copy in data/test/ (scripts/refresh-test-data.ps1 makes it; " +
@@ -33,7 +31,7 @@ const DEFAULT_FOLDER =
   `upgrades it so that the installed app refuses it. ${COPY} KANTEI_DATA_DIR works too; scripts/start-test-app.ps1 opens the app on it.`;
 
 const VENDORED =
-  "repos/NTE_Assets is another project's data and is never edited here: " +
+  "The game data is another project's and is never edited here: " +
   "scripts/update-assets.ps1 updates it. A value the app needs comes from the generator (nte-gamedata).";
 
 const DATA_FOLDER = /\/appdata\/roaming\/dev\.(kantei|ntecompanion)\.desktop(\/|$)/;
@@ -101,10 +99,15 @@ export function remind(input) {
   return /(^|[\\/])CLAUDE\.md$/i.test(file) ? CLAUDE_MD : null;
 }
 
+// The folder of the game data in this call, as Context.resolve spells it.
+let assets = null;
+
 export function check(input, env = process.env) {
   const tool = input.tool_name;
   const args = input.tool_input ?? {};
   const context = new Context(input.cwd ?? process.cwd(), env, tool === "PowerShell");
+  // As `nte tables` finds it (default_assets in crates/nte-gamedata).
+  assets = context.resolve(context.env.get("kantei_assets") || "~/Projects/nte-assets");
   if (tool === "Bash" || tool === "PowerShell" || tool === "Monitor") {
     return context.command(String(args.command ?? ""), tool === "PowerShell");
   }
@@ -114,18 +117,18 @@ export function check(input, env = process.env) {
       return INSTALLED_DATA;
     }
   }
-  if (/^(Edit|Write|NotebookEdit)$/.test(tool) && inRepos(target)) return VENDORED;
+  if (/^(Edit|Write|NotebookEdit)$/.test(tool) && inAssets(target)) return VENDORED;
   if (tool === "Grep") {
-    if (inRepos(target) && !isFile(target)) return BROAD_INSIDE;
-    if (namesRepos(args.glob)) return BROAD_INSIDE;
+    if (inAssets(target) && !isFile(target)) return BROAD_INSIDE;
+    if (namesAssets(args.glob)) return BROAD_INSIDE;
   }
   if (tool === "Glob") {
     const pattern = String(args.pattern ?? "").replaceAll("\\", "/");
     const fixed = pattern.split("/").slice(0, firstWildcard(pattern)).join("/");
     const from = context.resolve(fixed || ".", target);
     const open = pattern.split("/").slice(firstWildcard(pattern));
-    if (inRepos(from) && (open.includes("**") || open.length > 1)) return BROAD_INSIDE;
-    if (holdsRepos(from, context.project) && open[0] === "**" && isBroad(pattern)) {
+    if (inAssets(from) && (open.includes("**") || open.length > 1)) return BROAD_INSIDE;
+    if (holdsAssets(from) && open[0] === "**" && isBroad(pattern)) {
       return BROAD_ROOT;
     }
   }
@@ -141,7 +144,6 @@ class Context {
     this.env.delete("_");
     this.cwd = this.resolve(cwd, "c:/");
     this.previous = this.cwd;
-    this.project = this.resolve(this.env.get("claude_project_dir") ?? cwd);
     this.added = [];
     this.lints = false;
     // The protected folder whose listing the current pipe carries, if any,
@@ -329,7 +331,7 @@ class Context {
     }
     if (this.pipe) {
       const { reason, text } = this.pipe;
-      // One file of repos/ may be opened.
+      // One file of the game data may be opened.
       if (reason === BROAD_INSIDE && takesOne(name, args)) this.pipe = null;
       // A count names no file.
       if (/^(wc|measure-object|measure)$/.test(name)) this.pipe = null;
@@ -367,7 +369,7 @@ class Context {
       const target = this.resolve(text);
       if (isInstalledData(target) || this.opensInstalled(text)) return INSTALLED_DATA;
       const folder = target?.replace(/\/[^/]*[*?].*$/, "") ?? null;
-      if (inRepos(folder) && (folder !== target || !isFile(target))) return BROAD_INSIDE;
+      if (inAssets(folder) && (folder !== target || !isFile(target))) return BROAD_INSIDE;
     }
     return null;
   }
@@ -483,14 +485,13 @@ class Context {
     }
   }
 
-  // --- Searches over repos/ -----------------------------------------------
+  // --- Searches over the game data -----------------------------------------
 
   search(name, args, piped) {
     const flags = args.filter((word) => /^-/.test(word));
     const has = (pattern) => flags.some((flag) => pattern.test(flag));
     let targets = [];
     let recursive = false;
-    let skipsRepos = false;
     let depth = Number.POSITIVE_INFINITY;
     let filters = [];
 
@@ -506,10 +507,7 @@ class Context {
         ? args.filter((word, at) => !/^-/.test(word) && !/^(-g|--glob|-t)$/.test(args[at - 1]))
         : afterPattern(args, RG_VALUES);
       filters = valuesOf(args, /^(-g|--glob|--iglob)$/);
-      if (filters.some(namesRepos)) return BROAD_INSIDE;
-      // They read .ignore, which leaves repos/ out.
-      skipsRepos =
-        !has(/^-[a-z]*u|^--(no-ignore|unrestricted)/) && !(name === "fd" && has(/^-\w*I/));
+      if (filters.some(namesAssets)) return BROAD_INSIDE;
       filters = filters.filter((filter) => !filter.startsWith("!"));
     } else if (name === "find") {
       const first = args.findIndex((word) => /^[-(!]/.test(word));
@@ -550,10 +548,17 @@ class Context {
       recursive = args.some((word) => /^\/s$/i.test(word));
       targets = searchedPaths(name, args);
     } else if (name === "git" && gitCall(args).name === "grep") {
+      // It searches the repository it is in: only the clone itself is too much.
+      const call = gitCall(args);
       recursive = true;
-      targets = afterPattern(gitCall(args).args, /^-[a-zA-Z]*[efmABC]$/);
-      if (targets.some((word) => /^:(!|\^|\(exclude\)).*repos/.test(word))) return null;
-      targets = targets.filter((word) => !/^:[!^(]/.test(word));
+      targets = afterPattern(call.args, /^-[a-zA-Z]*[efmABC]$/).filter(
+        (word) => !/^:[!^(]/.test(word),
+      );
+      if (call.folder) {
+        const folder = this.resolve(call.folder);
+        targets = targets.length > 0 ? targets.map((word) => this.resolve(word, folder)) : [folder];
+        if (targets.includes(null)) return null;
+      }
     } else if (READERS.has(name)) {
       targets = args.filter((word) => !/^-/.test(word) && /[*?]/.test(word));
       if (targets.length === 0) return null;
@@ -565,12 +570,12 @@ class Context {
       const target = this.resolve(text);
       if (target === null) continue;
       const wild = /[*?]/.test(text);
-      if (inRepos(target.replace(/\/[^/]*[*?].*$/, "")) && wild) return BROAD_INSIDE;
+      if (inAssets(target.replace(/\/[^/]*[*?].*$/, "")) && wild) return BROAD_INSIDE;
       if (!recursive) continue;
-      if (inRepos(target) && !isFile(target) && depth > 1) return BROAD_INSIDE;
+      if (inAssets(target) && !isFile(target) && depth > 1) return BROAD_INSIDE;
       const narrow = filters.length > 0 && !filters.some(isBroad);
-      const leftOut = skipsRepos || narrow || args.some((word) => /^[^$]*\brepos\b/.test(word));
-      if (!leftOut && depth > 2 && holdsRepos(target, this.project)) return BROAD_ROOT;
+      const leftOut = narrow || args.some((word) => /^[^$]*\bnte-assets\b/i.test(word));
+      if (!leftOut && depth > 2 && holdsAssets(target)) return BROAD_ROOT;
     }
     return null;
   }
@@ -579,7 +584,7 @@ class Context {
   isWideListing(text, whole) {
     const target = this.resolve(text);
     const folder = target?.replace(/\/[^/]*[*?].*$/, "") ?? null;
-    if (folder === target || !inRepos(folder)) return false;
+    if (folder === target || !inAssets(folder)) return false;
     const rest = target.slice(folder.length + 1);
     return rest.includes("/") || (whole && rest === "*" && hasFolders(folder));
   }
@@ -608,10 +613,7 @@ class Context {
     if (!top || !existsSync(`${top}/scripts/update-assets.ps1`)) return null;
 
     const files = this.committed(call.args, folder);
-    const refused = files.filter(
-      (file) =>
-        NEVER_COMMITTED.test(file) && !TEST_CAPTURE.test(file) && !file.startsWith("repos/"),
-    );
+    const refused = files.filter((file) => NEVER_COMMITTED.test(file) && !TEST_CAPTURE.test(file));
     if (refused.length > 0) {
       return (
         "Databases, captures, videos and logs are never committed: they can hold account " +
@@ -621,9 +623,7 @@ class Context {
     const biome = biomeOf(top);
     if (!biome || this.lints) return null;
     // Only what is committed: another session's half-done file is not ours.
-    const judged = files.filter(
-      (file) => !file.startsWith("repos/") && existsSync(`${top}/${file}`),
-    );
+    const judged = files.filter((file) => existsSync(`${top}/${file}`));
     if (judged.length === 0) return null;
     const all = judged.length > 100 || judged.includes("biome.json");
     const problems = biomeProblems(
@@ -778,27 +778,27 @@ function firstWildcard(pattern) {
   return at < 0 ? pattern.split("/").length : at;
 }
 
-/** A file pattern that takes in most of repos/, such as `*` or `*.json`. */
+/** A file pattern that takes in most of the game data, such as `*` or `*.json`. */
 function isBroad(pattern) {
   const last = pattern.split(/[\\/]/).at(-1);
   return /^\*+(\.\*)?$|^\*+\.(json|png)$|^\*+\.\{[^}]*\b(json|png)\b/.test(last);
 }
 
-function namesRepos(glob) {
-  return /^[\\/]?(\*\*[\\/])?(repos|NTE_Assets)[\\/].*[*?]/i.test(String(glob ?? ""));
+/** A file pattern that names the game data's folder. */
+function namesAssets(glob) {
+  return /^[\\/]?(\*\*[\\/])?(nte-assets|NTE_Assets)[\\/].*[*?]/i.test(String(glob ?? ""));
 }
 
-function inRepos(target) {
-  if (target === null) return false;
-  if (/\/repos\/nte_assets(\/|$)/.test(target)) return true;
-  return target.endsWith("/repos") && existsSync(`${target}/nte_assets`);
+/** Whether this is the game data's folder or something in it. */
+function inAssets(target) {
+  if (target === null || assets === null) return false;
+  return target === assets || target.startsWith(`${assets}/`);
 }
 
 /** Whether the folder has the game data somewhere below it. */
-function holdsRepos(target, project) {
-  if (target === null) return false;
-  if (existsSync(`${target}/repos/nte_assets`)) return true;
-  return project.startsWith(`${target}/`) && existsSync(`${project}/repos/nte_assets`);
+function holdsAssets(target) {
+  if (target === null || assets === null) return false;
+  return assets.startsWith(`${target.replace(/\/$/, "")}/`) && existsSync(assets);
 }
 
 function hasFolders(target) {

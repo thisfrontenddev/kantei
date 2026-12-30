@@ -152,12 +152,14 @@ enum Command {
     /// Write synthetic traffic to a pcap file, for trying the tools without the game.
     Sample { out: PathBuf },
     /// For developers: rebuild the built-in name tables from the game's
-    /// data files. Run it from the repository root after updating
-    /// repos/NTE_Assets, then rebuild the app.
+    /// data files. Run it from the repository root after updating the
+    /// game data (scripts/update-assets.ps1), then rebuild the app.
     Tables {
-        /// The extracted game data.
-        #[arg(long, value_name = "DIR", default_value = "repos/NTE_Assets")]
-        assets: PathBuf,
+        /// The extracted game data: a clone of Waifus-Grace/NTE_Assets.
+        /// Without it, the folder KANTEI_ASSETS names, else
+        /// Projects/nte-assets in your home folder.
+        #[arg(long, value_name = "DIR")]
+        assets: Option<PathBuf>,
         /// Where the tables are written, and where names.fallback.json is read.
         #[arg(long, value_name = "DIR", default_value = "crates/nte-engine/data")]
         out: PathBuf,
@@ -276,7 +278,7 @@ fn main() -> Result<()> {
             text,
             ..
         } if find.is_some() || describe.is_some() || text.is_some() => survey(
-            &assets,
+            &game_data(assets)?,
             &language,
             find.as_deref(),
             describe.as_deref(),
@@ -288,14 +290,14 @@ fn main() -> Result<()> {
             language,
             icons: Some(icons),
             ..
-        } => copy_icons(&assets, &language, &icons),
+        } => copy_icons(&game_data(assets)?, &language, &icons),
         Command::Tables {
             assets,
             out,
             language,
             check,
             ..
-        } => tables(&assets, &out, &language, check),
+        } => tables(&game_data(assets)?, &out, &language, check),
         Command::Sample { out } => {
             let count = nte_engine::sample::write_pcap(&out)
                 .with_context(|| format!("could not write {}", out.display()))?;
@@ -1033,6 +1035,20 @@ fn survey(
 
 /// Stops when the game data is not in the shape the generator reads.
 /// Called before anything is written, for the tables and the pictures alike.
+/// The folder of the game data: the one named, else the shared clone.
+fn game_data(named: Option<PathBuf>) -> Result<PathBuf> {
+    let folder = named.unwrap_or_else(nte_gamedata::default_assets);
+    if !folder.is_dir() {
+        bail!(
+            "the game data is not in {}. scripts/update-assets.ps1 clones it there; \
+             --assets or {} names another folder",
+            folder.display(),
+            nte_gamedata::ASSETS_VARIABLE
+        );
+    }
+    Ok(folder)
+}
+
 fn check_shape(assets: &Path, language: &str) -> Result<()> {
     nte_gamedata::shape::check(assets, language).with_context(|| {
         format!(
@@ -1233,8 +1249,9 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
     let report = &tables.report;
 
     println!(
-        "Game data      : {} (version {}, language {})",
+        "Game data      : {} (commit {}, version {}, language {})",
         assets.display(),
+        report.commit.as_deref().map_or("not known", |id| &id[..7]),
         report.version.as_deref().unwrap_or("not stated"),
         report.language
     );

@@ -37,7 +37,7 @@ Check, in this order:
    components; nothing looks like a default browser or Windows control.
 
 Rules:
-- Never read, search or list anything under `repos/`.
+- Never read, search or list the game data's folder (`nte-assets`).
 - Never open anything under `%APPDATA%` or `%LOCALAPPDATA%`.
 - In `data/test`, look only at the pictures in `shots`, not at the database,
   the captures or the videos.
