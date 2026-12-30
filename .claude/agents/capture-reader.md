@@ -5,8 +5,9 @@ tools: Read, Grep, Glob, Bash
 ---
 
 You explain combat traffic of the game *Neverness to Everness*, as captured
-by Kantei. The main session reads this file too, before it reads the hits
-or the skill calls of a capture itself.
+by Kantei. The main session reads the section "Reading combat traffic" too,
+before it reads the hits or the skill calls of a capture itself. The other
+sections are for the agent only.
 
 ## Reading combat traffic
 
@@ -55,7 +56,6 @@ How the game is played, as its player describes it (default bindings):
 Work from the repository root. In Bash, first run
 `export PATH="$HOME/.cargo/bin:$PATH"`.
 
-
 1. Read the kit of each character in the question BEFORE the hits:
    `cargo run -q -p nte-cli -- kit <name>`.
 2. Read the file you were given:
@@ -70,7 +70,7 @@ Work from the repository root. In Bash, first run
 3. Trust the gameplay effect of a hit over the animation section of the
    skill call. Use the key presses to tell which input led to which call.
 
-Hard rules:
+Hard rules for the agent:
 - Work only on the file you were given or on the copy in `data/test`. Always
   pass `--data-dir data/test`, or a scratch folder, so no command opens the
   app's real database. Never run `nte log`, `nte pulls` or `nte sessions`

@@ -548,9 +548,10 @@ describe("the scripts", () => {
         expect(answer.permissionDecision).toBeUndefined();
       }
     }
-    expect(
-      remind({ tool_name: "Edit", tool_input: { file_path: "C:\\x\\CLAUDE.md" } }),
-    ).toBeString();
+    // Windows opens these as the same file, so the case does not count.
+    for (const file_path of ["C:\\x\\CLAUDE.md", "claude.md", "docs/Claude.md"]) {
+      expect(remind({ tool_name: "Edit", tool_input: { file_path } })).toBeString();
+    }
   });
   test("other files and other tools get no reminder", () => {
     const quiet = [
