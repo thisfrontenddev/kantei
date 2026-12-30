@@ -89,6 +89,7 @@ const TEST_CAPTURE = /^crates\/.*\/fixtures\/[^/]+\.pcap$/i;
 
 const DATA_TOOLS = new Set(["Read", "Edit", "Write", "NotebookEdit", "Grep"]);
 
+// Windows opens `claude.md` as the same file, so the case does not count.
 const CLAUDE_MD =
   "This file is a CLAUDE.md. Use the skill `write-claude-md` for this change, if you did not " +
   "do so in this session: it holds the rules for these files and the checks to do at the end.";
@@ -97,7 +98,7 @@ const CLAUDE_MD =
 export function remind(input) {
   if (!/^(Edit|Write)$/.test(input.tool_name)) return null;
   const file = String(input.tool_input?.file_path ?? "");
-  return /(^|[\\/])CLAUDE\.md$/.test(file) ? CLAUDE_MD : null;
+  return /(^|[\\/])CLAUDE\.md$/i.test(file) ? CLAUDE_MD : null;
 }
 
 export function check(input, env = process.env) {

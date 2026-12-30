@@ -16,7 +16,7 @@ One card is one thread, one worktree and one PR.
 6. Wait for CI. If CI fails, read the log, correct the cause and push.
 7. Get a review from a second agent that did not write the code. Correct
    its real findings and wait for CI again.
-8. Rebase on `origin/main` if it moved.
+8. Rebase on `origin/main` if it moved. Then wait for CI again.
 9. Then move the card to review. The comment gives: completed, checked (CI
    link, review result), not checked, and what the user must look at.
 10. The user merges, asks for the install and moves the card to done.
