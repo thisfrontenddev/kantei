@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { biomeOf, check } from "./rules.mjs";
+import { biomeOf, check, remind } from "./rules.mjs";
 
 const HERE = import.meta.dir;
 const PROJECT = path.resolve(HERE, "../..");
@@ -532,6 +532,51 @@ describe("the scripts", () => {
   test("a call that is fine gets no answer", () => {
     const done = hook("guard.mjs", { tool_name: "Bash", tool_input: { command: "ls" }, cwd: root });
     expect([done.status, done.stdout]).toEqual([0, ""]);
+  });
+  test("an edit of a CLAUDE.md gets a reminder and no decision", () => {
+    for (const file of ["CLAUDE.md", "repos/CLAUDE.md", "apps/desktop/CLAUDE.md"]) {
+      for (const tool_name of ["Edit", "Write"]) {
+        const done = hook("guard.mjs", {
+          tool_name,
+          tool_input: { file_path: path.join(root, file) },
+          cwd: root,
+        });
+        expect(done.status).toBe(0);
+        const answer = JSON.parse(done.stdout).hookSpecificOutput;
+        expect(answer.hookEventName).toBe("PreToolUse");
+        expect(answer.additionalContext).toContain("write-claude-md");
+        expect(answer.permissionDecision).toBeUndefined();
+      }
+    }
+    expect(
+      remind({ tool_name: "Edit", tool_input: { file_path: "C:\\x\\CLAUDE.md" } }),
+    ).toBeString();
+  });
+  test("other files and other tools get no reminder", () => {
+    const quiet = [
+      ["Read", "CLAUDE.md"],
+      ["Grep", "CLAUDE.md"],
+      ["Edit", "README.md"],
+      ["Edit", "docs/NOT-CLAUDE.md"],
+      ["Write", "CLAUDE.md.bak"],
+      ["Edit", ".claude/skills/write-claude-md/SKILL.md"],
+    ];
+    for (const [tool_name, file] of quiet) {
+      const tool_input = { file_path: path.join(root, file), path: path.join(root, file) };
+      expect(remind({ tool_name, tool_input })).toBeNull();
+      const done = hook("guard.mjs", { tool_name, tool_input, cwd: root });
+      expect([done.status, done.stdout]).toEqual([0, ""]);
+    }
+  });
+  test("a refused edit gets the refusal, not the reminder", () => {
+    const done = hook("guard.mjs", {
+      tool_name: "Write",
+      tool_input: { file_path: path.join(root, "repos/NTE_Assets/CLAUDE.md") },
+      cwd: root,
+    });
+    const answer = JSON.parse(done.stdout).hookSpecificOutput;
+    expect(answer.permissionDecision).toBe("deny");
+    expect(answer.additionalContext).toBeUndefined();
   });
   test("a hook that fails does not refuse", () => {
     for (const script of ["guard.mjs", "format.mjs"]) {
