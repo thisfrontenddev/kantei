@@ -89,6 +89,17 @@ const TEST_CAPTURE = /^crates\/.*\/fixtures\/[^/]+\.pcap$/i;
 
 const DATA_TOOLS = new Set(["Read", "Edit", "Write", "NotebookEdit", "Grep"]);
 
+const CLAUDE_MD =
+  "This file is a CLAUDE.md. Use the skill `write-claude-md` for this change, if you did not " +
+  "do so in this session: it holds the rules for these files and the checks to do at the end.";
+
+/** What to tell Claude about a call that goes through, or null. Refuses nothing. */
+export function remind(input) {
+  if (!/^(Edit|Write)$/.test(input.tool_name)) return null;
+  const file = String(input.tool_input?.file_path ?? "");
+  return /(^|[\\/])CLAUDE\.md$/.test(file) ? CLAUDE_MD : null;
+}
+
 export function check(input, env = process.env) {
   const tool = input.tool_name;
   const args = input.tool_input ?? {};

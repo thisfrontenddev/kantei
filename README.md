@@ -203,6 +203,9 @@ tool calls, in the main checkout and in every worktree:
   in `data/test/` is free to use.
 - Data files are databases, captures, videos, logs and everything in `data/`
   and `exports/`. The small captures in `crates/**/fixtures/` may be committed.
+- An edit or a write of a file named `CLAUDE.md` is not refused: the guard
+  adds a note that names the skill `write-claude-md`, which holds the rules
+  for these files.
 - **They catch mistakes, not every command.** The guard reads the command's
   text: a script file, or a path put together by a program, gets past it. When
   it is not sure, it lets the command through. A hook that fails by itself
