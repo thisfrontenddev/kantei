@@ -18,18 +18,18 @@ that fails.
    result is `target\release\kantei.exe`.
 4. **Install.** Run
    `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\update.ps1`
-   from the repository root. In the Claude desktop app, the session's own
-   shell redirects writes under AppData, so run it in the user's Terminal
-   panel there. If the script says the task "Kantei update" does not exist,
+   from the repository root, with the session's own shell. Step 5 proves
+   it worked: some apps redirect a session's writes under AppData, and then
+   the two files differ. Only in that case, ask the user to run the command
+   in their own terminal. If the script says the task "Kantei update" does not exist,
    the user must run `scripts\setup-update-task.ps1` once (one administrator
    prompt, theirs to approve).
 5. **Prove it.** The sha256 of
    `%LOCALAPPDATA%\Programs\Kantei\kantei.exe` must equal the sha256 of
    `target\release\kantei.exe`, and `update.log` next to the installed app
    must end with "done". The app log must show a new start.
-6. **Tell the user** the build is installed, and that the game must be
-   restarted (or logged out and in) for the capture to see ability names:
-   a capture that starts in the middle of a game session misses them.
+6. **Tell the user** the build is installed. The game does not need a
+   restart or a new login: the app picks the running game up again.
 
 Never ask the user to quit or reinstall the app themselves. Say plainly if
 you did not see the installed window yourself.
