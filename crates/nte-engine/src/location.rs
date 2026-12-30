@@ -16,11 +16,11 @@
 //! after the player takes the exit.
 //!
 //! Instance names and kinds (`data/instances.json`) are generated from the
-//! game's own data files, vendored at `repos/NTE_Assets`: run `nte tables`
+//! game's own data files, kept in a clone outside this repository: run `nte tables`
 //! after updating that folder. The kind is the game's own name for the
 //! group an instance is listed under ("Console", "EXP & Beetle Coins");
 //! instances the game lists under no group have none. An instance newer
-//! than the vendored data is shown by its id.
+//! than the game data is shown by its id.
 
 use std::collections::HashMap;
 use std::net::SocketAddrV4;

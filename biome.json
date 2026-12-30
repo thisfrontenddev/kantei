@@ -9,7 +9,6 @@
       "!**/src-tauri/gen",
       "!**/src-tauri/icons",
       "!bun.lock",
-      "!!repos",
       "!!data",
       "!crates/*/data",
       "!apps/desktop/DESIGN.md",

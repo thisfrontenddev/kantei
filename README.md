@@ -85,12 +85,11 @@ crates/
   nte-engine     ties the above together: capture thread, packet ring,
                  statistics, sessions. The UI and CLI both sit on this
   nte-gamedata   builds the name tables and character kits from
-                 repos/NTE_Assets (`nte tables`)
+                 the game data (`nte tables`)
   nte-cli        `nte` command-line tool
 apps/desktop
   src-tauri      Tauri 2 shell: thin commands over nte-engine
   src            React 19 + TypeScript + Tailwind 4 interface
-repos/NTE_Assets game data and images extracted by the community (git subtree)
 scripts          install and update helpers
 .claude          Claude Code: skills, and hooks that stop common mistakes
 ```
@@ -192,10 +191,10 @@ cargo run -p nte-cli -- pulls <file.pcap>     # the pages of one capture file on
 `.claude/settings.json` starts two small scripts (with Bun) around Claude's
 tool calls, in the main checkout and in every worktree:
 
-| Script       | When              | What it does                                                                                                                                                                                     |
-| ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `guard.mjs`  | before a tool     | refuses broad searches over `repos/`, edits in `repos/NTE_Assets`, and any way into the installed app's data except its `app.log`; at a `git commit`, refuses data files and runs the lint first |
-| `format.mjs` | after a file edit | formats the file with biome and sorts its imports                                                                                                                                                |
+| Script       | When              | What it does                                                                                                                                                                                   |
+| ------------ | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `guard.mjs`  | before a tool     | refuses broad searches over the game data's folder, edits in it, and any way into the installed app's data except its `app.log`; at a `git commit`, refuses data files and runs the lint first |
+| `format.mjs` | after a file edit | formats the file with biome and sorts its imports                                                                                                                                              |
 
 - `nte` and the desktop app use the installed data when no folder is given, so
   `nte log`, `pulls`, `sessions`, `inspect`, `capture`, `record-fights` and
@@ -213,7 +212,7 @@ tool calls, in the main checkout and in every worktree:
 - They only watch Claude. A commit from your own terminal is not checked.
 - The lint looks at the files of the commit. Without `node_modules` (a new
   worktree before `bun install`) there is no lint and no formatting.
-- A listing of the installed data or of a folder in `repos/` is fine, also
+- A listing of the installed data or of a folder of the game data is fine, also
   sorted or counted. Piped into something that opens the files, it is refused.
 
 The rules are in `.claude/hooks/rules.mjs`, their tests in `hooks.test.mjs`
@@ -343,15 +342,14 @@ Ids are matched without regard to letter case, as the game does (the pull
 history says `Fashion_Glide_1036`, the game's item table
 `Fashion_glide_1036`).
 
-The built-in table is generated from the game's own data files in
-`repos/NTE_Assets` (see [Game data](#game-data-reposnte_assets)): 2,269 ids
-as of game version 1.6.6. Characters, arcs and items take their name and rank
+The built-in table is generated from the game's own data files (see
+[Game data](#game-data)): 2,269 ids as of game version 1.6.6. Characters, arcs and items take their name and rank
 from the game's item tables; boards (`Lottery_YeErMu` is "Android Dreams")
 take theirs from the interface text. A glider skin or outfit also says whose
 it is ("Scarlet Sash (Zankou glider skin)"), which is read off its id.
 
 Four ids come from the hand-kept `names.fallback.json` instead, because the
-vendored English text is older than Nitsa: `1078` is named from asset paths
+game data's English text is older than Nitsa: `1078` is named from asset paths
 in our own capture (`/Game/Characters/Player/078_Nitsa/`); her board
 (`Lottery_Nixia`, "Theory of Fluidity"), glider skin ("Flights of Fancy")
 and outfit ("Indigo Moon") come from community sites
@@ -804,7 +802,7 @@ them are now listed in the arena.
   like an instance.
 
 - **Names and kinds** are generated from the game's instance table in
-  `repos/NTE_Assets` (see [Game data](#game-data-reposnte_assets)) into
+  the game data (see [Game data](#game-data)) into
   `crates/nte-engine/data/instances.json`: `DLC_equipment_001` is
   "Clock Tricks", of the kind "Console". The kind is the game's own name
   for the group it lists the instance under: "EXP & Beetle Coins",
@@ -1673,7 +1671,7 @@ Hits by monsters carry no effect number that is read.
   bar under the boss's health empties and the screen shatters. Each
   character dealt one such hit in that fight (see Break bar).
 - **Nitsa's names come from the fallback texts** ("Dread Manifest",
-  "Lockdown"): the vendored game data has her kit in Chinese only (see
+  "Lockdown"): the game data has her kit in Chinese only (see
   Character kits).
 - **The boss's own effect** (`GE_boss_33_act15_reduceHP`) is listed as a hit
   by the character on the field (30,544 once): the boss losing health
@@ -1904,13 +1902,26 @@ used.
 5. **Simulation.** A stats/damage model checked against captured numbers, used
    to compare builds.
 
-## Game data: repos/NTE_Assets
+## Game data
 
 The network data names everything by internal id. Display names, and later
 stats and skill tables, come from the game's own files, which the community
 project [Waifus-Grace/NTE_Assets](https://github.com/Waifus-Grace/NTE_Assets)
-extracts after each patch. It is vendored at `repos/NTE_Assets` as a git
-subtree, without its history (one squashed commit per update).
+extracts after each patch. It is not in this repository. One clone of it
+sits outside the project and serves the main checkout and every worktree:
+
+- **Where.** The folder `KANTEI_ASSETS` names, else `Projects\nte-assets` in
+  your home folder. `nte tables` reads it by default; `--assets <folder>`
+  names another. `scripts\update-assets.ps1` clones it when it is missing
+  (about 7.5 GB to fetch, 12 GB on disk with its history).
+- **Backup.** A private mirror, `thisfrontenddev/nte-assets-mirror` on
+  GitHub, named in the clone as the remote `mirror`. The same script pushes
+  to it after each fetch. Should upstream disappear, clone the mirror
+  instead and go on.
+- **Which version.** `crates/nte-engine/data/source.json` holds the commit
+  of the game data the committed tables were made from.
+- **Builds and CI do not need it.** The tables and pictures made from it are
+  committed. Only `nte tables` and the update script read the folder.
 
 | Folder                              | Holds                                       | Size on 27 Dec 2026 |
 | ----------------------------------- | ------------------------------------------- | ------------------- |
@@ -1931,7 +1942,7 @@ the app embeds, in `crates/nte-engine/data`:
 | `instances.json` | name and kind of instances and of world boss arenas                                                                               | `CloneSystem/CloneSystemDataTable`, `CloneSystem/DT_CloneOverviewRow`, `DT_GameplayEntrance`, text tables `ST_AbyssBattle`, `ST_ActorName`, `ST_Output`                                                                |
 | `effects.json`   | each gameplay effect by its number, with the ability it belongs to, the kind of damage and the element for those that deal damage | `Skill/DT_GameplayEffectMappingData`, `Skill/DT_SkillDamageData`                                                                                                                                                       |
 | `monsters.json`  | what names a hit's target: monster names, the spawners and instance stages of each monster                                        | `DT_MonsterManualConfig`, `DT_AISpawnerRefreshConfigCollect`, `CloneSystem/DT_CloneMonsterConfig`, `PackData/DT_MonsterPackData`, text table `ST_ActorName`                                                            |
-| `source.json`    | game version and language the two were made from                                                                                  | the folder's README                                                                                                                                                                                                    |
+| `source.json`    | commit of the game data, game version and language the two were made from                                                         | the clone's `.git`, the folder's README                                                                                                                                                                                |
 | `kits.json`      | what each character's abilities do, their damage ratios, the glossary terms they use, and the Esper Cycle reactions               | `Character/DT_CharacterAbilityConfig`, `Skill/DT_GameplayAbilityTipsData`, `NounsExplanation/DT_NounsExplanation`, `Character/DT_Character`, `Reaction/DT_ReactionElementTypeData`, `Reaction/DT_ReactionDetailUIData` |
 
 `nte tables --icons apps/desktop/src/assets/game` copies the pictures the app
@@ -1986,7 +1997,7 @@ Limits:
   looked at for one character, not checked hit by hit.
 - A character newer than the extraction's English text (`1044`) has its
   abilities listed without text; `nte tables` says which.
-- **Nitsa's kit is from `texts.fallback.json`.** The vendored data (the
+- **Nitsa's kit is from `texts.fallback.json`.** The game data (the
   Chinese client's 1.6.6) has her texts in Chinese only, though the game
   shows them in English. The file gives English for each text key the data
   names (82 for her), and the generator uses it only where the language's
@@ -2022,20 +2033,25 @@ prints one row with its text fields resolved.
 .\scripts\update-assets.ps1
 ```
 
-The script (the working tree must be clean):
+The script:
 
-1. asks the remote `nte-assets` for its newest version and, when the folder
-   holds an older one, fetches that snapshot and merges it into the subtree.
-   This is committed at once;
-2. runs `nte tables`, which rewrites the generated files, and
+1. fetches upstream's `main` and moves the shared clone forward to it (or
+   clones it, the first time). A clone with changes of its own, or an
+   upstream whose history was rewritten, stops it with nothing changed;
+2. pushes the branch to the private mirror. A push that fails is a warning:
+   the next run pushes again;
+3. runs `nte tables`, which rewrites the generated files, and
    `nte tables --icons`, which copies the pictures;
-3. writes `repos/CLAUDE.md`, a map of the folders (`-MapOnly` does only
-   this);
-4. lists what changed in them.
+4. writes `.claude/skills/game-data/map.md`, a map of the folders
+   (`-MapOnly` does only this);
+5. lists what changed in them.
 
-If step 2 stops, the game data is already updated but the app's tables are
-not: teach the generator, commit that, and run the script again with
-`-SkipFetch`.
+If step 3 stops, the game data is already updated but the app's tables are
+not: teach the generator and run the script again with `-SkipFetch`.
+
+The clone is shared: once it moves forward, `nte tables --check` in any
+other checkout says its tables are out of date until that checkout has the
+new ones.
 
 An update can also change the tables themselves. `nte tables` guards
 against that in two ways, for the generated files and the pictures alike:
@@ -2079,27 +2095,24 @@ Things to know:
   then a new id is shown as it is; a Beyond the Rails stage is still
   recognised as one by its id (`Abyss_17`).
 - **The update is tested with made-up versions only**: no new upstream
-  version has appeared since the folder was added. The script does the merge
-  itself, because `git subtree merge --squash` needs the old upstream commit,
-  which was never kept here.
-- **It is about 4.1 GB**, and git keeps a second, packed copy, so the project
-  takes roughly twice that on disk.
+  version has appeared since the folder was added.
+- **It is about 4.1 GB of files**, and the clone keeps upstream's history
+  (7.3 GB packed), so the folder takes about 12 GB.
+- **It was in this repository once**, as a git subtree at `repos/NTE_Assets`.
+  The old commits still hold it, which is why a clone of this repository is
+  large.
 - **No licence.** Upstream has no licence file and the content is the game
-  publisher's. Keep this folder out of anything you publish. The generated
+  publisher's. Keep this folder out of anything you publish, and keep the
+  mirror private. The generated
   tables are excerpts of it.
-- **Long paths.** Some image paths are over 100 characters. Where the project
-  itself sits in a deep folder, they pass Windows' 260-character limit; this
-  repository sets `core.longpaths`, but other tools may not cope.
-- Pushing to the `nte-assets` remote is disabled. A new clone does not have
-  this remote: the script's help shows how to add it.
-- After the first update, git calls the checkout a shallow repository: only
-  the newest snapshot of upstream was fetched, on purpose.
-- **It is no part of the code.** CI does not check `repos/` out and does not
-  run for changes inside it; the linter and search tools skip it
-  (`biome.json`, `.ignore`). `nte tables` reads it and
-  `scripts/update-assets.ps1` updates it. `repos/CLAUDE.md` is a short map
-  of its folders for Claude, for the rare time one file has to be opened by
-  hand.
+- **Long paths.** Some image paths are over 100 characters. The script
+  clones with `core.longpaths`; keep the folder at a short path.
+- **A new machine.** Run the script: it clones upstream. Then name the
+  mirror once, `-Mirror https://github.com/thisfrontenddev/nte-assets-mirror.git`.
+- **It is no part of the code.** `nte tables` reads it and
+  `scripts/update-assets.ps1` updates it.
+  `.claude/skills/game-data/map.md` is a short map of its folders for
+  Claude, for the rare time one file has to be opened by hand.
 
 ## Credits
 

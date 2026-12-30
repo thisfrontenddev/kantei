@@ -1,14 +1,11 @@
 name: CI
 
-# repos/ holds vendored third-party data (4 GB of game assets). Nothing here
-# builds, lints or tests it: a change there alone starts no run, and the
-# jobs do not check it out.
+# The game data is not in the repository and no job needs it: the tables
+# and pictures made from it are committed.
 on:
   push:
     branches: [main]
-    paths-ignore: ["repos/**"]
   pull_request:
-    paths-ignore: ["repos/**"]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -23,11 +20,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/repos/
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
@@ -44,11 +36,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/repos/
       # rust-toolchain.toml pins the channel and components; rustup reads it.
       - run: rustup show
       - uses: Swatinem/rust-cache@v2

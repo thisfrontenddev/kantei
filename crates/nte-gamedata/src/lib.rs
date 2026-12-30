@@ -2,14 +2,15 @@
 //!
 //! The network data names everything by internal id. What the game shows
 //! for an id is in its data tables and text, which the community project
-//! github.com/Waifus-Grace/NTE_Assets extracts after each patch and which
-//! this repository vendors at `repos/NTE_Assets`. This crate reads that
-//! folder and writes the tables the engine embeds:
+//! github.com/Waifus-Grace/NTE_Assets extracts after each patch. A clone of
+//! it is kept outside this repository (see [`default_assets`]). This crate
+//! reads that folder and writes the tables the engine embeds:
 //!
 //! - `names.json`: characters, arcs, items and pull boards, by id, with
 //!   the rank the game gives them.
 //! - `instances.json`: instances by id, with the game's name for their kind.
-//! - `source.json`: which game version and language the two came from.
+//! - `source.json`: which commit of the game data, game version and
+//!   language the two came from.
 //! - `kits.json`: what the game says each character's abilities do; see
 //!   [`kits`].
 //! - `effects.json`: the gameplay effects hit reports name by number; see
@@ -161,6 +162,8 @@ pub struct InstanceEntry {
 /// What a run found, for the person running it.
 #[derive(Debug, Default)]
 pub struct Report {
+    /// The commit the assets' clone is at, when the folder is a git clone.
+    pub commit: Option<String>,
     /// The `Version:` line of the assets' README, such as `1.6.6 (CN)`.
     pub version: Option<String>,
     pub language: String,
@@ -349,6 +352,48 @@ impl Assets<'_> {
     }
 }
 
+/// The upstream repository of the game data, as `source.json` names it.
+pub const UPSTREAM: &str = "https://github.com/Waifus-Grace/NTE_Assets";
+
+/// Names the folder of the game data when `--assets` does not.
+pub const ASSETS_VARIABLE: &str = "KANTEI_ASSETS";
+
+/// Where the game data is when nobody says: the folder `KANTEI_ASSETS`
+/// names, else `Projects/nte-assets` in the user's home folder. One clone
+/// there serves the main checkout and every worktree.
+pub fn default_assets() -> PathBuf {
+    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+    if let Some(folder) = set(ASSETS_VARIABLE) {
+        return PathBuf::from(folder);
+    }
+    let home = set("USERPROFILE")
+        .or_else(|| set("HOME"))
+        .unwrap_or_default();
+    PathBuf::from(home).join("Projects").join("nte-assets")
+}
+
+/// The commit a git clone at `assets` has checked out, read from its `.git`
+/// folder. `None` when the folder is no clone of its own.
+pub fn commit(assets: &Path) -> Option<String> {
+    let git = assets.join(".git");
+    let is_commit = |text: &str| text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit());
+    let head = fs::read_to_string(git.join("HEAD")).ok()?;
+    let head = head.trim();
+    let Some(branch) = head.strip_prefix("ref: ") else {
+        return is_commit(head).then(|| head.to_owned());
+    };
+    if let Ok(text) = fs::read_to_string(git.join(branch)) {
+        let text = text.trim();
+        return is_commit(text).then(|| text.to_owned());
+    }
+    // A branch that git has packed is a line of this file: `<commit> <name>`.
+    let packed = fs::read_to_string(git.join("packed-refs")).ok()?;
+    packed.lines().find_map(|line| {
+        let (id, name) = line.split_once(' ')?;
+        (name == branch && is_commit(id)).then(|| id.to_owned())
+    })
+}
+
 /// Reads the assets under `assets` and builds the tables in `language`.
 /// `fallback` is the text of `names.fallback.json`, when there is one.
 pub fn generate(assets: &Path, language: &str, fallback: Option<&str>) -> Result<Tables, Error> {
@@ -357,6 +402,7 @@ pub fn generate(assets: &Path, language: &str, fallback: Option<&str>) -> Result
         text: Localization::load(assets, language)?,
     };
     let mut report = Report {
+        commit: commit(assets.root),
         version: assets.version(),
         language: language.to_owned(),
         ..Report::default()
@@ -674,7 +720,9 @@ impl Tables {
             (id.clone(), fields)
         }));
         let source = format!(
-            "{{\n  \"assets\": \"repos/NTE_Assets\",\n  \"gameVersion\": {},\n  \"language\": {},\n  \"names\": {},\n  \"instances\": {}\n}}\n",
+            "{{\n  \"assets\": {},\n  \"commit\": {},\n  \"gameVersion\": {},\n  \"language\": {},\n  \"names\": {},\n  \"instances\": {}\n}}\n",
+            quoted(UPSTREAM),
+            self.report.commit.as_deref().map_or("null".to_owned(), quoted),
             self.report.version.as_deref().map_or("null".to_owned(), quoted),
             quoted(&self.report.language),
             self.names.len(),
@@ -878,6 +926,44 @@ mod tests {
 
         let error = generate(&root, "en", Some(r#"{ "1": {} }"#)).unwrap_err();
         assert!(error.to_string().contains("has no name"), "{error}");
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn the_commit_of_the_game_data_is_written() {
+        let root = assets("commit");
+        // No clone of its own: nothing is known.
+        assert_eq!(commit(&root), None);
+        let files = generate(&root, "en", None).unwrap().render();
+        assert!(
+            files.source.contains("\"commit\": null"),
+            "{}",
+            files.source
+        );
+
+        let (one, two) = ("1".repeat(40), "2".repeat(40));
+        let git = root.join(".git");
+        fs::create_dir_all(git.join("refs/heads")).unwrap();
+        fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(
+            git.join("packed-refs"),
+            format!("# pack-refs with: peeled\n{two} refs/heads/other\n{one} refs/heads/main\n"),
+        )
+        .unwrap();
+        assert_eq!(commit(&root), Some(one.clone()));
+        // The branch's own file is newer than the packed one.
+        fs::write(git.join("refs/heads/main"), format!("{two}\n")).unwrap();
+        assert_eq!(commit(&root), Some(two.clone()));
+        // No branch: the commit itself.
+        fs::write(git.join("HEAD"), format!("{one}\n")).unwrap();
+        assert_eq!(commit(&root), Some(one.clone()));
+        let files = generate(&root, "en", None).unwrap().render();
+        assert!(
+            files.source.contains(&format!("\"commit\": \"{one}\"")),
+            "{}",
+            files.source
+        );
+        assert!(files.source.contains(UPSTREAM));
         fs::remove_dir_all(root).ok();
     }
 

@@ -19,6 +19,10 @@ apps/desktop/src-tauri/gen/
 *.sqlite-shm
 !crates/**/fixtures/*.pcap
 
+# The game data was here once. It is a clone outside the project now
+# (scripts/update-assets.ps1): a copy left behind is never committed.
+/repos/
+
 # Editors / OS
 .vscode/*
 !.vscode/extensions.json
