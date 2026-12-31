@@ -48,7 +48,7 @@
 //! server did not name in that capture.
 
 use crate::bits::{BitReader, BitWriter};
-use crate::unreal::{content_blocks_from, Block, Message, Sender};
+use crate::unreal::{content_blocks_from, must_map, Block, Message, Sender};
 
 /// The byte between an ability's handle and its default object in the list.
 const SPEC_MARK: u64 = 4;
@@ -173,11 +173,12 @@ pub fn exports(message: &Message) -> Option<ExportTable> {
 /// with an export table. The server puts the names a message needs in front
 /// of whatever the message carries, so any call can sit behind one.
 pub fn blocks_past_exports(message: &Message) -> Option<Vec<Block>> {
-    if message.has_exports {
-        content_blocks_from(message, exports(message)?.content_start)
+    let start = if message.has_exports {
+        exports(message)?.content_start
     } else {
-        content_blocks_from(message, 0)
-    }
+        0
+    };
+    content_blocks_from(message, must_map(message, start)?.1)
 }
 
 /// Up to 57 bits of `data` from bit `position` on, the first as the lowest.
@@ -287,6 +288,7 @@ mod tests {
             open: false,
             close: false,
             has_exports,
+            has_must_map: false,
             data,
             bit_len,
         }

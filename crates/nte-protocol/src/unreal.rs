@@ -346,6 +346,10 @@ pub struct Message {
     pub open: bool,
     pub close: bool,
     pub has_exports: bool,
+    /// The content starts with the ids of objects the receiver must know
+    /// before it reads the content (see [`must_map`]). For a message that
+    /// also has exports, the list follows the export table.
+    pub has_must_map: bool,
     pub data: Vec<u8>,
     pub bit_len: usize,
 }
@@ -434,6 +438,7 @@ impl Assembler {
             open: bunch.open,
             close: bunch.close,
             has_exports: bunch.has_exports,
+            has_must_map: bunch.has_must_map,
             data: Vec::new(),
             bit_len: bunch.data_bits,
         }
@@ -459,7 +464,34 @@ pub fn content_blocks(message: &Message) -> Option<Vec<Block>> {
     if message.has_exports {
         return None;
     }
-    content_blocks_from(message, 0)
+    content_blocks_from(message, must_map(message, 0)?.1)
+}
+
+/// Most ids a must-be-mapped list is believed to hold; the longest seen
+/// held 9.
+const MAX_MUST_MAP: u16 = 1024;
+
+/// The ids of the objects a message says the receiver must know before it
+/// reads the content ("must be mapped"), read from bit `start`, and the bit
+/// at which the content starts after them: a 16-bit count, then each id as
+/// a packed integer. A message without the list gives no ids and `start`.
+///
+/// The list names what the content refers to, such as the class of a buff a
+/// property block applies, so it tells what a block is about before the
+/// block itself is decoded.
+pub fn must_map(message: &Message, start: usize) -> Option<(Vec<u32>, usize)> {
+    if !message.has_must_map {
+        return Some((Vec::new(), start));
+    }
+    let mut cursor = Cursor::new(&message.data, start, message.bit_len);
+    let count = cursor.bits(16)? as u16;
+    if count > MAX_MUST_MAP {
+        return None;
+    }
+    let ids = (0..count)
+        .map(|_| cursor.packed())
+        .collect::<Option<Vec<u32>>>()?;
+    Some((ids, cursor.position))
 }
 
 /// [`content_blocks`] for the rest of a message from bit `start` on: past
@@ -890,6 +922,7 @@ mod tests {
             open: false,
             close: false,
             has_exports: false,
+            has_must_map: false,
             data,
             bit_len,
         };
@@ -931,6 +964,7 @@ mod tests {
             open: false,
             close: false,
             has_exports: false,
+            has_must_map: false,
             data: writer.into_bytes(),
             bit_len,
         };
