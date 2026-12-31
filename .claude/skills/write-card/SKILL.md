@@ -72,9 +72,11 @@ Example: `Key: workflow | "A card that write-card writes goes to todo"`.
    "(N human tasks not shown)". So search in two places:
    - The shown cards: `list_tasks` with `project: "kantei"`,
      `status: "all"`, `filter: 'description:"<claim>"'`.
-   - The hidden cards: `get_task` on each number from 1 to the highest
-     shown number that the list does not show, until N cards were found.
-     "no task" is a deleted card. Read the `## Key` line of each one.
+   - The hidden cards: `get_task` on each number that the list does not
+     show, from 1 upward and past the highest shown number, until N cards
+     were found. "no task" is a deleted card. Read the `## Key` line of
+     each one. A check: the filtered list also ends with the count of the
+     hidden cards that hold the claim.
    A card with the same key, in any column (open, done, or done with the
    tag `rejected`): write no card. Name that card in the PR or the thread:
    "Already on the board: kantei#43 (rejected)".
@@ -82,9 +84,9 @@ Example: `Key: workflow | "A card that write-card writes goes to todo"`.
    `proposal` whose status is not done. Three or more: write no card.
    Report the finding in the PR text or in the thread instead, with its
    key, so the user sees it when the proposals are decided.
-4. Write the card with `create_task`, `project: "kantei"`. A request goes
+4. Write the card with `create_task`, `project: "kantei"`. Both kinds go
    to todo. A proposal gets `human: true`, the tag `proposal`, the first
-   line, and the `## Key` section.
+   line, and the `## Key` section; `human` keeps it from the dispatcher.
 5. Name the new card in the comment or the PR of the card that found it:
    "New card for it: kantei#43".
 
