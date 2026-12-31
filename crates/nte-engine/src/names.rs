@@ -5,7 +5,7 @@
 //! not on the wire, so it is kept here as data.
 //!
 //! The built-in table (`data/names.json`) is generated from the game's own
-//! data files, vendored at `repos/NTE_Assets`: run `nte tables` after
+//! data files, kept in a clone outside this repository: run `nte tables` after
 //! updating that folder (see the `nte-gamedata` crate for which table each
 //! value comes from). Ids the game data lists but its English text does not
 //! name yet take their name from the hand-kept `data/names.fallback.json`.

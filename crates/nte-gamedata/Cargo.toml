@@ -1,6 +1,6 @@
 [package]
 name = "nte-gamedata"
-description = "Builds the app's name tables from the game's extracted data files (repos/NTE_Assets)"
+description = "Builds the app's name tables from the game's extracted data files (a clone of NTE_Assets)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

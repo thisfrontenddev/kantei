@@ -27,16 +27,18 @@ afterAll(() => {
   if (!existsSync(link)) rmSync(base, { recursive: true, force: true });
 });
 
-// A checkout with the game data in it, as the main one has.
+// A checkout, and next to it the clone of the game data that all checkouts share.
 const root = path.join(base, "kantei");
+const assets = path.join(base, "nte-assets");
 const put = (file, text = "") => {
   mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
   writeFileSync(path.join(root, file), text);
 };
-put("repos/CLAUDE.md");
-put("repos/NTE_Assets/README.md");
-put("repos/NTE_Assets/DataTable/Reaction/DT_ReactionData.json", "[]");
-put("repos/NTE_Assets/UI/Skill/a.png");
+put("../nte-assets/README.md");
+put("../nte-assets/.git/HEAD");
+put("../nte-assets/DataTable/Reaction/DT_ReactionData.json", "[]");
+put("../nte-assets/UI/Skill/a.png");
+put(".claude/skills/game-data/map.md");
 put("scripts/update-assets.ps1");
 put("crates/nte-cli/Cargo.toml");
 put("apps/desktop/src-tauri/Cargo.toml");
@@ -53,9 +55,14 @@ const env = {
   USERPROFILE: "C:\\Users\\player",
   LOCALAPPDATA: "C:\\Users\\player\\AppData\\Local",
   CLAUDE_PROJECT_DIR: root,
+  KANTEI_ASSETS: assets,
 };
 const call = (tool_name, tool_input, cwd = root) => check({ tool_name, tool_input, cwd }, env);
 const slashes = root.replaceAll("\\", "/");
+// The game data as Bash and as PowerShell name it, and the folder above it.
+const A = assets.replaceAll("\\", "/");
+const W = assets.replaceAll("/", "\\");
+const ABOVE = base.replaceAll("\\", "/");
 
 function shell(tool, refused, allowed) {
   describe(tool, () => {
@@ -70,55 +77,79 @@ function shell(tool, refused, allowed) {
 
 const NTE = "cargo run -q -p nte-cli --";
 
-describe("searches over repos/", () => {
+describe("searches over the game data", () => {
   shell(
     "Bash",
     [
-      "grep -rn Zankou repos/",
-      "grep -rn Zankou .",
-      "grep -r Zankou",
-      `grep -rn Zankou ${slashes}/repos/NTE_Assets/DataTable`,
-      "cd repos/NTE_Assets && grep -rl Zankou . | head",
-      "grep Zankou repos/NTE_Assets/DataTable/Reaction/*.json",
-      "cat repos/NTE_Assets/DataTable/Reaction/*.json | head -5",
-      "rg Zankou repos/NTE_Assets",
-      "rg --no-ignore Zankou",
-      "rg -g 'repos/**' Zankou",
-      "find . -type f",
-      "find repos -name '*Reaction*'",
-      "find . -name '*.json'",
-      "ls -R repos/NTE_Assets",
-      "git grep Zankou",
-      'D=repos/NTE_Assets; grep -r Zankou "$D/UI"',
-      'bash -c "grep -r Zankou repos"',
-      "echo $(find repos/NTE_Assets -type f | wc -l)",
-      "tree repos",
+      `grep -rn Zankou ${A}/`,
+      `grep -rn Zankou ${ABOVE}`,
+      "grep -rn Zankou ..",
+      "cd .. && grep -r Zankou",
+      `grep -rn Zankou ${A}/DataTable`,
+      'grep -rn Zankou "$KANTEI_ASSETS/DataTable"',
+      `cd ${A} && grep -rl Zankou . | head`,
+      "cd ../nte-assets && grep -r Zankou",
+      `grep Zankou ${A}/DataTable/Reaction/*.json`,
+      `cat ${A}/DataTable/Reaction/*.json | head -5`,
+      `rg Zankou ${A}`,
+      "rg Zankou ..",
+      "rg --no-ignore Zankou ..",
+      "rg -g 'nte-assets/**' Zankou ..",
+      "cd .. && find . -type f",
+      `find ${A} -name '*Reaction*'`,
+      `find ${ABOVE} -name '*.json'`,
+      `ls -R ${A}`,
+      `cd ${A} && git grep Zankou`,
+      `git -C ${A} grep Zankou`,
+      `D=${A}; grep -r Zankou "$D/UI"`,
+      `bash -c "grep -r Zankou ${A}"`,
+      `echo $(find ${A} -type f | wc -l)`,
+      `tree ${A}`,
+      "tree ..",
+      // A wildcard in the folder above.
+      `grep -r Zankou ${ABOVE}/*`,
+      `grep -r Zankou ${ABOVE}/nte-*`,
+      `rg Zankou ${ABOVE}/nte-a*/DataTable`,
+      `grep Zankou ${ABOVE}/*/DataTable/Reaction/*.json`,
+      // The folder's name as the words to look for leaves nothing out.
+      `rg nte-assets ${ABOVE}`,
+      "grep -rn 'nte-assets' ..",
     ],
     [
       `${NTE} tables --find "reaction element"`,
       `${NTE} tables --describe Reaction/DT_ReactionData --row 1`,
-      "head -50 repos/NTE_Assets/DataTable/Reaction/DT_ReactionData.json",
-      "grep -n Zankou repos/NTE_Assets/DataTable/Reaction/DT_ReactionData.json",
-      "cat repos/CLAUDE.md",
-      "ls repos/NTE_Assets/DataTable/Reaction",
+      `head -50 ${A}/DataTable/Reaction/DT_ReactionData.json`,
+      `grep -n Zankou ${A}/DataTable/Reaction/DT_ReactionData.json`,
+      "cat .claude/skills/game-data/map.md",
+      `ls ${A}/DataTable/Reaction`,
+      `git -C ${A} log -1 --format=%H`,
+      // The project holds no game data: all of it may be searched.
+      "grep -rn Zankou .",
+      "grep -r Zankou",
       "grep -rn Zankou crates apps",
-      "grep -rn --include='*.rs' Zankou .",
-      "grep -rn --exclude-dir=repos Zankou .",
-      "grep -rn 'repos/NTE_Assets' README.md crates",
       "rg Zankou",
-      "rg 'repos/' README.md",
-      "rg -g '!repos/**' Zankou",
-      "find . -name '*.rs'",
-      "find . -path ./repos -prune -o -type f -print",
-      "find . -maxdepth 2 -type d",
-      "find crates -type f",
+      "rg --no-ignore Zankou",
+      "find . -type f",
+      "find . -name '*.json'",
+      "git grep Zankou",
       "git grep Zankou -- crates",
-      "git grep Zankou -- ':!repos'",
-      "git log --oneline | grep -i repos",
-      "cargo test 2>&1 | grep -E 'FAILED|repos'",
-      "git commit -m 'Do not grep -r repos/NTE_Assets/*'",
-      "git commit -F - <<'MSG'\nfind repos -type f; grep -r x repos/\nMSG",
-      "cat > notes.md <<EOF\ngrep -r Zankou repos/\nEOF",
+      `git -C ${slashes} grep Zankou`,
+      `grep -rn --include='*.rs' Zankou ${ABOVE}`,
+      `grep -rn --exclude-dir=nte-assets Zankou ${ABOVE}`,
+      "grep -rn 'NTE_Assets' README.md crates",
+      "rg 'nte-assets/' README.md",
+      "rg -g '!nte-assets/**' Zankou ..",
+      `find ${ABOVE} -path ./nte-assets -prune -o -type f -print`,
+      `find ${ABOVE} -maxdepth 2 -type d`,
+      "find crates -type f",
+      `grep -r Zankou ${ABOVE}/kan*`,
+      `grep Zankou ${ABOVE}/*/README.md`,
+      "cd .. && git grep Zankou",
+      "git log --oneline | grep -i nte-assets",
+      "cargo test 2>&1 | grep -E 'FAILED|nte-assets'",
+      `git commit -m 'Do not grep -r ${A}/*'`,
+      `git commit -F - <<'MSG'\nfind ${A} -type f; grep -r x ${A}/\nMSG`,
+      `cat > notes.md <<EOF\ngrep -r Zankou ${A}/\nEOF`,
       "(cd crates && grep -r Zankou .); ls",
       "ls -la && wc -l README.md",
     ],
@@ -126,54 +157,84 @@ describe("searches over repos/", () => {
   shell(
     "PowerShell",
     [
-      "Get-ChildItem -Recurse repos",
-      "Get-ChildItem -Recurse",
-      "gci .\\repos\\NTE_Assets -Recurse -Filter *.json | Select-String Zankou",
-      "ls -r repos\\NTE_Assets\\UI",
-      "Select-String -Path repos\\NTE_Assets\\DataTable\\Reaction\\*.json -Pattern Zankou",
-      "Get-Content repos\\NTE_Assets\\DataTable\\Reaction\\*.json",
-      "$d = 'repos\\NTE_Assets'; Get-ChildItem $d -Recurse",
-      "Set-Location repos\\NTE_Assets; Get-ChildItem -Recurse -File",
-      "findstr /s Zankou repos\\*.json",
-      `Get-ChildItem -Path "${root}\\repos" -Recurse | Measure-Object`,
-      "rg Zankou repos",
+      `Get-ChildItem -Recurse ${W}`,
+      "Get-ChildItem -Recurse ..",
+      "Set-Location ..; Get-ChildItem -Recurse",
+      `gci ${W} -Recurse -Filter *.json | Select-String Zankou`,
+      `ls -r ${W}\\UI`,
+      `Select-String -Path ${W}\\DataTable\\Reaction\\*.json -Pattern Zankou`,
+      `Get-Content ${W}\\DataTable\\Reaction\\*.json`,
+      `$d = '${W}'; Get-ChildItem $d -Recurse`,
+      "Get-ChildItem $env:KANTEI_ASSETS -Recurse",
+      `Set-Location ${W}; Get-ChildItem -Recurse -File`,
+      `findstr /s Zankou ${W}\\*.json`,
+      `Get-ChildItem -Path "${W}" -Recurse | Measure-Object`,
+      `rg Zankou ${W}`,
+      "Get-ChildItem ..\\* -Recurse",
+      "Select-String -Path ..\\*\\*\\*\\*.json -Pattern x",
     ],
     [
       `${NTE} tables --text "support skill"`,
-      "Get-Content repos\\NTE_Assets\\DataTable\\Reaction\\DT_ReactionData.json -TotalCount 40",
-      "Select-String -Path repos\\NTE_Assets\\DataTable\\Reaction\\DT_ReactionData.json -Pattern Fire",
-      "Get-ChildItem repos\\NTE_Assets",
+      `Get-Content ${W}\\DataTable\\Reaction\\DT_ReactionData.json -TotalCount 40`,
+      `Select-String -Path ${W}\\DataTable\\Reaction\\DT_ReactionData.json -Pattern Fire`,
+      `Get-ChildItem ${W}`,
+      "Get-ChildItem -Recurse",
       "Get-ChildItem crates -Recurse",
-      "Get-ChildItem -Recurse -Filter *.rs",
-      "Get-ChildItem -Recurse -Depth 1",
-      "Select-String -Path README.md -Pattern 'repos/NTE_Assets'",
+      "Get-ChildItem .. -Recurse -Filter *.rs",
+      "Get-ChildItem .. -Recurse -Depth 1",
+      "Select-String -Path README.md -Pattern 'NTE_Assets'",
       ".\\scripts\\update-assets.ps1",
-      "git commit -m @'\nGet-ChildItem -Recurse repos\n'@",
-      "Get-Process | Select-String repos",
+      `git commit -m @'\nGet-ChildItem -Recurse ${W}\n'@`,
+      "Get-Process | Select-String nte-assets",
     ],
   );
   test("the search tools", () => {
-    const repos = path.join(root, "repos", "NTE_Assets");
-    const file = path.join(repos, "DataTable", "Reaction", "DT_ReactionData.json");
-    expect(call("Grep", { pattern: "x", path: repos })).toBeString();
-    expect(call("Grep", { pattern: "x", glob: "repos/**/*.json" })).toBeString();
-    expect(call("Glob", { pattern: "repos/**/*.png" })).toBeString();
-    expect(call("Glob", { pattern: "**/*.json", path: repos })).toBeString();
-    expect(call("Glob", { pattern: "**/*" })).toBeString();
-    expect(call("Glob", { pattern: "**/*.json" })).toBeString();
+    const file = path.join(assets, "DataTable", "Reaction", "DT_ReactionData.json");
+    expect(call("Grep", { pattern: "x", path: assets })).toBeString();
+    expect(call("Grep", { pattern: "x", path: base, glob: "nte-assets/**/*.json" })).toBeString();
+    expect(call("Glob", { pattern: "nte-assets/**/*.png", path: base })).toBeString();
+    expect(call("Glob", { pattern: "**/*.json", path: assets })).toBeString();
+    expect(call("Glob", { pattern: "**/*", path: base })).toBeString();
+    expect(call("Glob", { pattern: "**/*.json", path: base })).toBeString();
+    // The folder above, searched whole or through a wildcard.
+    expect(call("Grep", { pattern: "x", path: base })).toBeString();
+    expect(call("Grep", { pattern: "x", path: base, glob: "*.json" })).toBeString();
+    expect(call("Grep", { pattern: "x", path: ".." })).toBeString();
+    expect(call("Glob", { pattern: "nte-*/**/*.json", path: base })).toBeString();
+    expect(call("Glob", { pattern: "*/**/*.json", path: base })).toBeString();
+    expect(call("Glob", { pattern: "*/DataTable/**/*.json", path: base })).toBeString();
+    expect(call("Grep", { pattern: "x", path: base, glob: "*.rs" })).toBeNull();
+    expect(call("Glob", { pattern: "kan*/**/*.json", path: base })).toBeNull();
     expect(call("Grep", { pattern: "x", path: file })).toBeNull();
-    expect(call("Grep", { pattern: "repos/" })).toBeNull();
+    expect(call("Grep", { pattern: "nte-assets/" })).toBeNull();
     expect(call("Grep", { pattern: "x", glob: "*.rs" })).toBeNull();
     expect(call("Read", { file_path: file })).toBeNull();
-    expect(call("Glob", { pattern: "**/*.rs" })).toBeNull();
+    // The project itself holds no game data.
+    expect(call("Glob", { pattern: "**/*" })).toBeNull();
+    expect(call("Glob", { pattern: "**/*.json" })).toBeNull();
+    expect(call("Glob", { pattern: "**/*.rs", path: base })).toBeNull();
     expect(call("Glob", { pattern: "crates/**/*.json" })).toBeNull();
-    expect(call("Glob", { pattern: "repos/NTE_Assets/DataTable/Reaction/*" })).toBeNull();
+    expect(call("Glob", { pattern: `${A}/DataTable/Reaction/*` })).toBeNull();
   });
-  test("a worktree without the game data may be searched whole", () => {
-    const bare = path.join(base, "bare");
-    mkdirSync(bare);
-    const input = { tool_name: "Bash", tool_input: { command: "grep -rn Zankou ." }, cwd: bare };
-    expect(check(input, { ...env, CLAUDE_PROJECT_DIR: bare })).toBeNull();
+  test("without KANTEI_ASSETS it is Projects/nte-assets in the home folder", () => {
+    const usual = { ...env, KANTEI_ASSETS: "" };
+    const bash = (command) =>
+      check({ tool_name: "Bash", tool_input: { command }, cwd: root }, usual);
+    expect(bash("grep -rn Zankou ~/Projects/nte-assets/DataTable")).toBeString();
+    expect(bash("ls -R /c/Users/player/Projects/nte-assets")).toBeString();
+    expect(bash('find "$HOME/Projects/nte-assets" -type f')).toBeString();
+    expect(bash("head -5 ~/Projects/nte-assets/README.md")).toBeNull();
+    const tool = (tool_name, tool_input) => check({ tool_name, tool_input, cwd: root }, usual);
+    const usualFolder = "C:\\Users\\player\\Projects\\nte-assets";
+    const file = `${usualFolder}\\DataTable\\Reaction\\DT_ReactionData.json`;
+    expect(tool("Read", { file_path: file })).toBeNull();
+    expect(tool("Grep", { pattern: "x", path: file })).toBeNull();
+    expect(tool("Grep", { pattern: "x", path: usualFolder })).toBeString();
+    expect(tool("Glob", { pattern: "**/*.json", path: usualFolder })).toBeString();
+    expect(tool("Edit", { file_path: file })).toBeString();
+    expect(tool("Write", { file_path: `${usualFolder}\\notes.md`, content: "" })).toBeString();
+    // The made-up one is then a folder like any other.
+    expect(bash(`grep -rn Zankou ${A}`)).toBeNull();
   });
 });
 
@@ -276,7 +337,7 @@ describe("the installed app's data", () => {
 
 describe("listings piped into something that opens the files", () => {
   const data = "$APPDATA/dev.kantei.desktop";
-  const folder = "repos/NTE_Assets/DataTable/Reaction";
+  const folder = `${A}/DataTable/Reaction`;
   shell(
     "Bash",
     [
@@ -313,7 +374,7 @@ describe("listings piped into something that opens the files", () => {
     ],
   );
   const windows = "$env:APPDATA\\dev.kantei.desktop";
-  const table = "repos\\NTE_Assets\\DataTable\\Reaction";
+  const table = `${W}\\DataTable\\Reaction`;
   shell(
     "PowerShell",
     [
@@ -364,11 +425,11 @@ describe("found in review", () => {
       `cmd //c start //low //b //wait ${NTE} log`,
       'cmd /c "cargo run -q -p nte-cli -- log"',
       'cd "$HOME/AppData/Roaming/dev.kantei.desktop" && sqlite3 companion.sqlite .schema',
-      "ls repos/NTE_Assets/UI/*",
-      "ls repos/NTE_Assets/*/*",
-      "du -a repos",
-      "cmd /c dir /s /b repos",
-      'powershell -Command "ls -r repos"',
+      `ls ${A}/UI/*`,
+      `ls ${A}/*/*`,
+      `du -a ${A}`,
+      `cmd /c dir /s /b ${A}`,
+      `powershell -Command "ls -r ${W}"`,
       `cp "${newest}" data/test/`,
       `${NTE} hits "${newest}"`,
       `for f in $(ls "${data}/captures"); do cat "$f"; done`,
@@ -385,10 +446,10 @@ describe("found in review", () => {
       "cargo test run log",
       `nice ${NTE} kit Zankou`,
       `cmd //c start //low //b //wait ${NTE} fights a.pcap`,
-      "ls repos/NTE_Assets/DataTable/Reaction/*",
-      "ls -d repos/NTE_Assets/UI/*",
-      "du -sh repos",
-      "ls repos/NTE_Assets/DataTable/Reaction | head -1 | xargs -I{} head -c 300 repos/NTE_Assets/DataTable/Reaction/{}",
+      `ls ${A}/DataTable/Reaction/*`,
+      `ls -d ${A}/UI/*`,
+      `du -sh ${A}`,
+      `ls ${A}/DataTable/Reaction | head -1 | xargs -I{} head -c 300 ${A}/DataTable/Reaction/{}`,
       `echo "${newest}"`,
       `echo "$(ls "${data}/captures" | wc -l) captures"`,
       `while read -r line; do echo "$line"; done < "${data}/app.log"`,
@@ -412,8 +473,8 @@ describe("found in review", () => {
       "Start-Process cargo -ArgumentList 'run -q -p nte-cli -- log' -Wait",
       "Start-Process -FilePath cargo -ArgumentList 'run','-q','-p','nte-cli','--','log'",
       'Copy-Item "$HOME\\AppData\\Roaming\\dev.kantei.desktop\\companion.sqlite" data\\test',
-      "Get-ChildItem repos\\NTE_Assets -Depth 3",
-      "Get-ChildItem repos\\NTE_Assets\\*\\*",
+      `Get-ChildItem ${W} -Depth 3`,
+      `Get-ChildItem ${W}\\*\\*`,
       "$d = Join-Path $env:APPDATA 'dev.kantei.desktop'; Copy-Item (Join-Path $d 'companion.sqlite') data\\test",
       "(Get-ChildItem $env:APPDATA\\dev.kantei.desktop\\captures)[-1] | Get-Content -TotalCount 1",
       "Clear-Content $env:APPDATA\\dev.kantei.desktop\\app.log",
@@ -423,20 +484,62 @@ describe("found in review", () => {
     [
       `$env:KANTEI_DATA_DIR = (Resolve-Path data\\test).Path; ${NTE} log`,
       `$env:KANTEI_DATA_DIR = Join-Path $PWD 'data\\test'; ${NTE} log`,
-      "Get-ChildItem repos\\NTE_Assets\\DataTable\\Reaction | Sort-Object Length | Select-Object -Last 1 | Get-Content -TotalCount 5",
+      `Get-ChildItem ${W}\\DataTable\\Reaction | Sort-Object Length | Select-Object -Last 1 | Get-Content -TotalCount 5`,
       "Invoke-Item $env:APPDATA\\dev.kantei.desktop",
       "Start-Process $env:APPDATA\\dev.kantei.desktop",
       "Start-Process notepad README.md",
-      "<# old:\nGet-ChildItem -Recurse repos\n#> Get-ChildItem crates",
+      `<# old:\nGet-ChildItem -Recurse ${W}\n#> Get-ChildItem crates`,
       "$d = Join-Path $env:APPDATA 'dev.kantei.desktop'; Get-Content (Join-Path $d 'app.log') -Tail 5",
       "(Get-Content README.md)[0] | Select-String Kantei",
     ],
   );
-  test("the vendored data is not edited, and Monitor is read as Bash", () => {
-    const file = path.join(root, "repos/NTE_Assets/README.md");
+  test("the game data is not edited, and Monitor is read as Bash", () => {
+    const file = path.join(assets, "README.md");
     expect(call("Edit", { file_path: file })).toBeString();
-    expect(call("Edit", { file_path: path.join(root, "repos/CLAUDE.md") })).toBeNull();
-    expect(call("Monitor", { command: "grep -r x repos" })).toBeString();
+    expect(call("Write", { file_path: path.join(assets, "CLAUDE.md"), content: "" })).toBeString();
+    const map = path.join(root, ".claude/skills/game-data/map.md");
+    expect(call("Edit", { file_path: map })).toBeNull();
+    expect(call("Monitor", { command: `grep -r x ${A}` })).toBeString();
+  });
+  describe("commands do not change the game data either", () => {
+    const one = `${A}/DataTable/Reaction/DT_ReactionData.json`;
+    shell(
+      "Bash",
+      [
+        `rm -rf ${A}`,
+        `rm ${one}`,
+        `sed -i s/a/b/ ${one}`,
+        `echo x > ${one}`,
+        `echo x >> ${A}/notes.md`,
+        `mv ${one} ${one}.old`,
+        `cp README.md ${A}/README.md`,
+        `cd ${A} && rm README.md`,
+        `git -C ${A} reset --hard HEAD~1`,
+        `git -C ${A} clean -fdx`,
+        `cd ${A} && git checkout -- .`,
+      ],
+      [
+        `cp ${one} data/test/`,
+        `sed -n 1,5p ${one}`,
+        `git -C ${A} status --porcelain`,
+        `git -C ${A} fetch origin main`,
+        `git -C ${A} remote -v`,
+        "git reset --hard HEAD~1",
+        "rm -rf target/tmp",
+        "echo x > notes.md",
+      ],
+    );
+    shell(
+      "PowerShell",
+      [
+        `Remove-Item -Recurse -Force ${W}`,
+        `Set-Content ${W}\\README.md x`,
+        `'x' | Out-File ${W}\\notes.md`,
+        `Move-Item ${W}\\README.md ${W}\\R.md`,
+        `Copy-Item README.md -Destination ${W}`,
+      ],
+      [`Copy-Item ${W}\\README.md data\\test`, "Remove-Item -Recurse target\\tmp"],
+    );
     expect(call("Monitor", { ws: { url: "wss://example.com" } })).toBeNull();
   });
 });
@@ -520,7 +623,7 @@ describe("the scripts", () => {
   test("a refusal has the form Claude Code reads", () => {
     const done = hook("guard.mjs", {
       tool_name: "Bash",
-      tool_input: { command: "grep -r x repos" },
+      tool_input: { command: `grep -r x ${A}` },
       cwd: root,
     });
     expect(done.status).toBe(0);
@@ -534,7 +637,7 @@ describe("the scripts", () => {
     expect([done.status, done.stdout]).toEqual([0, ""]);
   });
   test("an edit of a CLAUDE.md gets a reminder and no decision", () => {
-    for (const file of ["CLAUDE.md", "repos/CLAUDE.md", "apps/desktop/CLAUDE.md"]) {
+    for (const file of ["CLAUDE.md", "crates/CLAUDE.md", "apps/desktop/CLAUDE.md"]) {
       for (const tool_name of ["Edit", "Write"]) {
         const done = hook("guard.mjs", {
           tool_name,
@@ -572,7 +675,7 @@ describe("the scripts", () => {
   test("a refused edit gets the refusal, not the reminder", () => {
     const done = hook("guard.mjs", {
       tool_name: "Write",
-      tool_input: { file_path: path.join(root, "repos/NTE_Assets/CLAUDE.md") },
+      tool_input: { file_path: path.join(assets, "CLAUDE.md") },
       cwd: root,
     });
     const answer = JSON.parse(done.stdout).hookSpecificOutput;

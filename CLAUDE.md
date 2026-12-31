@@ -54,13 +54,17 @@ One card is one thread, one worktree and one PR.
 - The hooks in `.claude/hooks/` refuse some of these mistakes, but not all. If
   a hook refuses a correct command, tell the user. Do not bypass the hook.
 
-## Game data in `repos/`
+## Game data outside the repository
 
-`repos/NTE_Assets` is 4 GB of game data from another project. It is not code.
+The game data is 4 GB from another project. It is not code. All worktrees
+share one clone: the folder that `KANTEI_ASSETS` names, else
+`~/Projects/nte-assets`.
 
 - Never search, list or edit the folder. Use the skill `game-data`, which
   starts with `nte tables`.
-- Keep the folder out of builds, CI, reviews and tooling configs. Only
+- If the folder is missing, run `scripts/update-assets.ps1`. It clones the
+  folder.
+- Builds, CI and tests must not need the folder. Only
   `scripts/update-assets.ps1` changes it.
 - If the app needs a value from the game data, extend the generator (crate
   `nte-gamedata`). Never copy a value by hand.

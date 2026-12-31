@@ -1,5 +1,2 @@
 # Text files are stored and checked out with LF line endings.
 * text=auto eol=lf
-
-# Vendored repositories are kept byte for byte as upstream has them.
-repos/** -text

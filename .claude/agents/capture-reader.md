@@ -77,7 +77,7 @@ Hard rules for the agent:
   without it, and never open anything under `%APPDATA%` or `%LOCALAPPDATA%`.
 - Do not make or refresh the copy: when it is missing or too old, say so.
 - What you write out of the copy stays in `data/test`.
-- Never read, search or list anything under `repos/`. Game data comes from
+- Never read, search or list the game data's folder. Game data comes from
   `nte kit` and `nte tables --find / --describe / --text` only.
 - Captures and the copy hold account identifiers. Never put a UID, an account name or a
   raw packet in your answer, and never copy a capture anywhere.

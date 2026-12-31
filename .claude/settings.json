@@ -22,7 +22,8 @@
       "Bash(cargo run -q -p nte-cli -- tables --text *)",
       "Bash(cargo run -q -p nte-cli -- kit *)",
       "Bash(cargo run -q -p nte-cli -- --data-dir data/test log)",
-      "Bash(cargo run -q -p nte-cli -- log --data-dir data/test)"
+      "Bash(cargo run -q -p nte-cli -- log --data-dir data/test)",
+      "Read(~/Projects/nte-assets/**)"
     ]
   },
   "hooks": {

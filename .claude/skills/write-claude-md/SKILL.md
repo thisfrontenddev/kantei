@@ -1,6 +1,6 @@
 ---
 name: write-claude-md
-description: Rules for a change to a CLAUDE.md file. Use before you create, edit or shorten any CLAUDE.md - the root one, repos/CLAUDE.md, or one in a subfolder - and when the user says "add this to CLAUDE.md", "remember this rule" or "update the project instructions".
+description: Rules for a change to a CLAUDE.md file. Use before you create, edit or shorten any CLAUDE.md - the root one or one in a subfolder - and when the user says "add this to CLAUDE.md", "remember this rule" or "update the project instructions".
 ---
 
 # Write a CLAUDE.md
@@ -33,8 +33,8 @@ every session, so each line must be necessary.
 
 ## Other CLAUDE.md files
 
-- `scripts/update-assets.ps1` writes `repos/CLAUDE.md`. To change that file,
-  change the script.
+- `scripts/update-assets.ps1` writes the map of the game data,
+  `.claude/skills/game-data/map.md`. To change that file, change the script.
 - A `CLAUDE.md` in a subfolder contains only rules for that subfolder.
 
 The guard hook (`.claude/hooks/rules.mjs`, `remind`) names this skill when an

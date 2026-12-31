@@ -1,42 +1,52 @@
 <#
 .SYNOPSIS
-  Bring repos\NTE_Assets up to date and rebuild the name tables from it.
+  Bring the game data up to date, back it up and rebuild the name tables from it.
 
 .DESCRIPTION
-  repos\NTE_Assets is a git subtree of github.com/Waifus-Grace/NTE_Assets
-  (game data and images extracted by the community), added without its
-  history. Run this after a game update:
+  The game data is a clone of github.com/Waifus-Grace/NTE_Assets (game data
+  and images extracted by the community). It is kept outside this
+  repository, in one folder that the main checkout and every worktree
+  share: the one KANTEI_ASSETS names (a full path), else Projects\nte-assets
+  in your home folder. Run this after a game update:
 
-    1. it fetches the newest snapshot of upstream's main branch and, when
-       there is one, merges it into the subtree (a squashed commit and its
-       merge). This is committed before the tables are made;
-    2. it runs `nte tables`, which rewrites the tables the app embeds
-       (crates\nte-engine\data\names.json, instances.json, source.json, kits.json),
-       and `nte tables --icons`, which copies the pictures the app shows
-       (apps\desktop\src\assets\game);
-    3. it writes repos\CLAUDE.md, a short map of the folder;
-    4. it lists what changed in the tables and the map.
+    1. it clones the folder when it is not there yet (about 7.5 GB to
+       fetch, 12 GB on disk), else it fetches upstream's main branch and
+       moves the clone forward to it. When upstream cannot be reached, it
+       clones from the mirror instead, or keeps the folder as it is;
+    2. it pushes the branch to the mirror, the private backup;
+    3. it runs `nte tables`, which rewrites the tables the app embeds
+       (crates\nte-engine\data\*.json; source.json says which commit of the
+       game data they were made from), and `nte tables --icons`, which
+       copies the pictures the app shows (apps\desktop\src\assets\game);
+    4. it writes .claude\skills\game-data\map.md, a short map of the folder;
+    5. it lists what changed in the tables, the pictures and the map.
 
-  The tables and the map are left uncommitted for you to look at. Rebuild and install
-  the app afterwards to use them.
+  The tables, the pictures and the map are left uncommitted for you to look
+  at. Rebuild and install the app afterwards to use them.
 
-  The working tree must be clean (commit or stash your changes first), and
-  the remote must be known. In a new clone, add it once:
-    git remote add nte-assets https://github.com/Waifus-Grace/NTE_Assets.git
+  The mirror is a private repository: git must be signed in to GitHub as
+  somebody who can read and write it.
 
 .PARAMETER Nte
   A built nte.exe to generate the tables with. Without it the tool is
   built and run with cargo.
 
 .PARAMETER SkipFetch
-  Only regenerate the tables and the map from the folder as it is.
+  Fetch and push nothing: only regenerate the tables and the map from the
+  folder as it is.
 
 .PARAMETER MapOnly
-  Only write repos\CLAUDE.md. The working tree need not be clean.
+  Only write the map.
 
 .PARAMETER Assets
-  With -MapOnly: the game data folder to describe. A worktree without
-  repos\NTE_Assets can name the one of the main checkout.
+  The folder of the game data, when it is not the usual one.
+
+.PARAMETER Mirror
+  The address of the private backup. It is also where the folder is cloned
+  from when upstream is gone. -Mirror '' uses none.
+
+.PARAMETER Upstream
+  Where the game data comes from.
 
 .EXAMPLE
   .\scripts\update-assets.ps1 -MapOnly
@@ -45,14 +55,33 @@ param(
     [string]$Nte,
     [switch]$SkipFetch,
     [switch]$MapOnly,
-    [string]$Assets = (Join-Path $PSScriptRoot '..\repos\NTE_Assets')
+    [string]$Assets,
+    [string]$Mirror = 'https://github.com/thisfrontenddev/nte-assets-mirror.git',
+    [string]$Upstream = 'https://github.com/Waifus-Grace/NTE_Assets.git'
 )
 $ErrorActionPreference = 'Stop'
-if (-not $MapOnly -and $PSBoundParameters.ContainsKey('Assets')) { throw '-Assets goes with -MapOnly.' }
-$Assets = (Resolve-Path $Assets).ProviderPath
-# Before the folder changes, and before anything is merged.
+if (-not $Assets) { $Assets = $env:KANTEI_ASSETS }
+if (-not $Assets) { $Assets = Join-Path $HOME 'Projects\nte-assets' }
+# Before the folder changes: a relative path is the caller's.
+$Assets = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Assets)
 if ($Nte) { $Nte = (Resolve-Path $Nte).ProviderPath }
 Set-Location (Join-Path $PSScriptRoot '..')
+$Map = '.claude\skills\game-data\map.md'
+
+# Programs also write progress and warnings to their error stream, which
+# Windows PowerShell can treat as a failure. Only the exit code counts here.
+function Invoke-Git {
+    $ErrorActionPreference = 'Continue'
+    $messages = @()
+    & git @args 2>&1 | ForEach-Object {
+        if ($_ -is [Management.Automation.ErrorRecord]) { $messages += "$($_.Exception.Message)" } else { $_ }
+    }
+    if ($LASTEXITCODE -ne 0) { throw "git $($args[0]) failed: $($messages -join "`n")" }
+}
+function Invoke-Nte {
+    $ErrorActionPreference = 'Continue'
+    if ($Nte) { & $Nte @args } else { cargo run --quiet -p nte-cli -- @args }
+}
 
 # What each folder of the game data holds. A new one is listed without words.
 $about = @{
@@ -71,11 +100,14 @@ function Write-AssetMap {
         ''
         'Written by `scripts/update-assets.ps1`: change the script, not this file.'
         ''
+        'The folder is outside the project: the one `KANTEI_ASSETS` names, else'
+        '`Projects/nte-assets` in the home folder (`~/Projects/nte-assets`).'
+        ''
         '1. Ask `nte tables` first (`--find`, `--describe`, `--text`; see the skill `game-data`).'
         '2. Only when that cannot answer, open one known file. Read a part of it: some have many MB.'
         '3. Never search or list the whole folder, and never edit it.'
     )
-    foreach ($folder in Get-ChildItem -LiteralPath $Assets -Directory | Sort-Object Name) {
+    foreach ($folder in Get-ChildItem -LiteralPath $Assets -Directory | Where-Object Name -ne '.git' | Sort-Object Name) {
         $files = @(Get-ChildItem -LiteralPath $folder.FullName -Recurse -File)
         $size = ($files | Measure-Object Length -Sum).Sum / 1MB
         $kind = ($files | Group-Object Extension | Sort-Object Count -Descending | Select-Object -First 1).Name
@@ -92,87 +124,124 @@ function Write-AssetMap {
             $lines += "Folders: $($inside -join ', ')."
         }
     }
-    # Line feeds and no byte order mark: git keeps repos/ byte for byte.
+    # Line feeds and no byte order mark, as git stores it.
     $text = ($lines -join "`n") + "`n"
-    [IO.File]::WriteAllText((Join-Path (Get-Location).ProviderPath 'repos\CLAUDE.md'), $text, (New-Object Text.UTF8Encoding $false))
-    'Map written: repos\CLAUDE.md'
+    [IO.File]::WriteAllText((Join-Path (Get-Location).ProviderPath $Map), $text, (New-Object Text.UTF8Encoding $false))
+    "Map written: $Map"
 }
 
 if ($MapOnly) {
+    if (-not (Test-Path -LiteralPath $Assets -PathType Container)) { throw "The game data is not in $Assets." }
     Write-AssetMap
     return
 }
 
-# Programs also write progress and warnings to their error stream, which
-# Windows PowerShell can treat as a failure. Only the exit code counts here.
-function Invoke-Git {
-    $ErrorActionPreference = 'Continue'
-    $messages = @()
-    & git @args 2>&1 | ForEach-Object {
-        if ($_ -is [Management.Automation.ErrorRecord]) { $messages += "$($_.Exception.Message)" } else { $_ }
-    }
-    if ($LASTEXITCODE -ne 0) { throw "git $($args[0]) failed: $($messages -join "`n")" }
-}
-function Invoke-Nte {
-    $ErrorActionPreference = 'Continue'
-    if ($Nte) { & $Nte @args } else { cargo run --quiet -p nte-cli -- @args }
-}
-
-if (Invoke-Git status --porcelain) { throw 'The working tree has changes. Commit or stash them first.' }
-
-$updated = $false
+$isClone = Test-Path -LiteralPath (Join-Path $Assets '.git')
 if (-not $SkipFetch) {
-    # What the folder holds is in the message of its last merge. The remote's
-    # own branch in this checkout can be missing, or ahead of the folder.
-    $merged = (Invoke-Git log -1 --format=%B '--grep=^git-subtree-dir: repos/NTE_Assets/*$') -join "`n"
-    if ($merged -notmatch 'git-subtree-split: ([0-9a-f]{40})') { throw 'No commit says which version repos\NTE_Assets is.' }
-    $before = $Matches[1]
-    $newest = Invoke-Git ls-remote --exit-code nte-assets refs/heads/main | Where-Object { $_ -match '^[0-9a-f]{40}\s' }
-    $after = "$newest".Substring(0, 40)
-    if ($before -eq $after) {
-        "repos\NTE_Assets is up to date ($($after.Substring(0, 7)))."
-    }
-    else {
-        # Only the newest snapshot: the subtree is kept without upstream's history.
-        Invoke-Git fetch --quiet --depth 1 --no-tags nte-assets main
-        # Upstream can have moved on since it was asked: take what arrived.
-        $after = Invoke-Git rev-parse FETCH_HEAD
-        # What `git subtree merge --squash` does, without the old upstream commit
-        # it asks for: that one was never kept here.
-        $squash = Invoke-Git log -1 --format=%H '--grep=^git-subtree-dir: repos/NTE_Assets/*$'
-        $new = Invoke-Git commit-tree "$after^{tree}" -p $squash -m "Squashed 'repos/NTE_Assets/' changes from $($before.Substring(0, 8))..$($after.Substring(0, 8))" -m "git-subtree-dir: repos/NTE_Assets`ngit-subtree-split: $after"
+    if (-not $isClone) {
+        if ((Test-Path -LiteralPath $Assets) -and @(Get-ChildItem -LiteralPath $Assets -Force).Count -gt 0) {
+            throw "$Assets is not empty and is no git clone. Move it away, or name another folder with -Assets."
+        }
+        "Cloning the game data into $Assets (several GB, this takes a while)."
+        # The files as upstream has them, byte for byte, also the long paths.
+        $clone = @('clone', '--quiet', '-c', 'core.autocrlf=false', '-c', 'core.longpaths=true', '--branch', 'main')
+        $from = 'upstream'
         try {
-            Invoke-Git merge --quiet --no-ff --no-stat '-Xsubtree=repos/NTE_Assets' -m "Update repos/NTE_Assets to $($after.Substring(0, 7))" $new
+            Invoke-Git @clone $Upstream $Assets
         }
         catch {
-            $why = "$_"
-            try { Invoke-Git merge --abort } catch { $why += "`n$_" }
-            throw "The new game data could not be merged, and nothing was changed. Was a file in repos\NTE_Assets edited here?`n$why"
+            # git takes a failed clone away itself. A folder that stays was
+            # fetched and could not be checked out: the mirror would fail alike.
+            if ((Test-Path -LiteralPath $Assets) -and @(Get-ChildItem -LiteralPath $Assets -Force).Count -gt 0) {
+                throw "The game data was fetched into $Assets, but its files could not be written (a full disk, a path that is too long?). Mend the cause, then run: git -C `"$Assets`" restore --source=HEAD :/`n$_"
+            }
+            if (-not $Mirror) { throw }
+            "WARNING: upstream ($Upstream) could not be cloned. Cloning the mirror instead.`n$_"
+            Invoke-Git @clone $Mirror $Assets
+            # The same names as in a clone of upstream.
+            Invoke-Git -C $Assets remote set-url origin $Upstream
+            $from = 'the mirror'
         }
-        "repos\NTE_Assets updated from $($before.Substring(0, 7)) to $($after.Substring(0, 7))."
-        $updated = $true
+        # Nothing is ever pushed to upstream.
+        Invoke-Git -C $Assets remote set-url --push origin no-pushing-to-upstream
+        $after = Invoke-Git -C $Assets rev-parse HEAD
+        "Game data cloned from $from at $($after.Substring(0, 7))."
+    }
+    else {
+        if (Invoke-Git -C $Assets status --porcelain) {
+            throw "The game data in $Assets has changes of its own, and nothing was fetched. It is never edited here: look at 'git -C `"$Assets`" status' and take them back."
+        }
+        $before = Invoke-Git -C $Assets rev-parse HEAD
+        $after = $before
+        try {
+            Invoke-Git -C $Assets fetch --quiet --no-tags $Upstream main
+            $after = Invoke-Git -C $Assets rev-parse FETCH_HEAD
+        }
+        catch {
+            "WARNING: upstream ($Upstream) could not be reached. The game data stays at $($before.Substring(0, 7)).`n$_"
+        }
+        if ($before -eq $after) {
+            "The game data is up to date ($($after.Substring(0, 7)))."
+        }
+        else {
+            try {
+                Invoke-Git -C $Assets merge --quiet --ff-only FETCH_HEAD
+            }
+            catch {
+                throw "The game data could not be moved forward from $($before.Substring(0, 7)) to $($after.Substring(0, 7)), and nothing was changed. Did upstream rewrite its history?`n$_"
+            }
+            if ((Invoke-Git -C $Assets rev-parse HEAD) -eq $after) {
+                "Game data updated from $($before.Substring(0, 7)) to $($after.Substring(0, 7))."
+            }
+            else {
+                "WARNING: the game data ($($before.Substring(0, 7))) has commits that upstream ($($after.Substring(0, 7))) does not have. Nothing was changed."
+            }
+        }
+    }
+
+    # The backup. A failure here loses nothing: the next run pushes again.
+    $remotes = @(Invoke-Git -C $Assets remote)
+    if ($Mirror) {
+        if ($remotes -contains 'mirror') { Invoke-Git -C $Assets remote set-url mirror $Mirror }
+        else { Invoke-Git -C $Assets remote add mirror $Mirror }
+        $remotes += 'mirror'
+    }
+    if ($remotes -contains 'mirror') {
+        try {
+            Invoke-Git -C $Assets push --quiet mirror HEAD:refs/heads/main
+            "Mirror up to date: $(Invoke-Git -C $Assets remote get-url mirror)"
+        }
+        catch {
+            "WARNING: the mirror was NOT updated. Run this again later.`n$_"
+        }
+    }
+    else {
+        'No mirror: nothing is backed up (see -Mirror).'
     }
 }
+elseif (-not (Test-Path -LiteralPath $Assets -PathType Container)) {
+    throw "The game data is not in $Assets. Run this without -SkipFetch to clone it."
+}
 
-# The rule of a clean tree is why the generator is committed first.
-$next = if ($updated) { ' The game data is updated and committed, the app''s tables are not: teach the generator, commit that, then run this again with -SkipFetch.' }
+$next = ' The game data is updated, the app''s tables are not: teach the generator, then run this again with -SkipFetch.'
 
 ''
-Invoke-Nte tables
+Invoke-Nte tables --assets $Assets
 if ($LASTEXITCODE -ne 0) { throw "Generating the tables failed; see the messages above.$next" }
 $icons = 'apps/desktop/src/assets/game'
-Invoke-Nte tables --icons $icons
+Invoke-Nte tables --assets $Assets --icons $icons
 if ($LASTEXITCODE -ne 0) { throw 'Copying the pictures failed; see the messages above.' }
 Write-AssetMap
 
 ''
-$changed = Invoke-Git status --porcelain -- crates/nte-engine/data $icons repos/CLAUDE.md
+$mapPath = $Map.Replace('\', '/')
+$changed = Invoke-Git status --porcelain -- crates/nte-engine/data $icons $mapPath
 if ($changed) {
     'Changed tables, pictures and map (git diff --stat):'
     $changed
-    Invoke-Git --no-pager diff --stat -- crates/nte-engine/data $icons repos/CLAUDE.md
+    Invoke-Git --no-pager diff --stat -- crates/nte-engine/data $icons $mapPath
     ''
-    'Next: look at the diff, rebuild and install the app, then commit the tables and the map.'
+    'Next: look at the diff, rebuild and install the app, then commit the tables, the pictures and the map.'
 }
 else {
     'Neither the tables nor the map changed: nothing to rebuild.'

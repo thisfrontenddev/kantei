@@ -1,5 +1,6 @@
 {
-  "assets": "repos/NTE_Assets",
+  "assets": "https://github.com/Waifus-Grace/NTE_Assets",
+  "commit": "607f08361a48da93d3e7101b4a98cc1f624f2401",
   "gameVersion": "1.6.6 (CN)",
   "language": "en",
   "names": 2269,
