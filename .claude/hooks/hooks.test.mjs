@@ -545,6 +545,9 @@ describe("found in review", () => {
   });
 });
 
+// The runner of CI spawns git slowly: these tests get more than the 5 s of bun.
+const SLOW = { timeout: 120_000 };
+
 describe("commits", () => {
   const git = (...args) => {
     const done = spawnSync("git", args, { cwd: root, encoding: "utf8" });
@@ -552,70 +555,75 @@ describe("commits", () => {
   };
   const commit = (command, tool = "Bash") => call(tool, { command });
 
-  test("refuse data files, wherever they were added", () => {
-    git("init", "-q");
-    git("config", "user.email", "test@example.invalid");
-    git("config", "user.name", "Test");
-    // The work of a card happens on its branch; a commit on main is refused.
-    git("checkout", "-q", "-b", "kantei-1-test");
-    put("src.txt", "one");
-    put("fight.mkv");
-    put("app.log");
-    put("companion.sqlite");
-    put("crates/nte-capture/fixtures/small.pcap");
-    git("add", "src.txt", "crates");
-    expect(commit("git commit -m 'Fine'")).toBeNull();
-    expect(commit("git add src.txt && git commit -m 'About app.log'")).toBeNull();
-    for (const tool of ["Bash", "PowerShell"]) {
-      expect(commit("git add fight.mkv; git commit -m x", tool)).toContain("fight.mkv");
-      expect(commit("git add -A; git commit -m x", tool)).toContain("companion.sqlite");
-    }
-    expect(commit('git add "$PWD/app.log" && git commit -m x')).toContain("app.log");
-    git("add", "app.log");
-    expect(commit("git commit -m x")).toContain("app.log");
-    expect(commit(`cd / && git -C "${slashes}" commit -m x`)).toContain("app.log");
-    git("commit", "-qm", "x");
-    put("app.log", "more");
-    expect(commit("git commit -m x")).toBeNull();
-    expect(commit("git commit -am x")).toContain("app.log");
-    git("rm", "-qf", "app.log");
-    expect(commit("git commit -m 'Remove the log'")).toBeNull();
-  });
+  test(
+    "refuse data files, wherever they were added",
+    () => {
+      git("init", "-q");
+      git("config", "user.email", "test@example.invalid");
+      git("config", "user.name", "Test");
+      // The work of a card happens on its branch; a commit on main is refused.
+      git("checkout", "-q", "-b", "kantei-1-test");
+      put("src.txt", "one");
+      put("fight.mkv");
+      put("app.log");
+      put("companion.sqlite");
+      put("crates/nte-capture/fixtures/small.pcap");
+      git("add", "src.txt", "crates");
+      expect(commit("git commit -m 'Fine'")).toBeNull();
+      expect(commit("git add src.txt && git commit -m 'About app.log'")).toBeNull();
+      for (const tool of ["Bash", "PowerShell"]) {
+        expect(commit("git add fight.mkv; git commit -m x", tool)).toContain("fight.mkv");
+        expect(commit("git add -A; git commit -m x", tool)).toContain("companion.sqlite");
+      }
+      expect(commit('git add "$PWD/app.log" && git commit -m x')).toContain("app.log");
+      git("add", "app.log");
+      expect(commit("git commit -m x")).toContain("app.log");
+      expect(commit(`cd / && git -C "${slashes}" commit -m x`)).toContain("app.log");
+      git("commit", "-qm", "x");
+      put("app.log", "more");
+      expect(commit("git commit -m x")).toBeNull();
+      expect(commit("git commit -am x")).toContain("app.log");
+      git("rm", "-qf", "app.log");
+      expect(commit("git commit -m 'Remove the log'")).toBeNull();
+    },
+    SLOW,
+  );
 
   const biome = biomeOf(PROJECT.replaceAll("\\", "/"));
-  test.skipIf(!biome)("wait for the lint, and an edited file is formatted", () => {
-    // A link, taken away again before the folder is deleted.
-    symlinkSync(path.join(PROJECT, "node_modules"), path.join(root, "node_modules"), "junction");
-    put("biome.json", '{ "files": { "includes": ["src/**"] } }\n');
-    put("src/bad.js", "export  const a = 1\n");
-    // Not part of the commit: somebody else's.
-    expect(commit("git add src.txt && git commit -m x")).toBeNull();
-    git("add", "src/bad.js");
-    expect(commit("git commit -m x")).toContain("lint fails");
-    expect(commit("bun run lint; git commit -m x")).toContain("lint fails");
-    expect(commit("git add biome.json && git commit -m x")).toContain("lint fails");
-    expect(commit("bun run format && git commit -m x")).toBeNull();
+  test.skipIf(!biome)(
+    "wait for the lint, and an edited file is formatted",
+    () => {
+      // A link, taken away again before the folder is deleted.
+      symlinkSync(path.join(PROJECT, "node_modules"), path.join(root, "node_modules"), "junction");
+      put("biome.json", '{ "files": { "includes": ["src/**"] } }\n');
+      put("src/bad.js", "export  const a = 1\n");
+      // Not part of the commit: somebody else's.
+      expect(commit("git add src.txt && git commit -m x")).toBeNull();
+      git("add", "src/bad.js");
+      expect(commit("git commit -m x")).toContain("lint fails");
+      expect(commit("bun run lint; git commit -m x")).toContain("lint fails");
+      expect(commit("git add biome.json && git commit -m x")).toContain("lint fails");
+      expect(commit("bun run format && git commit -m x")).toBeNull();
 
-    const file = path.join(root, "src/bad.js");
-    const edit = hook("format.mjs", { tool_name: "Edit", tool_input: { file_path: file } });
-    expect([edit.status, edit.stderr]).toEqual([0, ""]);
-    expect(readFileSync(file, "utf8")).toBe("export const a = 1;\n");
-    expect(commit("git commit -m x")).toBeNull();
+      const file = path.join(root, "src/bad.js");
+      const edit = hook("format.mjs", { tool_name: "Edit", tool_input: { file_path: file } });
+      expect([edit.status, edit.stderr]).toEqual([0, ""]);
+      expect(readFileSync(file, "utf8")).toBe("export const a = 1;\n");
+      expect(commit("git commit -m x")).toBeNull();
 
-    put("src/notes.md", "* one\n* two\n");
-    const notes = path.join(root, "src/notes.md");
-    hook("format.mjs", { tool_name: "Write", tool_input: { file_path: notes } });
-    expect(readFileSync(notes, "utf8")).toBe("- one\n- two\n");
+      put("src/notes.md", "* one\n* two\n");
+      const notes = path.join(root, "src/notes.md");
+      hook("format.mjs", { tool_name: "Write", tool_input: { file_path: notes } });
+      expect(readFileSync(notes, "utf8")).toBe("- one\n- two\n");
 
-    put("src/bad.js", "export const = ;\n");
-    const broken = hook("format.mjs", { tool_name: "Edit", tool_input: { file_path: file } });
-    expect(broken.status).toBe(2);
-    expect(broken.stderr).toContain("could not format");
-  });
+      put("src/bad.js", "export const = ;\n");
+      const broken = hook("format.mjs", { tool_name: "Edit", tool_input: { file_path: file } });
+      expect(broken.status).toBe(2);
+      expect(broken.stderr).toContain("could not format");
+    },
+    SLOW,
+  );
 });
-
-// The runner of CI spawns git slowly: these tests get more than the 5 s of bun.
-const SLOW = { timeout: 120_000 };
 
 describe("the ticket flow", () => {
   // A checkout of the project with `main` and a card's branch.
