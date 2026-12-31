@@ -192,7 +192,8 @@ impl Sink {
         self.drift.hits(&hits);
         let skills = self.hits.take_skill_uses();
         let breaks = self.hits.take_break_hits();
-        if hits.is_empty() && skills.is_empty() && breaks.is_empty() {
+        let buffs = self.hits.take_buff_events();
+        if hits.is_empty() && skills.is_empty() && breaks.is_empty() && buffs.is_empty() {
             return;
         }
         let owners = self.hits.owners();
@@ -200,6 +201,9 @@ impl Sink {
         log.set_owners(&owners);
         for (part, skill) in &skills {
             log.skill(*part, skill);
+        }
+        for event in &buffs {
+            log.buff(event);
         }
         for hit in &hits {
             log.hit(hit);
