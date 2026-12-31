@@ -15,8 +15,8 @@ holds the decisions.
   names another. `scripts\update-assets.ps1` clones it when it is missing.
 - **It was in this repository once**, as a squashed git subtree at
   `repos/NTE_Assets`. The old commits still hold it, which is why a clone of
-  this repository is large. The folder is 4 GB of files with a history of the
-  same size, too much to carry in each worktree.
+  this repository is large. The folder and its history are too large to
+  carry in each worktree.
 - **No licence.** Upstream has no licence file, and the content is the game
   publisher's. The folder stays out of anything that is published, and the
   mirror is private. The generated tables are excerpts of it.
@@ -82,7 +82,7 @@ caught up with, so the entry can be deleted:
   that reproduce its text give them. Descriptions are our own translation.
   Formulas are the data's own text. `nte kit` says so above such a kit.
 
-**A `names.json` in the data folder** adds or corrects display names without
+**A `names.json` in the data folder** adds or changes display names without
 a rebuild. It has the same format as the generated one, and its entries win.
 Ids are matched without regard to letter case, as the game does: the pull
 history says `Fashion_Glide_1036`, the game's item table `Fashion_glide_1036`.

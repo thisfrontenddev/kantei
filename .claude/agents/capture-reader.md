@@ -57,9 +57,9 @@ One fight's record, read with Zankou's kit (`nte kit Zankou`):
 
 | Input           | Call                                | Hits                                       | Kit                                                                                                                      |
 | --------------- | ----------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| LMB held 0.96 s | `Melee1`, then `Branch1` at +0.34 s | 2 under `Melee1`, then 2,207, 2,279, 2,279 | "Hold Basic Attack ... to trigger Flickering Shadow", ratio `{0}% *3 + {1}%`: three near-equal hits                      |
-| E, 0.13 s       | `PowerSkill1`, 0.03 s after         | 3,864, 3,985, 3,985, 3,985, then 175,784   | Sanguine Dash, ratio `{0}% *4 + {1}%`: four near-equal hits. The 175,784 is Break damage, not in the ratio text          |
-| LMB held 1.43 s | `MagicMeleePre`, then `branch2`     | 7 under `branch2`                          | Illusion Form after the skill. Two small hits (505, 831) are Heartwrench ticks filed under the running section           |
+| LMB held 0.96 s | `Melee1`, then `Branch1` at +0.34 s | 2 under `Melee1`, then 2,207, 2,279, 2,279         | "Hold Basic Attack ... to trigger Flickering Shadow", ratio `{0}% *3 + {1}%`: three near-equal hits. The fourth part did not land before the next input |
+| E, 0.13 s       | `PowerSkill1`, 0.03 s after         | 3,864, 3,985, 3,985, 3,985, then 2,385 and 175,784 | Sanguine Dash, ratio `{0}% *4 + {1}%`: four near-equal hits. The 175,784 is Break damage, not in the ratio text                                         |
+| LMB held 1.43 s | `MagicMeleePre`, then `branch2`     | 7 under `branch2`                                  | Illusion Form after the skill. Two small hits (505, 831) look like Heartwrench ticks filed under the running section                                    |
 
 So a held left click reads as one long key press followed by a `Branch`
 call, and the skill key as a `PowerSkill` call right after the press. The

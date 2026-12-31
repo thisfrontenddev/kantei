@@ -24,7 +24,9 @@ The app is **passive by design**:
   streaming software does.
 - To show inputs next to the traffic, the app asks Windows which of a few
   keys are down (`GetAsyncKeyState`, no keyboard or mouse hook). It asks only
-  while the game's window is in front. It never sends a key or a click.
+  while the game's window is in front. Alt, the left button and the cursor's
+  place are also read while the overlay shows, to move its widgets. It never
+  sends a key or a click.
 
 The game ships with a kernel anti-cheat (ACE). Passive capture from outside
 the process is the least intrusive method available. Whether the publisher
@@ -89,8 +91,8 @@ bun run check          # everything CI runs
 ```
 
 `cargo run -p nte-cli -- --help` lists the `nte` commands. The app and `nte`
-store their data under `%APPDATA%\dev.kantei.desktop`. `--data-dir` or
-`KANTEI_DATA_DIR` names another folder.
+store their data under `%APPDATA%\dev.kantei.desktop`. `KANTEI_DATA_DIR`
+names another folder for both. `nte --data-dir` does the same for `nte`.
 
 ## Where to look
 
@@ -109,11 +111,10 @@ store their data under `%APPDATA%\dev.kantei.desktop`. `--data-dir` or
 ## Game data
 
 Names, ability texts and icons come from the game's own files, extracted by
-the community project Waifus-Grace/NTE_Assets. One clone of it sits outside
-the repository, where the subtree `repos/NTE_Assets` once was. It has no
-licence and is the publisher's content: never publish it. A value from it
-enters the app through the generator, never by hand. See
-[docs/game-data.md](docs/game-data.md).
+the community project Waifus-Grace/NTE_Assets. It was once the subtree
+`repos/NTE_Assets`. Now one clone sits in the folder `KANTEI_ASSETS` names,
+else `~/Projects/nte-assets`. It has no licence and is the publisher's
+content: never publish it. See [docs/game-data.md](docs/game-data.md).
 
 ## Credits
 

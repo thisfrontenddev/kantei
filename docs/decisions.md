@@ -65,7 +65,7 @@ the running app, puts the staged build in its place and starts it in the
 notification area. `scripts\update.ps1` stages a build and starts the task.
 A capture in progress ends there and shows as interrupted. This is a
 deliberate hole of the same kind as above, usable at any moment. Any program
-under the user's account can stage a file and start the task. Remove it when
+under the user's account can stage a file and start the task. Delete it when
 it is no longer wanted:
 
 ```powershell
@@ -77,7 +77,10 @@ start as Kantei copies the old folders under `%APPDATA%` and `%LOCALAPPDATA%`
 ([`old_name.rs`](../crates/nte-engine/src/old_name.rs)). The database goes in
 last, so its presence says that everything else arrived. A new folder that
 has a database is never overwritten. The old folders are never changed or
-deleted: that is the user's choice.
+deleted: that is the user's choice. `scripts\move-to-kantei.ps1` replaces an
+installed NTE Companion. It installs the build and creates the tasks under
+the new names. Once the data is in the new folder, it deletes the old program
+and its tasks.
 
 ## Overlay
 
@@ -101,9 +104,9 @@ overlay first shows when the bubble is first found at the current window
 size. Holding Alt shows it anyway.
 
 - Why three looks and not one: on five recorded fights, the bubble was
-  missing for single frames in two of them. It was missing for stretches of
-  2.4 to 3.4 s during every ultimate or skill cinematic. One or two misses must not
-  hide the overlay.
+  missing for single frames in two of them. It was also missing for
+  stretches of 2.4 to 3.4 s, each an ultimate or skill cinematic. One or two
+  misses must not hide the overlay.
 - A hide is noticed about 0.17 s late and dated back by that much in the
   fight's record.
 - The costs: each look reads a small rectangle of the screen, about twelve
@@ -320,7 +323,7 @@ as administrator.
 
 **The app never requests pages.** Asking the server for a page would mean
 sending forged packets on the game's connection (README, "Ground rules"). So
-"fetching what is missing" means the app tells the player which pages to open
+"to complete the history" means the app tells the player which pages to open
 in the game, and stores them as the player does.
 
 **Every page seen is stored**, merged across captures in `companion.sqlite`

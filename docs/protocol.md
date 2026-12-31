@@ -28,8 +28,8 @@ own network layer, unencrypted. About half the packets of the first capture
 carried readable names. The login sends one block of about 1 MB in Unreal's
 self-describing property format. Combat uses Unreal's Gameplay Ability
 System: ability tags, effect names and asset paths are in the traffic as
-text. Replies on TCP connections are not captured (the raw socket does not
-see them) and are HTTPS in any case.
+text. Replies on TCP connections were not captured: Windows Firewall can
+hide inbound packets from a raw socket. Most of those connections are HTTPS.
 
 [`unreal.rs`](../crates/nte-protocol/src/unreal.rs) splits the channel into
 packets, bunches, messages, content blocks and remote calls. Its header
@@ -104,9 +104,11 @@ reads two entries:
   the player is out. It is not in the login data: a capture that starts
   inside an arena says "open world" until the player leaves and comes back.
 
-The number after the instance id is shown as the difficulty. The runs seen
-had level-60 enemies and the value 6, and the game's instance table gives
-that instance six stages with `DifficultyLevel` 1 to 6. "Beyond the Rails" is
+The number after the instance id is shown as the difficulty, and as a level
+for a "Beyond the Rails" stage. That it is the difficulty is a belief, not a
+proof. The runs seen had level-60 enemies and the value 6, and the game's
+instance table gives that instance six stages with `DifficultyLevel` 1 to 6.
+"Beyond the Rails" is
 called "Abyss" inside the game. A stage is `Abyss_<circle>`, named in the text
 table `ST_AbyssBattle`. The game names the two halves of a run
 `Abyss_16_12_0` and `Abyss_16_12_1`.
@@ -136,8 +138,8 @@ layout was checked against the in-game history: page 1 matched row for row.
 - **The page count means pages.** When the history opens, the game asks the
   server how many pages it has, just before it requests page 1. It is the
   "1 / N" the game shows. It was first read as a count of entries. Paging to
-  the end disproved that: the game announced 475 and the last page was page
-  475, with three entries on it.
+  the end disproved that: the last page had the announced number, and the
+  entries were five times as many.
 - **0 as the first number of a record is the Points Gift.** In the first
   capture those rows came exactly every 10 dice rolls, 35 times out of 36.
   All of them were A-rank arcs or characters, which is the game's Points Gift
@@ -159,7 +161,7 @@ layout. The database keeps the latest state per kind of board
 history, and says whether the two agree. The numbers are as old as the login
 they came with.
 
-Which number means what, and how it was proved on one login:
+Which number means what, and how the labels were checked on one login:
 
 - The first number equalled the rolls since the latest S-rank character, as
   counted from the history.
@@ -171,7 +173,9 @@ Which number means what, and how it was proved on one login:
   agreed exactly with the dice rolls counted from it. The per-board counts
   of all limited boards added up to the second number.
 - A second login the same day carried the same numbers, with no roll in
-  between: the block is read reliably.
+  between. That shows the block is read reliably, not which number is
+  which. The labels rest on the agreement above. A login after a known
+  number of rolls would settle them.
 
 The history does not reach back to the first roll. The server's total was
 larger than the rolls in a history with nothing missing, so the oldest
@@ -276,7 +280,8 @@ lost to the last hit before it and says how many hits share it.
   `reduceHP` effect. Break damage followed each of the 45 emptied bars, 0.1
   to 0.2 s later. On the video the bar shatters there.
 - **While Broken** the bar fills up again, ten updates a second, and hits
-  take nothing. Damage over time takes nothing and is left out.
+  take nothing. Damage over time took nothing in the captures seen, and is
+  left out.
 - Proof: in nine captures the bar went down 1,104 times, never without a hit.
   919 times there was one hit only.
 
