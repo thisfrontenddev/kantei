@@ -90,13 +90,14 @@ describe("buffs", () => {
         buff(90, { id: 54 }),
         // Removed after the fight ended.
         buff(95, { id: 55, endedUs: 120 * S }),
-        // An inner effect the game does not show, a buff of someone not on
-        // the team, and one that came after the fight: left out.
+        // On a character off the field: still the team's.
+        buff(41, { id: 57, character: "Nimo", endedUs: 50 * S }),
+        // An inner effect the game does not show, one on an enemy, and one
+        // that came after the fight: left out.
         buff(40, { id: 56, name: null, class: "GE_CoolDownBase" }),
-        buff(41, { id: 57, character: "Nimo" }),
+        buff(42, { id: 59, character: null }),
         buff(101, { id: 58 }),
       ],
-      ["Zankou", "Nitsa"],
       END,
     );
     expect(spans.map((span) => [span.fromUs / S, span.toUs / S, span.end, span.stacks])).toEqual([
@@ -105,6 +106,7 @@ describe("buffs", () => {
       [30, 100, "fight", 1],
       [90, 100, "fight", 1],
       [95, 100, "fight", 1],
+      [41, 50, "seen", 1],
     ]);
     expect(spans[0]?.who).toBe("Zankou");
     expect(spans[0]?.desc).toBe("Crit DMG up.");
@@ -113,7 +115,6 @@ describe("buffs", () => {
   it("say how the end is known, and mark the guess", () => {
     const [seen, guessed, open] = buffsOf(
       [buff(0, { endedUs: 10 * S }), buff(20, { id: 52 }), buff(30, { id: 53, durationUs: null })],
-      ["Zankou"],
       END,
     );
     expect(seen && buffEndText(seen)).toBe("Removed by the server");
@@ -134,7 +135,7 @@ describe("buffs", () => {
     );
     // One name twice: the row holds both.
     entries.push(buff(50, { id: 70, name: "Buff 7", endedUs: 60 * S }));
-    const { rows, more } = buffRows(buffsOf(entries, ["Zankou"], END), 0);
+    const { rows, more } = buffRows(buffsOf(entries, END), 0);
     expect(rows.map((row) => row.name)).toEqual([
       "Buff 2",
       "Buff 3",

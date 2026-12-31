@@ -211,19 +211,15 @@ export interface BuffSpan {
 }
 
 /**
- * The buffs of a fight that the map shows: those the game names, on the
- * characters of the team. The inner effects of the game (cooldowns,
+ * The buffs of a fight that the map shows: those the game names, on a
+ * character, on the field or not. The inner effects of the game (cooldowns,
  * counters) have no name and stay off the map; so do buffs on the enemies.
  */
-export function buffsOf(
-  entries: readonly FightEntry[],
-  names: readonly string[],
-  endUs: number,
-): BuffSpan[] {
+export function buffsOf(entries: readonly FightEntry[], endUs: number): BuffSpan[] {
   const spans: BuffSpan[] = [];
   for (const entry of entries) {
     if (entry.kind !== "buff" || entry.name === null || entry.character === null) continue;
-    if (!names.includes(entry.character) || entry.atUs >= endUs) continue;
+    if (entry.atUs >= endUs) continue;
     spans.push(spanOf(entry, entry.name, entry.character, endUs));
   }
   return spans;

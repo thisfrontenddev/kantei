@@ -485,8 +485,12 @@ function FightBody({ detail }: { detail: FightDetail }) {
   const names = useMemo(() => {
     return [...new Set([...namesOf(fight), ...figures.turns.map((turn) => turn.who)])];
   }, [fight, figures]);
-  const colors = useMemo(() => teamColors(names), [names]);
-  const buffs = useMemo(() => buffsOf(entries, names, figures.end), [entries, names, figures.end]);
+  const buffs = useMemo(() => buffsOf(entries, figures.end), [entries, figures.end]);
+  // One who only got a buff has no line, but keeps the colour of the team.
+  const colors = useMemo(
+    () => teamColors([...names, ...buffs.map((buff) => buff.who)]),
+    [names, buffs],
+  );
   const dealt = useMemo(() => new Map(fight.dealt.map((one) => [one.name, one.damage])), [fight]);
   const taken = useMemo(() => damageTaken(entries, names), [entries, names]);
   const { wait } = figures;
