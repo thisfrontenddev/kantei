@@ -469,10 +469,10 @@ abilities, not its effects, and is left alone.
 
 **Proof.** The reader was proven on a recorded addition (789 bits, one
 `GE_CoolDownBase` of 0.1 s) and its removal, and run over the ten captures
-of the copy of the real data. The four with combat gave 9,598 changes of
-effect lists, 3,564 effects put on and 3,468 of them removed; the items not
-read are of classes exported before the capture began, and the changes
-behind them. The six without combat gave nothing. The classes read most were
+of the copy of the real data. The four with combat gave 8,305 changes of
+effect lists, 3,698 effects put on, 3,565 of them removed and 401 items not
+read (items of classes exported before the capture began, and the changes
+behind them). The six without combat gave nothing. The classes read most were
 `Buff_Oneiroi075_Level1_Moon` (put on 2,828 times in one session),
 `Buff_Fork_DemonBlade_CD`, `GE_CoolDown_Evade`, `Buff_WishWell_Vehicle` and
 `GE_CoolDownBase`. The buffs were not checked against a video.
