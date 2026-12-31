@@ -1,97 +1,86 @@
 # Kantei
 
-See [README.md](README.md) for what the project is, its layout and commands.
+[README.md](README.md) describes the project, its layout and its commands.
 
-## Working rules
+## Ticket flow
 
-- Commit, push, merge and install only when the user asks for it.
-- Keep replies short and in simple words. Say plainly what you did not
-  check.
-- Kantei is strictly passive: it only watches from outside (README, "Ground
-  rules"). Never add anything that sends to the game or its servers, changes
-  the game, reads its memory or presses keys for the player.
-- Captures, databases, videos and logs can hold account identifiers. Never
+One card is one thread, one worktree and one PR.
+
+1. Work starts from a card in todo of the Kanzo project `kantei`. Always pass
+   `project: "kantei"`.
+2. One thread takes one card and moves it to doing.
+3. The thread works in a T3 worktree made from `origin/main`, on a branch
+   `kantei-<number>-<short-name>`.
+4. Do only the work of that card. Make a new card for each other finding.
+5. Open a PR that names the card. Do not merge it.
+6. Wait for CI. If CI fails, read the log, correct the cause and push.
+7. Get a review from a second agent that did not write the code. Correct
+   its real findings and wait for CI again.
+8. Rebase on `origin/main` if it moved. Then wait for CI again.
+9. Then move the card to review. The comment gives: completed, checked (CI
+   link, review result), not checked, and what the user must look at.
+10. The user merges, asks for the install and moves the card to done.
+
+- A card in review is ready for the last look of the user.
+- A thread that cannot continue sets the card to escalated and tells the user
+  what it needs.
+- The main checkout stays on `main` and clean. Use it only for installs.
+- Each worktree builds in its own `target` folder. Do not share one Rust
+  build folder between worktrees: the result is wrong programs. The first
+  build takes several minutes.
+- Pictures in a PR show made-up data only.
+
+## Rules
+
+- Commit and push only for a card, or when the user asks. Install only when
+  the user asks (skill `install`).
+- `bun run check` must pass before you report the work as complete. Tell the
+  user what you did not check.
+- Kantei only watches from outside (README, "Ground rules"). Never add code
+  that sends data to the game, changes the game, reads its memory or presses
+  keys.
+- Captures, databases, videos and logs can contain account identifiers. Never
   commit them, share them or send them to an outside service.
-- The installed app's data is in `%APPDATA%\dev.kantei.desktop`. Read only
-  `app.log` there. Do not open the database, not even with `nte`: a newer
-  build upgrades it, and the installed app then refuses it. Use the copy in
-  `data/test/` (made by `scripts/refresh-test-data.ps1`):
-  `nte --data-dir data/test log`. Without `--data-dir` or `KANTEI_DATA_DIR`,
-  `nte log`, `pulls`, `sessions`, `inspect`, `capture` and `record-fights`
-  and `bun run dev` open the installed one.
-- After an install, tell the user to log in to the game again: a capture that
-  starts in the middle of a game session misses the ability names.
-- Before a change to a page, read `apps/desktop/DESIGN.md`; after it, use the
-  skill `check-ui`.
-- Shell: in Bash, first `export PATH="$HOME/.cargo/bin:$PATH"`. PowerShell is
-  Windows PowerShell 5.1 (no `&&`). `bun run check` must pass before work is
-  called done.
+- In `%APPDATA%\dev.kantei.desktop`, read only `app.log`. A newer build
+  upgrades the database there, and the installed app then refuses it.
+- `nte` and `bun run dev` open the installed data by default. Use the copy:
+  `nte --data-dir data/test log` (skill `refresh-test-data`).
+- Before a change to a page, read `apps/desktop/DESIGN.md`. After the change,
+  use the skill `check-ui`.
+- In Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`. PowerShell is
+  Windows PowerShell 5.1, which has no `&&`.
+- Before you read the hits or the skill calls of a capture, read
+  `.claude/agents/capture-reader.md`, or give the question to that agent.
+- The hooks in `.claude/hooks/` refuse some of these mistakes, but not all. If
+  a hook refuses a correct command, tell the user. Do not bypass the hook.
 
-The hooks in `.claude/hooks/` refuse some of these mistakes, format edited
-files with biome and run the lint before a commit. They do not catch every
-command: a command that gets through is not thereby allowed. If one refuses
-something that is fine, tell the user; do not work around it.
+## Game data in `repos/`
 
-## repos/ holds the game data
+`repos/NTE_Assets` is 4 GB of game data from another project. It is not code.
 
-`repos/NTE_Assets` is 4 GB of extracted game data and pictures from another
-project. It is there to check values, texts and pictures, not as code.
-
-- Ask `nte tables` first (`--find`, `--describe`, `--text`): see the skill
-  `game-data`. When it cannot answer, open one known file.
-- `repos/CLAUDE.md` is a short map of the folders. Read it before you open a
-  file there. In a worktree the folder itself can be missing.
-- Never search or list the whole folder. Never edit it, and leave it out of
-  builds, CI, reviews and tooling configs. Only `scripts/update-assets.ps1`
-  changes it, and writes the map.
+- Never search, list or edit the folder. Use the skill `game-data`, which
+  starts with `nte tables`.
+- Keep the folder out of builds, CI, reviews and tooling configs. Only
+  `scripts/update-assets.ps1` changes it.
 - If the app needs a value from the game data, extend the generator (crate
-  `nte-gamedata`, which writes `crates/nte-engine/data/*.json`). Never copy
-  a value by hand.
+  `nte-gamedata`). Never copy a value by hand.
 
-## Reading combat traffic
+## Language
 
-A capture names an attack twice: the skill call by its animation section
-(`Skill2`, `Branch1`), and each hit by the gameplay effect that dealt it
-(`GE_Player_Zankou_Branch1_Damage`, which `nte hits` lists by the kit's
-word for it, "Flickering Shadow"). Trust the effect over the section: the
-section is only the last thing the character started. What the attack is
-meant to do is in the character's kit, so:
+Replies, cards, PR texts and documents use ASD-STE100 Simplified Technical
+English. For a document, use the skill `asd-ste100`.
 
-- Read the kit before reading a character's hits or skill calls:
-  `nte kit <name>` prints the game's own ability texts, the damage ratios
-  with the gameplay effects that carry them
-  (`GE_Player_Zankou_Branch1_Damage` is the section `Branch1`), the glossary
-  terms the texts use and the Esper Cycle reactions of the character's
-  element. Explain what a capture shows in the kit's terms, and say so when
-  the two disagree.
-- Kits come from `crates/nte-engine/data/kits.json`, generated by
-  `nte tables`. To find another value in the game data, look around with
-  `nte tables --find <words>`, `--describe <table> [--row <id>]` and
-  `--text <words>`, then teach the generator to read it.
+- Write short sentences: 20 words at most for an instruction, 25 for a
+  description.
+- Give one instruction in each sentence.
+- Use the active voice and the simple tenses.
+- Use the same word for the same thing each time.
+- Do not use idioms or two-word verbs. Write "start", not "spin up".
+- Keep a word of doubt ("can", "possibly") when the doubt is real.
 
-How the game is played, as its player describes it (default bindings):
+## Visuals
 
-| Input                          | Action                                                                       |
-| ------------------------------ | ---------------------------------------------------------------------------- |
-| Left mouse button              | Basic attack. Held, it is a different attack, often called the branch attack |
-| Right mouse button, Left Shift | Dodge                                                                        |
-| E                              | Skill (the game's "Redirect Skill")                                          |
-| Q                              | Ultimate                                                                     |
-| 1 to 4                         | Switch character                                                             |
-
-- A skill can have alternate forms or several uses in a row, and this
-  differs per character: the same key can start different sections.
-- Switching to a character whose element reacts with the outgoing one's
-  while the Cycle gauge is full triggers an Esper Cycle: the incoming
-  character applies the reaction's effect and casts its Support Skill (the
-  ability `GA_<name>_QTE`, section `QTE` on the wire).
-- A fight's record (`nte log` lists the stored fights, `nte log <number>
-  --json <file>` writes one out) lists key presses with their hold times
-  next to the skill calls and hits, on the capture's clock: use it to tell
-  which input led to which call.
-
-## Task board
-
-Track tasks for this repo in the Kanzo project `kantei`. Always pass
-`project: "kantei"`. An agent moves a card to review when the work is ready;
-only the user moves it to done.
+- Show a comparison as a table.
+- Show a flow or a structure as a diagram.
+- Show numbers as a chart.
+- Put one idea in each block.
