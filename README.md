@@ -899,11 +899,13 @@ characters only.
 #### Damage per second
 
 The rate is the fight's damage over its active time: from the first hit one
-of your characters deals to something else, and only while the game shows its
-interface. While the game hides it during a fight (an ultimate's cinematic,
-mostly; a full-screen menu too) the clock of the rate stands still. Before
-the first hit there is no rate, and the meter draws a dash. The fight's timer
-still counts everything from the game's fight call, so it matches the video.
+of your characters deals to something else, to their last hit once the fight
+is over, and only while the game shows its interface. While the game hides it
+during a fight (an ultimate's cinematic, mostly; a full-screen menu too) the
+clock of the rate stands still. Before the first hit there is no rate, and
+the meter draws a dash. While the fight is on, the clock runs to now. The
+fight's timer still counts everything from the game's fight call to its
+"leave" call, so it matches the video.
 
 - **Why from the first hit.** The game can declare a fight long before the
   first blow. In the Coinicles fight of 19:36 UTC the call came 19.7 s before
@@ -920,18 +922,22 @@ still counts everything from the game's fight call, so it matches the video.
   back. A hide is noticed about 0.17 s late and is dated back by that
   much. The HUD was hidden for about 2 s of each of those 3-second gaps,
   so the rate still counts the rest of the wind-up.
+- **Why to the last hit.** The game's "leave" call ends the fight some time
+  after the last hit: about 2.0 s after it in the open world, 0.2 to 0.7 s
+  in instances, 6.7 and 7.0 s in two of the boss fights, 8 s when a fight
+  ends for want of hits, and once (Black Tome, 14:05 UTC) 165 s. That wait
+  weighed on short fights: the one of 14:43 UTC read 28,962 per second with
+  the clock running to the call, and reads 65,188 with the clock stopped at
+  the last hit. While the fight is on, the clock runs to now: a wait is not
+  known to be the last one until the call comes.
 - **In the log.** Each fight's record has `pausedUs`, an `interface`
-  entry at every hide and return, `firstHitUs`, and `pausedBeforeHitUs`: the
-  part of `pausedUs` from before that hit, which is not taken off the rate.
-  A stored fight gets the last two from its timeline whenever it is stored,
-  imported or read again, so `perSecond` in
+  entry at every hide and return, `firstHitUs` and `lastHitUs`, and
+  `pausedBeforeHitUs` and `pausedAfterHitUs`: the parts of `pausedUs` from
+  before the first hit and from after the last, which are not taken off the
+  rate. A stored fight gets the four from its timeline whenever it is stored,
+  imported or read again, and the app fills them in once for the fights
+  stored before they were kept, so `perSecond` in
   `apps/desktop/src/lib/combatLog.ts` rates any fight, old ones included.
-- **The end of the clock** is still the end of the fight, so the wait for
-  the game's "leave" call counts. It comes about 2.0 s after the last hit in
-  the open world, 0.2 to 0.7 s after it in instances, 6.7 and 7.0 s in two of the boss fights, 8 s when a
-  fight ends for want of hits, and once (Black Tome, 14:05 UTC) 165 s. That
-  weighs on short fights: the one of 14:43 UTC reads 28,962 per second, and
-  65,188 if its clock stopped at the last hit.
 - **`nte hits`** knows nothing of the interface: its "per second" runs from
   the first hit your characters dealt to the last hit, hidden time included.
 - **Not checked live**: the figures above come from the recorded fights'

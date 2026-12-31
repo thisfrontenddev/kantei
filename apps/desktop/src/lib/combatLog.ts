@@ -28,7 +28,17 @@ export function lastedUs(
  * a saved log, which lacks what was not kept yet when it was written.
  */
 export type RatedFight = Pick<FightView, "startedAtUs" | "endedAtUs" | "damage"> &
-  Partial<Pick<FightView, "pausedUs" | "pausedSinceUs" | "firstHitUs" | "pausedBeforeHitUs">> & {
+  Partial<
+    Pick<
+      FightView,
+      | "pausedUs"
+      | "pausedSinceUs"
+      | "firstHitUs"
+      | "pausedBeforeHitUs"
+      | "lastHitUs"
+      | "pausedAfterHitUs"
+    >
+  > & {
     /** A saved log's lines, oldest first. */
     entries?: readonly { atUs: number; kind: string; byPlayer?: boolean; shown?: boolean }[];
     /** How many lines a very long log lost from its front. */
@@ -72,20 +82,40 @@ function rateStart(fight: RatedFight): RateStart {
   return { atUs, hiddenBeforeUs };
 }
 
+/** Where the clock of the rate ends, and the hidden time that came after. */
+interface RateEnd {
+  atUs: number;
+  hiddenAfterUs: number;
+}
+
+/**
+ * Now, while the fight is on. Once it is over, the last hit the player's
+ * characters dealt: the game's "leave" call comes some time after it, and
+ * that wait would weigh on a short fight. A record from before the last hit
+ * was kept runs to the fight's end.
+ */
+function rateEnd(fight: RatedFight, startUs: number, nowUs: number): RateEnd {
+  if (fight.endedAtUs === null) return { atUs: nowUs, hiddenAfterUs: 0 };
+  if (fight.lastHitUs == null) return { atUs: fight.endedAtUs, hiddenAfterUs: 0 };
+  return { atUs: Math.max(fight.lastHitUs, startUs), hiddenAfterUs: fight.pausedAfterHitUs ?? 0 };
+}
+
 /**
  * The part of a fight its rate counts: from the first hit the player's
- * characters dealt, as the game can declare a fight long before it, and only
- * while the game showed its interface. An ultimate's cinematic hides that and
- * nothing is dealt meanwhile. Nothing before the first hit.
+ * characters dealt, as the game can declare a fight long before it, to their
+ * last once the fight is over, as the game declares its end some time after
+ * that; and only while the game showed its interface. An ultimate's
+ * cinematic hides that and nothing is dealt meanwhile. Nothing before the
+ * first hit.
  */
 export function activeUs(fight: RatedFight, nowUs: number): number {
   const { atUs, hiddenBeforeUs } = rateStart(fight);
   if (atUs === null) return 0;
-  const end = fight.endedAtUs ?? nowUs;
-  const hiddenUs = Math.max(0, (fight.pausedUs ?? 0) - hiddenBeforeUs);
+  const end = rateEnd(fight, atUs, nowUs);
+  const hiddenUs = Math.max(0, (fight.pausedUs ?? 0) - hiddenBeforeUs - end.hiddenAfterUs);
   const hiddenNow =
-    fight.pausedSinceUs == null ? 0 : Math.max(0, end - Math.max(fight.pausedSinceUs, atUs));
-  return Math.max(0, end - atUs - hiddenUs - hiddenNow);
+    fight.pausedSinceUs == null ? 0 : Math.max(0, end.atUs - Math.max(fight.pausedSinceUs, atUs));
+  return Math.max(0, end.atUs - atUs - hiddenUs - hiddenNow);
 }
 
 /**

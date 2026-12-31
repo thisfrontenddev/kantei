@@ -316,6 +316,14 @@ export type FightSummary = {
   firstHitUs: number | null,
   /** The part of `paused_us` from before that hit. */
   pausedBeforeHitUs: number,
+  /**
+   * Their last hit: the rate of a fight that is over counts to here, not
+   * to the game's "leave" call. null with damage dealt is a record from
+   * before this was kept; the rate then runs to the end.
+   */
+  lastHitUs: number | null,
+  /** The part of `paused_us` from after that hit. */
+  pausedAfterHitUs: number,
   /** Lines lost from the front of a very long fight. */
   dropped: number,
   /** Most damage first. */
@@ -346,6 +354,12 @@ export type FightView = {
    */
   firstHitUs: number | null,
   pausedBeforeHitUs: number,
+  /**
+   * Their last hit, where the rate of a fight that is over counts to;
+   * and the part of `paused_us` after it.
+   */
+  lastHitUs: number | null,
+  pausedAfterHitUs: number,
   /** The latest actions, oldest first; only for the newest fight. */
   actions: Array<ActionView>,
 };

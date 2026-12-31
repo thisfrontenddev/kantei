@@ -110,6 +110,7 @@ function fightAt(index: number, startUs: number, nowUs: number, newest: boolean)
   const actions: ActionView[] = [];
   const dealt = new Map<string, { damage: number; hits: number }>();
   let firstHitUs: number | null = null;
+  let lastHitUs: number | null = null;
   for (const step of SCRIPT) {
     const atUs = startUs + step.at * SECOND;
     if (atUs > nowUs) break;
@@ -127,6 +128,7 @@ function fightAt(index: number, startUs: number, nowUs: number, newest: boolean)
     const action = actions.at(-1);
     if (step.kind !== "hit" || !action?.character) continue;
     firstHitUs ??= atUs;
+    lastHitUs = atUs;
     action.hits += 1;
     action.damage += step.damage;
     const name = step.target ?? "Octowpus";
@@ -155,6 +157,8 @@ function fightAt(index: number, startUs: number, nowUs: number, newest: boolean)
     pausedUs: 0,
     pausedSinceUs: null,
     pausedBeforeHitUs: 0,
+    lastHitUs,
+    pausedAfterHitUs: 0,
     breakBar:
       hitsSoFar > 0 ? { target: "Octowpus", left, max: 40, broken: hitsSoFar % 24 === 23 } : null,
     breaks: Math.floor((hitsSoFar * 1.7) / 40),

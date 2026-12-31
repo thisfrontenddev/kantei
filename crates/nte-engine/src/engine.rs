@@ -309,7 +309,8 @@ impl Engine {
     }
 
     /// Take in the fight logs older builds wrote to the recordings folder,
-    /// once.
+    /// once; and give the fights an older build stored the end of their
+    /// rate's clock, once (see [`fights::complete_rates`]).
     fn import_fight_logs(&self) -> Result<(), EngineError> {
         let mut read = self
             .fight_logs_read
@@ -319,6 +320,10 @@ impl Engine {
             let added = fights::import(&self.store, &self.recordings_dir())?;
             if added > 0 {
                 tracing::info!(added, "fight logs of an older build taken in");
+            }
+            let completed = fights::complete_rates(&self.store)?;
+            if completed > 0 {
+                tracing::info!(completed, "stored fights got the end of their rate's clock");
             }
             *read = true;
         }
