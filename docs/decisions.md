@@ -314,7 +314,19 @@ out from the fight's record alone:
   page. It scrolls sideways while the characters stay in place. A fight that
   is too long by a quarter or less is squeezed in instead.
 - Circles, reactions, Broken marks and Break damage add up to the fight's
-  total damage. A test holds that.
+  total damage. A test holds that. Buffs add nothing to it: what a buff
+  changes in the numbers is not read.
+- **Buffs** are bars under the characters' lines, one row for each buff the
+  game names, in the colour of the character it is on and for as long as it
+  was on. A character who only got a buff has a row but no line. The bar
+  ends where the server removed the buff. When the removal was not seen, it
+  ends where the buff's own duration runs out, faint with a dashed edge:
+  that end is a guess, and the card says so. A buff with no duration that
+  was not removed runs to the fight's end. One on since before the fight
+  starts at the left edge. The map keeps the six buffs on for the longest
+  and counts the rest. The game's inner effects (cooldowns, counters), which
+  it never shows, are not drawn; the timeline's "Buffs" filter lists them by
+  class.
 
 **"Open video"** asks Explorer to open the file, so the player does not run
 as administrator.

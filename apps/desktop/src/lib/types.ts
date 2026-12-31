@@ -8,3 +8,5 @@ export type * from "./wire";
 
 /** A hit the server confirmed, as a line of a fight's timeline. */
 export type FightHit = Omit<Extract<FightEntry, { kind: "hit" }>, "atUs">;
+/** A buff put on a character's part, as the record keeps it. */
+export type FightBuff = Extract<FightEntry, { kind: "buff" }>;

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   breaksOf,
+  buffEndText,
+  buffRows,
+  buffsOf,
   castsOf,
   discords,
   endText,
@@ -17,7 +20,7 @@ import {
   typesText,
 } from "./fightMap";
 import { elementColor, elementIcon, teamColors } from "./pictures";
-import type { FightEntry, FightSummary } from "./types";
+import type { FightBuff, FightEntry, FightSummary } from "./types";
 
 const S = 1_000_000;
 const END = 100 * S;
@@ -55,6 +58,95 @@ const nova = (at: number) =>
   hit(at, { effect: "Buff_Reaction_4_new", element: 7, attacker: "Blackbird", damage: 50 });
 const run = (entries: FightEntry[], hits: Hit[]) =>
   reactionsOf(turnsOf(FIGHT, entries, END), hits, element, END);
+
+function buff(at: number, overrides: Partial<FightBuff> = {}): FightEntry {
+  return {
+    atUs: at * S,
+    kind: "buff",
+    part: 409,
+    character: "Zankou",
+    id: 51,
+    class: "Buff_Sample_Zankou_EmberEdge",
+    name: "Ember Edge",
+    desc: "Crit DMG up.",
+    durationUs: 15 * S,
+    stacks: 1,
+    endedUs: null,
+    ...overrides,
+  };
+}
+
+describe("buffs", () => {
+  it("are bars for the team, with how each end is known", () => {
+    const spans = buffsOf(
+      [
+        // On since before the fight, removed in it.
+        buff(-5, { endedUs: 10 * S }),
+        // Not removed in the fight: its duration says when it ran out.
+        buff(20, { id: 52, stacks: 3 }),
+        // Lasts until removed, and was not: on to the end.
+        buff(30, { id: 53, durationUs: null }),
+        // Its duration runs past the end of the fight.
+        buff(90, { id: 54 }),
+        // Removed after the fight ended.
+        buff(95, { id: 55, endedUs: 120 * S }),
+        // An inner effect the game does not show, a buff of someone not on
+        // the team, and one that came after the fight: left out.
+        buff(40, { id: 56, name: null, class: "GE_CoolDownBase" }),
+        buff(41, { id: 57, character: "Nimo" }),
+        buff(101, { id: 58 }),
+      ],
+      ["Zankou", "Nitsa"],
+      END,
+    );
+    expect(spans.map((span) => [span.fromUs / S, span.toUs / S, span.end, span.stacks])).toEqual([
+      [-5, 10, "seen", 1],
+      [20, 35, "duration", 3],
+      [30, 100, "fight", 1],
+      [90, 100, "fight", 1],
+      [95, 100, "fight", 1],
+    ]);
+    expect(spans[0]?.who).toBe("Zankou");
+    expect(spans[0]?.desc).toBe("Crit DMG up.");
+  });
+
+  it("say how the end is known, and mark the guess", () => {
+    const [seen, guessed, open] = buffsOf(
+      [buff(0, { endedUs: 10 * S }), buff(20, { id: 52 }), buff(30, { id: 53, durationUs: null })],
+      ["Zankou"],
+      END,
+    );
+    expect(seen && buffEndText(seen)).toBe("Removed by the server");
+    expect(guessed && buffEndText(guessed)).toBe(
+      "Most likely after 15 s, its duration: the removal was not seen",
+    );
+    expect(open && buffEndText(open)).toBe("The fight ended first");
+  });
+
+  it("keep the rows of the buffs on for the longest, in the order they came", () => {
+    const entries = Array.from({ length: 8 }, (_, index) =>
+      buff(index, {
+        id: 60 + index,
+        name: `Buff ${index}`,
+        durationUs: (index + 1) * S,
+        endedUs: (index + 1 + index) * S,
+      }),
+    );
+    // One name twice: the row holds both.
+    entries.push(buff(50, { id: 70, name: "Buff 7", endedUs: 60 * S }));
+    const { rows, more } = buffRows(buffsOf(entries, ["Zankou"], END), 0);
+    expect(rows.map((row) => row.name)).toEqual([
+      "Buff 2",
+      "Buff 3",
+      "Buff 4",
+      "Buff 5",
+      "Buff 6",
+      "Buff 7",
+    ]);
+    expect(rows[5]?.spans).toHaveLength(2);
+    expect(more).toBe(2);
+  });
+});
 
 describe("abilities", () => {
   it("come from the ability, else the effect, else the section", () => {

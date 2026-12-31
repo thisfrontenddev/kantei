@@ -4,7 +4,14 @@ import { FightPicker } from "../components/FightPicker";
 import { FightTimeline } from "../components/FightTimeline";
 import { Button, EmptyState, LockMark, Segmented, SplitButton } from "../components/ui";
 import { activeUs, amount, lastedUs } from "../lib/combatLog";
-import { breaksOf, longestWait, quietSwitches, reactionsOf, turnsOf } from "../lib/fightMap";
+import {
+  breaksOf,
+  buffsOf,
+  longestWait,
+  quietSwitches,
+  reactionsOf,
+  turnsOf,
+} from "../lib/fightMap";
 import {
   type AttackRow,
   attackRows,
@@ -479,6 +486,7 @@ function FightBody({ detail }: { detail: FightDetail }) {
     return [...new Set([...namesOf(fight), ...figures.turns.map((turn) => turn.who)])];
   }, [fight, figures]);
   const colors = useMemo(() => teamColors(names), [names]);
+  const buffs = useMemo(() => buffsOf(entries, names, figures.end), [entries, names, figures.end]);
   const dealt = useMemo(() => new Map(fight.dealt.map((one) => [one.name, one.damage])), [fight]);
   const taken = useMemo(() => damageTaken(entries, names), [entries, names]);
   const { wait } = figures;
@@ -507,6 +515,10 @@ function FightBody({ detail }: { detail: FightDetail }) {
             {figures.quiet.some((one) => one.could) && (
               <span>Struck circle: could have reacted</span>
             )}
+            {buffs.length > 0 && <span>Bar under the lines: a buff, as long as it was on</span>}
+            {buffs.some((one) => one.end === "duration") && (
+              <span>Dashed bar: end most likely, from the buff's duration</span>
+            )}
             {figures.hidden.length > 0 && <span>Grey: cutscene, not counted</span>}
             <span className="hidden xl:inline">
               Click a circle to see its moment in the timeline
@@ -523,6 +535,7 @@ function FightBody({ detail }: { detail: FightDetail }) {
           reactions={figures.reactions}
           quiet={figures.quiet}
           breaks={figures.breaks}
+          buffs={buffs}
           hidden={figures.hidden}
           startedAtUs={fight.startedAtUs}
           endUs={figures.end}

@@ -11,10 +11,14 @@ import {
 import { amount } from "../lib/combatLog";
 import {
   type Break,
+  type BuffSpan,
+  buffEndText,
+  buffRows,
   castsOf,
   discords,
   endText,
   type Hit,
+  lastsText,
   type Quiet,
   quietText,
   REACTIONS,
@@ -59,7 +63,8 @@ type Mark =
   | { kind: "stop"; key: string; atUs: number; x: number; y: number; r: number; stop: Stop }
   | { kind: "reaction"; key: string; atUs: number; x: number; y: number; reaction: Reaction }
   | { kind: "quiet"; key: string; atUs: number; x: number; y: number; quiet: Quiet }
-  | { kind: "break"; key: string; atUs: number; x: number; y: number; it: Break };
+  | { kind: "break"; key: string; atUs: number; x: number; y: number; it: Break }
+  | { kind: "buff"; key: string; atUs: number; x: number; y: number; buff: BuffSpan };
 
 const thousands = (damage: number) =>
   damage >= 999_500 ? `${(damage / 1e6).toFixed(1)}M` : `${Math.round(damage / 1_000)}K`;
@@ -181,6 +186,24 @@ function Card({
       </>
     );
   }
+  if (mark.kind === "buff") {
+    const { buff } = mark;
+    const since = buff.fromUs < startedAtUs ? "Since before the fight" : at(buff.fromUs);
+    return (
+      <>
+        <CardHead title={buff.name} when={`${since} to ${at(buff.toUs)}`}>
+          <Face name={buff.who} color={colors.get(buff.who) ?? PLAIN_FILL} size={26} />
+        </CardHead>
+        <dl className="grid grid-cols-[96px_1fr] gap-x-2 gap-y-1">
+          <Row label="On">{buff.who}</Row>
+          <Row label="Lasts">{lastsText(buff)}</Row>
+          {buff.stacks !== null && buff.stacks > 1 && <Row label="Stacks">{buff.stacks}</Row>}
+          <Row label="Ended">{buffEndText(buff)}</Row>
+        </dl>
+        {buff.desc && <p className="mt-2 text-dim">{buff.desc}</p>}
+      </>
+    );
+  }
   if (mark.kind === "quiet") {
     const { quiet } = mark;
     return (
@@ -276,6 +299,12 @@ function markLabel(mark: Mark, startedAtUs: number): string {
     const { quiet } = mark;
     return `${at}, no Esper Cycle from ${quiet.from} to ${quiet.to}. ${quietText(quiet, elementOf)}`;
   }
+  if (mark.kind === "buff") {
+    const { buff } = mark;
+    const since = buff.fromUs < startedAtUs ? "Since before the fight" : at;
+    const stacks = buff.stacks !== null && buff.stacks > 1 ? `, ${buff.stacks} stacks` : "";
+    return `${since}, ${buff.name} on ${buff.who}${stacks}, lasts ${lastsText(buff)}. ${buffEndText(buff)}`;
+  }
   const { reaction } = mark;
   const by = reaction.switch ? ` from ${reaction.switch.from} to ${reaction.switch.to}` : "";
   return `${at}, ${reaction.name}${by}, ${amount(reaction.damage)} damage`;
@@ -290,7 +319,8 @@ const halo = {
 /**
  * A fight as a line map: a line per character, thick while they are on the
  * field, a circle for what they cast, a connector where one takes over from
- * another, and under them what was on the enemy. A mark's card shows on hover
+ * another, under them the buffs the game names, and under those what was on
+ * the enemy. A mark's card shows on hover
  * and on focus; a click hands on its time. The arrow keys walk the marks. A
  * long fight is wider than the page: it scrolls, and can be dragged, sideways.
  */
@@ -304,6 +334,7 @@ export function FightMap({
   reactions,
   quiet,
   breaks,
+  buffs,
   hidden,
   startedAtUs,
   endUs,
@@ -319,6 +350,7 @@ export function FightMap({
   reactions: Reaction[];
   quiet: Quiet[];
   breaks: Break[];
+  buffs: BuffSpan[];
   hidden: Span[];
   startedAtUs: number;
   endUs: number;
@@ -362,11 +394,19 @@ export function FightMap({
   const pitch = names.length <= 3 ? 76 : names.length === 4 ? 66 : 54;
   const lineY = (name: string) => TOP + Math.max(0, names.indexOf(name)) * pitch;
   const lanesEnd = TOP + (names.length - 1) * pitch + 34;
+  const { rows: buffLines, more: moreBuffs } = useMemo(
+    () => buffRows(buffs, startedAtUs),
+    [buffs, startedAtUs],
+  );
+  const buffCount = buffLines.length + (moreBuffs > 0 ? 1 : 0);
+  const buffY = lanesEnd + 12;
+  const buffsEnd = buffCount > 0 ? buffY + buffCount * ROW + 4 : lanesEnd;
+  const buffRow = (name: string) => buffY + buffLines.findIndex((row) => row.name === name) * ROW;
   const kinds = [...new Set(reactions.map((reaction) => reaction.name))];
   const together = useMemo(() => discords(reactions), [reactions]);
   const enemyRows = (breaks.length > 0 ? 1 : 0) + kinds.length + (together.length > 0 ? 1 : 0);
-  const enemyY = lanesEnd + 12;
-  const plotEnd = enemyRows > 0 ? enemyY + enemyRows * ROW + 4 : lanesEnd;
+  const enemyY = buffsEnd + 12;
+  const plotEnd = enemyRows > 0 ? enemyY + enemyRows * ROW + 4 : buffsEnd;
   const height = plotEnd + 22;
   const rowOf = (index: number) => enemyY + index * ROW;
   const breakRow = rowOf(0);
@@ -425,6 +465,18 @@ export function FightMap({
       x: x(it.atUs),
       y: breakRow,
       it,
+    });
+  });
+  buffLines.forEach((row) => {
+    row.spans.forEach((buff, index) => {
+      marks.push({
+        kind: "buff",
+        key: `buff-${row.name}-${index}`,
+        atUs: buff.fromUs,
+        x: x(buff.fromUs),
+        y: buffRow(row.name),
+        buff,
+      });
     });
   });
   marks.sort((a, b) => a.atUs - b.atUs);
@@ -513,7 +565,10 @@ export function FightMap({
     : 0;
   // Cards of what is on the enemy hang below the map, not over it.
   const below = shown
-    ? shown.kind === "reaction" || shown.kind === "break" || shown.y < height * 0.45
+    ? shown.kind === "reaction" ||
+      shown.kind === "break" ||
+      shown.kind === "buff" ||
+      shown.y < height * 0.45
     : false;
   const offset = shown?.kind === "stop" ? shown.r + 10 : shown?.kind === "quiet" ? 16 : ROW + 4;
 
@@ -551,6 +606,40 @@ export function FightMap({
               </g>
             );
           })}
+
+          {buffCount > 0 && <path d={`M0,${buffY - 10}H${GUTTER}`} stroke="var(--color-line)" />}
+          {buffLines.map((row) => {
+            const who = row.spans[0]?.who ?? "";
+            const y = buffRow(row.name);
+            const long = row.name.length * 6.6 > GUTTER - 32;
+            return (
+              <g key={row.name}>
+                <foreignObject x="0" y={y + 1} width="20" height="20">
+                  <Face name={who} color={colors.get(who) ?? PLAIN_FILL} size={20} />
+                </foreignObject>
+                <text
+                  x="26"
+                  y={y + 16}
+                  fontSize="13"
+                  fill="currentColor"
+                  textLength={long ? GUTTER - 32 : undefined}
+                  lengthAdjust={long ? "spacingAndGlyphs" : undefined}
+                >
+                  {row.name}
+                </text>
+              </g>
+            );
+          })}
+          {moreBuffs > 0 && (
+            <text
+              x="26"
+              y={buffY + buffLines.length * ROW + 16}
+              fontSize="13"
+              fill="var(--color-dim)"
+            >
+              {moreBuffs} more {moreBuffs === 1 ? "buff" : "buffs"}, on for less
+            </text>
+          )}
 
           {enemyRows > 0 && (
             <>
@@ -761,6 +850,34 @@ export function FightMap({
               );
             })}
 
+            {buffCount > 0 && <path d={`M0,${buffY - 10}H${plot}`} stroke="var(--color-line)" />}
+            {marks.map((mark) => {
+              if (mark.kind !== "buff") return null;
+              const { buff } = mark;
+              const w = Math.max(6, x(buff.toUs) - mark.x);
+              const guess = buff.end === "duration";
+              const stacks = buff.stacks !== null && buff.stacks > 1 ? `×${buff.stacks}` : null;
+              return (
+                <g key={mark.key} {...act(mark)}>
+                  <rect
+                    x={mark.x}
+                    y={mark.y}
+                    width={w}
+                    height="22"
+                    rx="4"
+                    fill={colors.get(buff.who) ?? PLAIN_FILL}
+                    fillOpacity={guess ? 0.35 : 0.85}
+                    stroke={guess ? "var(--color-dim)" : "none"}
+                    strokeDasharray="3 3"
+                  />
+                  {stacks && w > 30 && (
+                    <text x={mark.x + 6} y={mark.y + 15} fontSize="12" fontWeight="600" fill="#fff">
+                      {stacks}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
             {enemyRows > 0 && (
               <>
                 <path d={`M0,${enemyY - 10}H${plot}`} stroke="var(--color-line)" />
@@ -788,7 +905,7 @@ export function FightMap({
               );
             })}
             {marks.map((mark) => {
-              if (mark.kind === "stop") return null;
+              if (mark.kind === "stop" || mark.kind === "buff") return null;
               if (mark.kind === "quiet") {
                 const could = mark.quiet.could !== null;
                 return (
