@@ -762,6 +762,11 @@ export type Reread = {
   hitsAfter: number,
   damageBefore: number,
   damageAfter: number,
+  /**
+   * Hits whose Critical, Break bar, element or effect data the new
+   * reading did not give: they kept the stored data.
+   */
+  kept: number,
 };
 
 export type RereadReport = {

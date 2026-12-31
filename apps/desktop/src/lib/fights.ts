@@ -465,10 +465,14 @@ const count = (value: number, one: string) => `${amount(value)} ${one}${value ==
 export function rereadText(report: RereadReport, id: number): string | null {
   const read = report.read.find((one) => one.id === id);
   if (read) {
+    const kept =
+      read.kept === 0
+        ? ""
+        : ` ${count(read.kept, "hit")} kept stored critical, Break, ability or element data that the capture no longer gives.`;
     if (read.hitsBefore === read.hitsAfter && read.damageBefore === read.damageAfter) {
-      return "Read again: the same hits and damage as before. Names may have changed.";
+      return `Read again: the same hits and damage as before. Names may have changed.${kept}`;
     }
-    return `Read again: ${count(read.hitsAfter, "hit")} and ${amount(read.damageAfter)} damage, before ${count(read.hitsBefore, "hit")} and ${amount(read.damageBefore)}.`;
+    return `Read again: ${count(read.hitsAfter, "hit")} and ${amount(read.damageAfter)} damage, before ${count(read.hitsBefore, "hit")} and ${amount(read.damageBefore)}.${kept}`;
   }
   const failed = report.failed.find((one) => one.id === id);
   return failed ? `Not read again: ${failed.reason}.` : null;
@@ -479,7 +483,11 @@ export function rereadAllText(report: RereadReport): string {
   const changed = report.read.filter(
     (one) => one.hitsBefore !== one.hitsAfter || one.damageBefore !== one.damageAfter,
   ).length;
+  const kept = report.read.filter((one) => one.kept > 0).length;
   const read = `${count(report.read.length, "fight")} read again, ${amount(changed)} with other figures than before.`;
-  if (report.failed.length === 0) return read;
-  return `${read} ${amount(report.failed.length)} left as they were.`;
+  const parts = [read];
+  if (kept > 0)
+    parts.push(`${amount(kept)} kept stored hit data that the capture no longer gives.`);
+  if (report.failed.length > 0) parts.push(`${amount(report.failed.length)} left as they were.`);
+  return parts.join(" ");
 }

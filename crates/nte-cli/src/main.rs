@@ -2075,8 +2075,12 @@ fn fight_log(
     if reread {
         let report = engine.reread_fights(fight)?;
         for one in &report.read {
+            let kept = match one.kept {
+                0 => String::new(),
+                kept => format!(", {kept} hits kept stored data"),
+            };
             println!(
-                "{:>5}  {}  {} hits, {} damage (before: {} hits, {})",
+                "{:>5}  {}  {} hits, {} damage (before: {} hits, {}){kept}",
                 one.id,
                 utc_date_time(one.started_at_us),
                 one.hits_after,

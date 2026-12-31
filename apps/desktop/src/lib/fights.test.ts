@@ -376,7 +376,14 @@ describe("the timeline", () => {
 });
 
 describe("reading again", () => {
-  const read = { startedAtUs: 0, hitsBefore: 76, hitsAfter: 76, damageBefore: 9, damageAfter: 9 };
+  const read = {
+    startedAtUs: 0,
+    hitsBefore: 76,
+    hitsAfter: 76,
+    damageBefore: 9,
+    damageAfter: 9,
+    kept: 0,
+  };
   const report = {
     read: [
       { id: 1, ...read },
@@ -386,7 +393,9 @@ describe("reading again", () => {
   };
 
   it("says what changed, or why nothing was done", () => {
-    expect(rereadText(report, 1)).toContain("the same hits and damage");
+    expect(rereadText(report, 1)).toBe(
+      "Read again: the same hits and damage as before. Names may have changed.",
+    );
     expect(rereadText(report, 2)).toBe(
       "Read again: 96 hits and 1,200 damage, before 76 hits and 9.",
     );
@@ -394,6 +403,22 @@ describe("reading again", () => {
     expect(rereadText(report, 4)).toBeNull();
     expect(rereadAllText(report)).toBe(
       "2 fights read again, 1 with other figures than before. 1 left as they were.",
+    );
+  });
+
+  it("says when hits kept stored data the capture no longer gives", () => {
+    const kept = {
+      read: [
+        { id: 1, ...read, kept: 1 },
+        { id: 2, ...read, kept: 5 },
+      ],
+      failed: [],
+    };
+    expect(rereadText(kept, 1)).toBe(
+      "Read again: the same hits and damage as before. Names may have changed. 1 hit kept stored critical, Break, ability or element data that the capture no longer gives.",
+    );
+    expect(rereadAllText(kept)).toBe(
+      "2 fights read again, 0 with other figures than before. 2 kept stored hit data that the capture no longer gives.",
     );
   });
 });

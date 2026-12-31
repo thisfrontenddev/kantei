@@ -619,6 +619,8 @@ export function createMockFights(
           hitsAfter: fight.hits,
           damageBefore: which === 4 ? fight.damage - 86_420 : fight.damage,
           damageAfter: fight.damage,
+          // Another one's capture no longer gives what two of its hits know.
+          kept: which === 2 ? 2 : 0,
         })),
         failed: asked
           .filter((one) => one.capture === null)
