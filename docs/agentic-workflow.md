@@ -207,8 +207,8 @@ with one run with the skill and one without, on the real board:
 - The whole `finish-ticket` on a real card ran one time: on the card of
   this document (kantei#44), PR #3. The review summary is the comment with
   `<!-- kantei-review -->` on that PR; the report is the last comment of
-  the card. The merge by the agent ran first on PR #5 and on this card's
-  own PR #7 (kantei#62).
+  the card. The merge by the agent ran first on PR #5 and PR #6
+  (kantei#62, migration).
 - `stop.mjs` and `session-start.mjs` were tested with a fake answer of
   `gh pr view` (`KANTEI_HOOK_PR_JSON`) and one headless run. Their first
   real session is the next card that uses the flow.

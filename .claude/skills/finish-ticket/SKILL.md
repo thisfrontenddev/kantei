@@ -65,12 +65,13 @@ cannot continue sets the card `escalated` (step 12) and stops.
    - a finding you dismiss: write why under its comment
      (`gh api repos/{owner}/{repo}/pulls/<n>/comments/<id>/replies -f body=...`).
    Two review rounds at most. A round is one run of the four agents on
-   a head. After a correction, the check of the new head counts as a
-   round when the reviewers run again; it does not count when the
-   verifier only confirms that the corrections match its findings and
-   the summary is edited with the new `Head:`. A blocker or should that
-   stays open after two rounds stops the merge: step 11, the card to
-   review.
+   a head. A new head after a round is not a new round when only the
+   verifier reads `git diff <read head>..<new head>` and confirms that
+   the change is the corrections of its findings, a rebase with the same
+   patch, or a CI fix with no weakened test; then the summary is edited
+   with the new `Head:` and "Updated after <short SHA>". A blocker or
+   should that stays open after two rounds stops the merge: step 11, the
+   card to review.
 9. **Rebase check.** `git fetch origin`; if `origin/main` moved since the
    last push: `git rebase origin/main`, `bun run check`, push with
    `--force-with-lease`, back to 6.

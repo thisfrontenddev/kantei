@@ -99,10 +99,10 @@ scratchpad folder and pass it with `--body-file` or `-F body=@<file>`.
    `gh api --method PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@<file>`,
    with the line "Updated after <short SHA>" at the end. Else
    `gh pr comment <n> --body-file <file>`. The guard hook reads this
-   summary before a merge: it merges only a PR whose newest summary has a
-   `Head:` line that is the PR's head and says `Verdict: ready`. A summary
-   with no `Head:` line counts for the head only when its text names the
-   head or when it was posted after the head's commit.
+   summary before a merge: it merges only when the newest summary is for
+   the PR's head and says `Verdict: ready`. The `Head:` line decides the
+   head. Without that line, the summary is for the head only when its
+   text names the head or when it was posted after the head's commit.
 2. **Findings.** One inline comment each, in one review of the kind
    `COMMENT`: write a JSON file `{"commit_id","event":"COMMENT","body","comments":[{"path","line","side":"RIGHT","body"}]}`
    and `gh api repos/{owner}/{repo}/pulls/<n>/reviews --input <file>`.
