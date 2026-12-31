@@ -194,15 +194,16 @@ the ticket flow; [docs/agentic-workflow.md](docs/agentic-workflow.md) gives
 the research behind it, the comparison of the methods that were tested, and
 the measured results.
 
-| Part                  | Where                              | What it does                                                                                                                                                         |
-| --------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Skill `start-ticket`  | `.claude/skills/start-ticket`      | takes a card, moves it to doing, puts the worktree on `kantei-<n>-<name>` from `origin/main`, plans                                                                  |
-| Skill `finish-ticket` | `.claude/skills/finish-ticket`     | check, PR, wait for CI without polling, review by a second agent, rebase, hand-off comment, never a merge                                                            |
-| Skill `review`        | `.claude/skills/review`            | three reviewers that did not write the change, a verifier, only confirmed findings are shown or posted                                                               |
-| Skill `write-card`    | `.claude/skills/write-card`        | the card template: title as a result, Goal, Done when, Limits, priority, tags                                                                                        |
-| Agents                | `.claude/agents`                   | `code-reviewer` (bugs), `rules-reviewer` (the written rules), `test-reviewer` (Done when and tests), `finding-verifier`, `design-reviewer` (pages), `capture-reader` |
-| `REVIEW.md`           | repository root                    | what counts as a finding, the severities, the checks for a change written by an agent                                                                                |
-| PR template           | `.github/pull_request_template.md` | Card, Change, Checked (each command and its result), Not checked, Done when                                                                                          |
+| Part                  | Where                              | What it does                                                                                                                                                          |
+| --------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Skill `start-ticket`  | `.claude/skills/start-ticket`      | takes a card, moves it to doing, puts the worktree on `kantei-<n>-<name>` from `origin/main`, plans                                                                   |
+| Skill `finish-ticket` | `.claude/skills/finish-ticket`     | check, PR, wait for CI without polling, review by a second agent, rebase, hand-off comment, never a merge                                                             |
+| Skill `review`        | `.claude/skills/review`            | three reviewers that did not write the change, a verifier, only confirmed findings are shown or posted                                                                |
+| Skill `write-card`    | `.claude/skills/write-card`        | the card template: title as a result, Goal, Done when, Limits, priority, tags                                                                                         |
+| Agents                | `.claude/agents`                   | `code-reviewer` (bugs), `rules-reviewer` (the written rules), `test-reviewer` (Done when and tests), `finding-verifier`, `design-reviewer` (pages), `capture-reader`  |
+| `REVIEW.md`           | repository root                    | what counts as a finding, the severities, the checks for a change written by an agent                                                                                 |
+| PR template           | `.github/pull_request_template.md` | Card, Change, Checked (each command and its result), Not checked, Done when                                                                                           |
+| Skill `dispatch`      | `.claude/skills/dispatch`          | the scheduled run that picks the next card, leases it and starts its thread in a worktree; the limits are in `scripts/dispatch/dispatch.mjs`; a file `PAUSE` stops it |
 
 ### Guards for Claude Code
 

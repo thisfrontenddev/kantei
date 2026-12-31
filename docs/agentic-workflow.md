@@ -369,8 +369,11 @@ Rules, each one enforced by code where possible:
    set, tag `proposal`. The user clears `human` to accept it. The
    dispatcher never takes a human card.
 3. Budgets: one card per run, 90 minutes, a spend cap per run; three cards
-   a night; one question to the user a night. A file `PAUSE` outside the
-   worktrees stops every claim and every run.
+   a night; one question to the user a night. A file `PAUSE` in the main
+   checkout stops every claim and every run. Built in kantei#47: one card
+   per run, three launches in 24 hours, `PAUSE`, two cards in doing. Not
+   built: the 90 minutes, the spend cap and the question limit (T3 Code
+   gives no spend cap to a thread; a later card).
 4. Nothing merges. Rung 2 holds until `main` is protected and 30 clean
    PRs are counted.
 5. A person decides on CI, hooks, `CLAUDE.md`, skills, migrations,
@@ -394,16 +397,16 @@ The research and this design are the work of kantei#44. The build is one
 card per part, in todo. The dispatcher and the proposal rule come first,
 because they make the other parts safe to run.
 
-| Card      | Result                                                                     | Waits on |
-| --------- | -------------------------------------------------------------------------- | -------- |
-| kantei#47 | A dispatcher picks, leases and launches the next card (T3 scheduled task)  | #44      |
-| kantei#48 | A finding of an agent is a proposal (`human`) until the user accepts it    | #44      |
-| kantei#49 | The installed app writes its own rotating log in every start mode          |          |
-| kantei#50 | `main` is protected on GitHub (the user: PR and both checks required)      |          |
-| kantei#51 | The guard hook refuses a merge through the MCP tools too                   | #44      |
-| kantei#52 | One command starts the app on made-up data and walks every page            |          |
-| kantei#53 | A scout writes cards from facts: README against code, log digest, flaky CI | #48, #49 |
-| kantei#54 | A morning report tells what the agents did in the night                    | #47      |
+| Card      | Result                                                                                               | Waits on |
+| --------- | ---------------------------------------------------------------------------------------------------- | -------- |
+| kantei#47 | A dispatcher picks, leases and launches the next card (T3 scheduled task); built as skill `dispatch` | #44      |
+| kantei#48 | A finding of an agent is a proposal (`human`) until the user accepts it                              | #44      |
+| kantei#49 | The installed app writes its own rotating log in every start mode                                    |          |
+| kantei#50 | `main` is protected on GitHub (the user: PR and both checks required)                                |          |
+| kantei#51 | The guard hook refuses a merge through the MCP tools too                                             | #44      |
+| kantei#52 | One command starts the app on made-up data and walks every page                                      |          |
+| kantei#53 | A scout writes cards from facts: README against code, log digest, flaky CI                           | #48, #49 |
+| kantei#54 | A morning report tells what the agents did in the night                                              | #47      |
 
 The five findings of the scout's trial run (a pinned Rust version, the
 README table against its sections, `cargo --locked` in CI, tests for
