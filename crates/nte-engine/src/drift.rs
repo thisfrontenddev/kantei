@@ -32,7 +32,7 @@
 //! holds the undocumented start of a message, where an account identifier
 //! could sit. Reports stay on this machine.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::net::SocketAddrV4;
 use std::path::Path;
@@ -342,6 +342,8 @@ pub struct DriftTracker {
     /// game's.
     check_framing: bool,
     found: BTreeMap<(Kind, String), Finding>,
+    /// The kinds and keys written to the log, once each for this tracker.
+    logged: BTreeSet<(Kind, String)>,
 }
 
 /// What one remote endpoint sent and received.
@@ -373,6 +375,7 @@ impl DriftTracker {
             parsed_any: false,
             check_framing: true,
             found: BTreeMap::new(),
+            logged: BTreeSet::new(),
         }
     }
 
@@ -392,6 +395,16 @@ impl DriftTracker {
         came: String,
         sample: String,
     ) {
+        // One line in the app's log for each fingerprint (kind and key), so
+        // a digest of the log finds it. Neither text holds an identifier:
+        // both are stored and shown as they are.
+        if self.logged.insert((kind, key.clone())) {
+            tracing::warn!(
+                kind = kind.name(),
+                key = %key,
+                "traffic did not match what Kantei reads: expected {expected}; came {came}"
+            );
+        }
         let finding = self.found.entry((kind, key)).or_insert_with(|| Finding {
             expected: expected.clone(),
             came: came.clone(),

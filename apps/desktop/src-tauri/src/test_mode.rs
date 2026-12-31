@@ -224,26 +224,6 @@ pub fn mutex_name(folder: &Path) -> String {
     format!("Local\\{IDENTIFIER}.running.{:016x}", hasher.finish())
 }
 
-/// The test app's log, in its folder: made new at each start.
-const LOG: &str = "app.log";
-
-/// Write the log, and why the app crashed if it does, to a file in `folder`.
-/// Whoever starts a test app looks there: a program without a console that
-/// passes its output on would keep that caller waiting until it ends.
-pub fn log_to(folder: &Path) {
-    let file =
-        std::fs::create_dir_all(folder).and_then(|()| std::fs::File::create(folder.join(LOG)));
-    match file {
-        Ok(file) => tracing_subscriber::fmt()
-            .with_target(false)
-            .with_ansi(false)
-            .with_writer(std::sync::Mutex::new(file))
-            .init(),
-        Err(_) => tracing_subscriber::fmt().with_target(false).init(),
-    }
-    std::panic::set_hook(Box::new(|panic| tracing::error!("{panic}")));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -639,8 +639,9 @@ through it:
 starts the task. The task (`update-elevated.ps1`, copied next to the app)
 closes the running app, puts the staged build in its place and starts it in
 the notification area. A capture in progress ends there and shows as
-interrupted. What the task did is in `update.log` next to the app; the app's
-own log goes to `app.log` in the data folder.
+interrupted. What the task did is in `update.log` next to the app. The app
+writes its own log in every start mode: `app.log` in the data folder, 5 MB a
+file, 3 files kept (`app.log`, `app.log.1`, `app.log.2`), identifiers masked.
 
 This is a deliberate hole, the same kind as the one above but usable at any
 moment: any program running under your Windows account can stage a file and
