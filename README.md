@@ -226,10 +226,12 @@ tool calls, in the main checkout and in every worktree:
   adds a note that names the skill `write-claude-md`, which holds the rules
   for these files. A `gh pr create` gets a note that names the next steps of
   `finish-ticket`: wait for CI, review, hand-off.
-- GitHub refuses the same on the server: the ruleset `.github/rulesets/main.json`
-  (a PR and both CI checks are required on `main`; no force push, no
-  deletion). `scripts\protect-main.ps1` applies it again at any time and
-  shows the rules in effect; `-Show` only shows them.
+- GitHub also protects `main`, with the ruleset `.github/rulesets/main.json`.
+  A change to `main` needs a PR and green CI on an up-to-date branch. GitHub
+  refuses a force push and a deletion of `main`. It does not stop a merge by
+  an agent: the guard does that. `scripts\protect-main.ps1` applies the
+  ruleset again at any time and shows the rules in effect; `-Show` only
+  shows them.
 - The ticket flow rules follow the branch of the checkout the command runs
   in, also after a `cd`, a `git -C` or a `git switch` earlier in the same
   command. After a rebase, `git push --force-with-lease` is allowed on the
