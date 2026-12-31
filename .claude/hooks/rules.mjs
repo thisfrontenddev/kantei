@@ -839,6 +839,10 @@ class Context {
         "";
       const merges = words.some((word) => /\/pulls\/[^/\s]+\/merge(\?|$)/.test(word));
       if (merges && /^put$/i.test(method)) return MERGE_BYPASS;
+      // The GraphQL mutations that merge, or that let GitHub merge later.
+      if (words.some((word) => /\b(mergePullRequest|enablePullRequestAutoMerge)\b/.test(word))) {
+        return MERGE_BYPASS;
+      }
     }
     return null;
   }
@@ -900,23 +904,35 @@ export function mergeGate(pr, number) {
     );
   }
   const body = String(review.body ?? "");
-  // The summary is for this head when it names the head, or when it was
-  // posted after the head's commit. An edited summary keeps its first date,
-  // so the review writes the head it read.
+  // The summary writes the head it read on a `Head:` line (skill `review`).
+  // When that line is there, it decides: a summary of another head is
+  // refused, also when it was posted after this head. Without the line, the
+  // summary is for this head when it names the head, or when it was posted
+  // after the head's commit.
   const commits = Array.isArray(pr.commits) ? pr.commits : [];
   const headCommit = commits.find((commit) => commit.oid === head) ?? commits.at(-1);
   const headDate = Date.parse(headCommit?.committedDate ?? "");
   const posted = Date.parse(review.createdAt ?? "");
-  const namesHead =
-    head.length >= 7 &&
-    new RegExp(`(^|[^0-9a-f])${head.slice(0, 7)}[0-9a-f]*(?![0-9a-f])`, "i").test(body);
-  const after = Number.isFinite(headDate) && Number.isFinite(posted) && posted > headDate;
-  if (!namesHead && !after) {
-    return (
-      `The review summary on ${where} is older than ${short} and does not name it: it was posted ` +
-      `${review.createdAt ?? "at an unknown time"}, the head is from ${headCommit?.committedDate ?? "an unknown time"}. ` +
-      `Review again: skill \`review ${number} --unattended\`.`
-    );
+  const read = /^\s*(?:[*_]*\s*)?Head:[*_\s]*`?([0-9a-f]{7,40})/im.exec(body)?.[1]?.toLowerCase();
+  if (read) {
+    if (!head.toLowerCase().startsWith(read) && !read.startsWith(head.toLowerCase())) {
+      return (
+        `The review summary on ${where} read ${read.slice(0, 7)}, not the head ${short}. ` +
+        `Review again: skill \`review ${number} --unattended\`.`
+      );
+    }
+  } else {
+    const namesHead =
+      head.length >= 7 &&
+      new RegExp(`(^|[^0-9a-f])${head.slice(0, 7)}[0-9a-f]*(?![0-9a-f])`, "i").test(body);
+    const after = Number.isFinite(headDate) && Number.isFinite(posted) && posted > headDate;
+    if (!namesHead && !after) {
+      return (
+        `The review summary on ${where} is older than ${short} and does not name it: it was posted ` +
+        `${review.createdAt ?? "at an unknown time"}, the head is from ${headCommit?.committedDate ?? "an unknown time"}. ` +
+        `Review again: skill \`review ${number} --unattended\`.`
+      );
+    }
   }
   const verdict = /^\s*(?:[*_]*\s*)?Verdict:\s*(.*)$/im.exec(body)?.[1]?.trim() ?? "";
   if (!/^[*_\s]*ready\b/i.test(verdict)) {

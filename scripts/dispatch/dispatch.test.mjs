@@ -230,7 +230,7 @@ test("a pick leases the card with a comment, and prints what to launch", () => {
   expect(out.action).toBe("launch");
   expect(out.branch).toBe("kantei-47-agents-start-next");
   expect(out.message).toContain("skill `start-ticket` for kantei#47");
-  expect(out.message).toContain("Never merge");
+  expect(out.message).toContain("step 10");
   const c = get(47);
   expect(c.status).toBe("doing");
   expect(c.comments.at(-1).text).toContain("thread pending");

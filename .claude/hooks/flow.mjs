@@ -120,7 +120,7 @@ export function describe(state) {
   if (state.dirty > 0) lines.push(`${state.dirty} file(s) changed and not committed.`);
   if (state.behind > 0) {
     lines.push(
-      `origin/main is ${state.behind} commit(s) ahead: rebase on it before the PR or before the hand-off.`,
+      `origin/main is ${state.behind} commit(s) ahead: rebase on it before the PR or before the merge.`,
     );
   }
   const pr = state.pr;

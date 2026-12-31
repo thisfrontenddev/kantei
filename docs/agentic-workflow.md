@@ -33,7 +33,7 @@ Where they agree, and Kantei follows:
 4. Turn each repeated mistake into a rule, a lint or a hook; keep the rules
    file short.
 5. Small diffs; the size of the ask.
-6. The human merges.
+6. The human merges; a merge gate in code when the agent merges.
 
 Where they disagree: reading every line (Hashimoto, Ronacher: yes; Theo,
 Steinberger, Klaassen: no), worktrees (Theo: "the wrong primitive";
@@ -206,8 +206,9 @@ with one run with the skill and one without, on the real board:
 
 - The whole `finish-ticket` on a real card ran one time: on the card of
   this document (kantei#44), PR #3. The review summary is the comment with
-  `<!-- kantei-review -->` on that PR; the hand-off is the last comment of
-  the card.
+  `<!-- kantei-review -->` on that PR; the report is the last comment of
+  the card. The merge by the agent ran first on PR #5 and on this card's
+  own PR #7 (kantei#62).
 - `stop.mjs` and `session-start.mjs` were tested with a fake answer of
   `gh pr view` (`KANTEI_HOOK_PR_JSON`) and one headless run. Their first
   real session is the next card that uses the flow.
@@ -266,7 +267,7 @@ rules. What Kantei copies from pstack, and where:
 | a fresh subagent per round, one worktree per writer, `patch-id`   | one thread per card, one worktree; two review rounds, then a card     |
 | budgets: two fix-forwards, three rounds, one flake rebuild        | `finish-ticket`: three CI rounds, one rerun for a flake, two reviews  |
 
-Not copied: the merge by the agent, `/loop` as the wake mechanism (T3
+Not copied: `/loop` as the wake mechanism (T3
 Code wakes the thread on the PR event), the Cursor-only tools, and prose
 rules where a hook can refuse.
 
@@ -320,12 +321,12 @@ agent's idea can be built with no decision of the user.
 
 ### 8.4 The trust ladder
 
-| Rung          | The agent may             | Gate                                                                                                                                         | State                                                                        |
-| ------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| 1 Supervised  | open a PR                 | the human reads all; CI                                                                                                                      | passed, 2026-12-30                                                           |
-| 2 Proof       | bring a PR to merge-ready | CI, three reviewers, a verifier; the human merges                                                                                            | passed, 2026-12-31: `main` protected (kantei#50), six PRs merged by the user |
-| 3 Merge (now) | merge its own PR          | GitHub: a PR and both checks; the guard: every check green on the head, the newest review summary is for that head and says `Verdict: ready` | reached 2026-12-31 by the user's decision (kantei#62)                        |
-| 4 Default     | merge with no review      | not planned                                                                                                                                  | not taken                                                                    |
+| Rung          | The agent may             | Gate                                                                                                                                         | State                                                                                    |
+| ------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 1 Supervised  | open a PR                 | the human reads all; CI                                                                                                                      | passed, 2026-12-30                                                                       |
+| 2 Proof       | bring a PR to merge-ready | CI, three reviewers, a verifier; the human merges                                                                                            | passed, 2026-12-31: `main` protected (kantei#50), four PRs (#1 to #4) merged by the user |
+| 3 Merge (now) | merge its own PR          | GitHub: a PR and both checks; the guard: every check green on the head, the newest review summary is for that head and says `Verdict: ready` | reached 2026-12-31 by the user's decision (kantei#62)                                    |
+| 4 Default     | merge with no review      | not planned                                                                                                                                  | not taken                                                                                |
 
 The ladder of the first draft had two more rungs between 2 and 3: a
 shadow count of 30 "would merge" decisions, then one allow-listed class.
@@ -391,9 +392,11 @@ Rules, each one enforced by code where possible:
 4. A PR merges only through the gate of `guard.mjs`: CI green on the head
    and a review summary for that head that says ready (rung 3, since
    2026-12-31). The MCP merge tool goes around the gate and is never used.
-5. A person decides on CI, hooks, `CLAUDE.md`, skills, migrations,
-   dependencies, the installer, capture code, removed or weakened tests,
-   and visible design.
+5. A person decides on the install, account settings, purchases, and the
+   proposals (`human` cards). A change to CI, hooks, `CLAUDE.md`, skills,
+   migrations, dependencies, capture code, removed or weakened tests and
+   visible design goes through the same gate as every PR, and the user
+   can revert it (`git revert` of the squash commit, on a card).
 6. The scout starts from a fact, never from an open question: a README
    line that the code contradicts, a parse failure in the log digest, a
    test that failed and then passed on one commit. It quotes the claim and

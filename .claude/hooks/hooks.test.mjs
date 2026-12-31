@@ -748,6 +748,14 @@ describe("the ticket flow", () => {
         ["gh api --method PUT repos/o/r/pulls/3/merge -f merge_method=squash", "goes around"],
         ["gh api repos/o/r/pulls/3/merge --method=PUT", "goes around"],
         ["gh api -XPUT repos/o/r/pulls/3/merge", "goes around"],
+        [
+          "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+          "goes around",
+        ],
+        [
+          'gh api graphql -f query="mutation { enablePullRequestAutoMerge(input: {pullRequestId: \\"x\\"}) { clientMutationId } }"',
+          "goes around",
+        ],
         ["gh --repo o/r pr merge 3 --squash", "one allowed form"],
         ["gh -R o/r pr merge 3", "one allowed form"],
       ];
@@ -886,6 +894,22 @@ describe("the merge gate", () => {
     expect(
       gate({ comments: [summary("ready", "2026-12-31T03:59:00Z", `read ${older.slice(0, 7)}`)] }),
     ).toContain("older than 62cb91c");
+    // A `Head:` line decides: a summary of the older head is refused also
+    // when it was posted after the head, and also when its text names the head.
+    expect(
+      gate({
+        comments: [
+          summary(
+            "ready",
+            "2026-12-31T04:12:00Z",
+            `Head: ${older}\nUpdated after ${head.slice(0, 7)}`,
+          ),
+        ],
+      }),
+    ).toContain("read 148c127");
+    expect(
+      gate({ comments: [summary("ready", "2026-12-31T03:59:00Z", `**Head:** \`${head}\``)] }),
+    ).toBeNull();
     // The newest summary is the one that counts, also when it is worse.
     expect(
       gate({
