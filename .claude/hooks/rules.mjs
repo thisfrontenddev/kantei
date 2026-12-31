@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { checksOf, pullRequestJson } from "./flow.mjs";
 import { expand, split } from "./shell.mjs";
 
 const BROAD_SEARCH =
@@ -99,33 +100,49 @@ const CLAUDE_MD =
   "do so in this session: it holds the rules for these files and the checks to do at the end.";
 
 // The ticket flow (CLAUDE.md): work happens on a branch `kantei-<number>-<name>`
-// in a worktree, a PR is opened, and only the user merges it.
+// in a worktree, a PR is opened, and `finish-ticket` merges it when CI passed
+// and the review said ready. The guard checks both at the merge.
 const ON_MAIN =
   "This changes `main`. The main checkout stays on `main` and clean; the work of a card " +
   "happens on a branch `kantei-<number>-<short-name>` in a worktree (CLAUDE.md, Ticket flow). " +
   "Make that branch first: `git switch -c kantei-<number>-<short-name>`.";
 const PUSH_MAIN =
   "This pushes to `main`. Nothing is pushed to `main` directly: open a PR from the card's " +
-  "branch, and the user merges it (CLAUDE.md, Ticket flow).";
+  "branch; `finish-ticket` merges it when CI passed and the review said ready (CLAUDE.md, Ticket flow).";
 const FORCE_PUSH =
   "This rewrites the history on the remote. After a rebase, push the card's branch with " +
   "`--force-with-lease`. `main` is never force-pushed.";
 const NO_VERIFY =
   "`--no-verify` skips the checks of git. Correct the cause instead, or tell the user " +
   "what refuses the commit.";
-const MERGE =
-  "Only the user merges a PR (CLAUDE.md, Ticket flow, step 10). Move the card to review " +
-  "with the hand-off comment, then stop.";
+const MERGE_FORM = "gh pr merge <n> --squash --delete-branch";
+const MERGE_RULE =
+  `A PR merges only as \`${MERGE_FORM}\`, from the card's thread, after CI passed on the head ` +
+  "and the review summary said ready (CLAUDE.md, Ticket flow, step 4; skill `finish-ticket`, step 10). " +
+  "The guard checks both before the merge.";
+const MERGE_BYPASS = `This merge goes around the check of the guard. ${MERGE_RULE}`;
 const PR_OPEN =
   "A PR is not the end of a card. Next (skill `finish-ticket`): watch the PR and wait for " +
   "CI; if CI fails, read the log, correct the cause and push. When CI passes, get a review " +
-  "from a second agent that did not write the code. Then move the card to review.";
+  "from a second agent that did not write the code. Then merge, and move the card to done.";
+const MERGED =
+  "After the merge (skill `finish-ticket`, step 11): read the squash commit with " +
+  "`gh pr view <n> --json state,mergeCommit`, and move the card to done with the comment that " +
+  "names it, the CI link, the review link and what was not checked. A card whose change is in " +
+  "the app says that the install is the user's.";
+
+/** The fields of `gh pr view` that the merge gate reads. */
+export const MERGE_FIELDS = "state,isDraft,headRefOid,statusCheckRollup,comments,commits";
+const REVIEW_MARK = "<!-- kantei-review -->";
 
 /** What to tell Claude about a call that goes through, or null. Refuses nothing. */
 export function remind(input) {
   if (/^(Bash|PowerShell)$/.test(input.tool_name)) {
     const command = String(input.tool_input?.command ?? "");
-    return /(^|[\s;&|(])gh\s+pr\s+create(\s|$)/.test(command) ? PR_OPEN : null;
+    if (/(^|[\s;&|(])gh\s+pr\s+create(\s|$)/.test(command)) return PR_OPEN;
+    return /(^|[\s;&|(])gh\s+(-R\s+\S+\s+|--repo\s+\S+\s+)?pr\s+merge(\s|$)/.test(command)
+      ? MERGED
+      : null;
   }
   if (!/^(Edit|Write)$/.test(input.tool_name)) return null;
   const file = String(input.tool_input?.file_path ?? "");
@@ -802,15 +819,18 @@ class Context {
     return onMain ? ON_MAIN : null;
   }
 
-  /** `gh`: a merge of a PR is the user's. */
+  /** `gh`: a PR merges through the gate only; every other way around it is refused. */
   github(name, args) {
     if (name !== "gh") return null;
     // Global options come before the command: `gh --repo o/r pr merge`.
     let at = 0;
-    while (at < args.length && args[at].startsWith("-"))
+    let repo = null;
+    while (at < args.length && args[at].startsWith("-")) {
+      if (/^(-R|--repo)$/.test(args[at])) repo = args[at + 1] ?? null;
       at += /^(-R|--repo)$/.test(args[at]) ? 2 : 1;
+    }
     const [command, action, ...rest] = args.slice(at);
-    if (command === "pr" && action === "merge") return MERGE;
+    if (command === "pr" && action === "merge") return this.merge(rest, repo);
     if (command === "api") {
       const words = [action, ...rest].filter(Boolean);
       const method =
@@ -818,10 +838,95 @@ class Context {
         words.find((word) => /^-X./.test(word))?.slice(2) ??
         "";
       const merges = words.some((word) => /\/pulls\/[^/\s]+\/merge(\?|$)/.test(word));
-      if (merges && /^put$/i.test(method)) return MERGE;
+      if (merges && /^put$/i.test(method)) return MERGE_BYPASS;
     }
     return null;
   }
+
+  /** `gh pr merge`: only the one form, and only when the PR passes the gate. */
+  merge(words, repo) {
+    const flags = words.filter((word) => word.startsWith("-"));
+    const bare = words.filter((word) => !word.startsWith("-"));
+    const number = bare.length === 1 && /^\d+$/.test(bare[0]) ? bare[0] : null;
+    const wanted = ["--squash", "--delete-branch"];
+    const form =
+      number !== null &&
+      flags.length === wanted.length &&
+      wanted.every((flag) => flags.includes(flag));
+    if (!form) return `This is not the one allowed form of a merge. ${MERGE_RULE}`;
+    const cwd = this.cwd === null ? process.cwd() : this.cwd;
+    const file = this.env.get("kantei_hook_pr_json");
+    return mergeGate(pullRequestJson(cwd, number, MERGE_FIELDS, { file, repo }), number);
+  }
+}
+
+// --- The merge gate ---------------------------------------------------------
+
+/**
+ * Why PR `number` may not merge, or null when it may: it is open, every
+ * check passed on its head, and the newest review summary
+ * (`<!-- kantei-review -->`) is for that head and says `Verdict: ready`.
+ * `pr` is the answer of `gh pr view --json MERGE_FIELDS`, or null.
+ */
+export function mergeGate(pr, number) {
+  const where = `PR #${number}`;
+  if (pr === null || typeof pr !== "object") {
+    return (
+      `${where} could not be read (\`gh pr view ${number} --json ${MERGE_FIELDS}\`). ` +
+      "The merge is refused while the checks cannot be seen."
+    );
+  }
+  const state = String(pr.state ?? "").toUpperCase();
+  if (state !== "OPEN") return `${where} is ${state || "in an unknown state"}, not open.`;
+  if (pr.isDraft) return `${where} is a draft: mark it ready for review first.`;
+  const head = String(pr.headRefOid ?? "");
+  const short = head.slice(0, 7) || "the head";
+  const checks = checksOf(pr);
+  if (checks.length === 0) return `No check has reported on ${short} of ${where} yet: wait for CI.`;
+  const notGreen = checks.filter((check) => check.state !== "success");
+  if (notGreen.length > 0) {
+    const list = notGreen.map((check) => `${check.name} (${check.state})`).join(", ");
+    return `CI is not green on ${short} of ${where}: ${list}. Correct the cause or wait, then merge.`;
+  }
+  const comments = Array.isArray(pr.comments) ? pr.comments : [];
+  const summaries = comments
+    .filter((comment) => String(comment.body ?? "").includes(REVIEW_MARK))
+    .sort((a, b) => Date.parse(a.createdAt ?? 0) - Date.parse(b.createdAt ?? 0));
+  const review = summaries.at(-1);
+  if (!review) {
+    return (
+      `${where} has no review summary (a comment with \`${REVIEW_MARK}\`): run the skill ` +
+      `\`review ${number} --unattended\` first.`
+    );
+  }
+  const body = String(review.body ?? "");
+  // The summary is for this head when it names the head, or when it was
+  // posted after the head's commit. An edited summary keeps its first date,
+  // so the review writes the head it read.
+  const commits = Array.isArray(pr.commits) ? pr.commits : [];
+  const headCommit = commits.find((commit) => commit.oid === head) ?? commits.at(-1);
+  const headDate = Date.parse(headCommit?.committedDate ?? "");
+  const posted = Date.parse(review.createdAt ?? "");
+  const namesHead =
+    head.length >= 7 &&
+    new RegExp(`(^|[^0-9a-f])${head.slice(0, 7)}[0-9a-f]*(?![0-9a-f])`, "i").test(body);
+  const after = Number.isFinite(headDate) && Number.isFinite(posted) && posted > headDate;
+  if (!namesHead && !after) {
+    return (
+      `The review summary on ${where} is older than ${short} and does not name it: it was posted ` +
+      `${review.createdAt ?? "at an unknown time"}, the head is from ${headCommit?.committedDate ?? "an unknown time"}. ` +
+      `Review again: skill \`review ${number} --unattended\`.`
+    );
+  }
+  const verdict = /^\s*(?:[*_]*\s*)?Verdict:\s*(.*)$/im.exec(body)?.[1]?.trim() ?? "";
+  if (!/^[*_\s]*ready\b/i.test(verdict)) {
+    const said = verdict ? `"Verdict: ${verdict.slice(0, 80)}"` : "no Verdict line";
+    return (
+      `The review of ${where} says ${said}, not ready. Correct the open findings, push, and review ` +
+      `again (skill \`finish-ticket\`, step 8); a finding that stays open puts the card in review.`
+    );
+  }
+  return null;
 }
 
 // --- Helpers ----------------------------------------------------------------

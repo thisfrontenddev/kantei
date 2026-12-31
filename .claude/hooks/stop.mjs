@@ -1,6 +1,7 @@
 // At the end of a turn (Stop): on a card's branch with an open PR, the
 // turn does not end while CI on the pushed commit is red or still runs,
-// or when it passed and the hand-off may still be missing. Each state of
+// or when it passed and the review, the merge or the card's close may
+// still be missing. Each state of
 // each commit blocks one time only, so a session is never held in a loop.
 // A failure of the hook ends the turn as if the hook were not there.
 
@@ -50,8 +51,9 @@ export function gate(input, state) {
   }
   return (
     `${ciSentence(pr)} ${where}: if the review by a second agent (skill \`review ${pr.number} --unattended\`), ` +
-    "the rebase check and the hand-off (card to review with the comment) are not done, do them now " +
-    "(skill `finish-ticket`, steps 8 to 10). If the card is in review, stop again."
+    `the rebase check, the merge (\`gh pr merge ${pr.number} --squash --delete-branch\`) and the card to done ` +
+    "are not done, do them now (skill `finish-ticket`, steps 8 to 11). If the card is in review " +
+    "with an open finding, stop again."
   );
 }
 

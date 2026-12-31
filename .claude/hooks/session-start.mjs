@@ -29,7 +29,13 @@ export function nextStep(state) {
   if (!state || state.onMain || !state.card) return null;
   const pr = state.pr;
   if (!pr) return "Next: the work of the card, then skill `finish-ticket` from step 1.";
-  if (pr.state === "MERGED" || pr.state === "CLOSED") {
+  if (pr.state === "MERGED") {
+    return (
+      "Next: if the card is not in done yet, close it with the report (skill `finish-ticket`, " +
+      "step 11). The next card starts with skill `start-ticket`."
+    );
+  }
+  if (pr.state === "CLOSED") {
     return "Next: this card is the user's now. The next card starts with skill `start-ticket`.";
   }
   if (pr.ci === "failure")
@@ -37,5 +43,5 @@ export function nextStep(state) {
   if (pr.ci === "pending" || pr.ci === "none") {
     return "Next: wait for CI without polling (skill `finish-ticket`, step 6).";
   }
-  return "Next: the review by a second agent, then the hand-off (skill `finish-ticket`, steps 8 to 10), unless the card is already in review.";
+  return "Next: the review by a second agent, the merge and the card to done (skill `finish-ticket`, steps 8 to 11), unless the card is in review with an open finding.";
 }

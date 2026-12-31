@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { flowState } from "./flow.mjs";
-import { biomeOf, check, remind } from "./rules.mjs";
+import { biomeOf, check, mergeGate, remind } from "./rules.mjs";
 
 const HERE = import.meta.dir;
 const PROJECT = path.resolve(HERE, "../..");
@@ -738,14 +738,18 @@ describe("the ticket flow", () => {
         ["git commit -anm x", "no-verify"],
         ["git commit -na -m x", "no-verify"],
         ["git push --no-verify", "no-verify"],
-        ["gh pr merge 3 --squash", "user merges"],
-        ["gh pr merge", "user merges"],
-        ["gh api -X PUT repos/o/r/pulls/3/merge", "user merges"],
-        ["gh api --method PUT repos/o/r/pulls/3/merge -f merge_method=squash", "user merges"],
-        ["gh api repos/o/r/pulls/3/merge --method=PUT", "user merges"],
-        ["gh api -XPUT repos/o/r/pulls/3/merge", "user merges"],
-        ["gh --repo o/r pr merge 3 --squash", "user merges"],
-        ["gh -R o/r pr merge 3", "user merges"],
+        // Not the one form of the gate: refused before the PR is looked at.
+        ["gh pr merge 3 --squash", "one allowed form"],
+        ["gh pr merge", "one allowed form"],
+        ["gh pr merge 3 --merge --delete-branch", "one allowed form"],
+        ["gh pr merge 3 --squash --delete-branch --admin", "one allowed form"],
+        ["gh pr merge kantei-7-buffs --squash --delete-branch", "one allowed form"],
+        ["gh api -X PUT repos/o/r/pulls/3/merge", "goes around"],
+        ["gh api --method PUT repos/o/r/pulls/3/merge -f merge_method=squash", "goes around"],
+        ["gh api repos/o/r/pulls/3/merge --method=PUT", "goes around"],
+        ["gh api -XPUT repos/o/r/pulls/3/merge", "goes around"],
+        ["gh --repo o/r pr merge 3 --squash", "one allowed form"],
+        ["gh -R o/r pr merge 3", "one allowed form"],
       ];
       for (const [command, word] of cases) {
         expect(on(card, command)).toContain(word);
@@ -771,8 +775,8 @@ describe("the ticket flow", () => {
         check({ tool_name: "Bash", tool_input: { command }, cwd: other }, env);
       expect(call("git commit -m x")).toBeNull();
       expect(call("git push origin main")).toBeNull();
-      // `gh pr merge` needs no checkout: it is refused everywhere.
-      expect(call("gh pr merge 1")).toContain("user merges");
+      // `gh pr merge` needs no checkout: its form is judged everywhere.
+      expect(call("gh pr merge 1")).toContain("one allowed form");
     },
     SLOW,
   );
@@ -794,6 +798,185 @@ describe("the ticket flow", () => {
     },
     SLOW,
   );
+});
+
+describe("the merge gate", () => {
+  // The answer of `gh pr view 3 --json <MERGE_FIELDS>`, as a stand-in file.
+  const head = "62cb91c481276e48ebd99095dbfe8ae595ebcf80";
+  const older = "148c12745cdbd5070f5c491ffe20879a194db39f";
+  const file = path.join(base, "merge-pr.json");
+  const check_ = (name, conclusion, status = "COMPLETED") => ({ name, status, conclusion });
+  const green = [check_("Web", "SUCCESS"), check_("Rust", "SUCCESS")];
+  const summary = (verdict, createdAt, body = "") => ({
+    body: `<!-- kantei-review -->\n## Review: PR #3 (kantei#7)\n\nVerdict: ${verdict}. One sentence.\n${body}`,
+    createdAt,
+  });
+  const pr = (fields) => ({
+    state: "OPEN",
+    isDraft: false,
+    headRefOid: head,
+    statusCheckRollup: green,
+    commits: [
+      { oid: older, committedDate: "2026-12-31T03:57:53Z" },
+      { oid: head, committedDate: "2026-12-31T04:10:00Z" },
+    ],
+    comments: [summary("ready", "2026-12-31T04:12:00Z")],
+    ...fields,
+  });
+  const gate = (fields) => mergeGate(pr(fields), "3");
+  const command = (text, fields, tool_name = "Bash") => {
+    writeFileSync(file, JSON.stringify(pr(fields)));
+    return check(
+      { tool_name, tool_input: { command: text }, cwd: root },
+      { ...env, KANTEI_HOOK_PR_JSON: file },
+    );
+  };
+
+  test("a green PR with a ready review after its head merges", () => {
+    expect(gate({})).toBeNull();
+    // Bold, and more words after "ready", as the review writes it.
+    expect(
+      gate({
+        comments: [
+          summary("**ready for the user's look** after the corrections", "2026-12-31T04:12:00Z"),
+        ],
+      }),
+    ).toBeNull();
+    // A summary edited in place keeps its first date, but names the head it read.
+    expect(
+      gate({
+        comments: [summary("ready", "2026-12-31T03:59:00Z", `Updated after ${head.slice(0, 7)}`)],
+      }),
+    ).toBeNull();
+    // The newest summary counts.
+    expect(
+      gate({
+        comments: [
+          summary("not ready", "2026-12-31T03:59:00Z"),
+          summary("ready", "2026-12-31T04:12:00Z"),
+        ],
+      }),
+    ).toBeNull();
+    // Neutral and skipped checks do not block.
+    expect(gate({ statusCheckRollup: [...green, check_("Docs", "SKIPPED")] })).toBeNull();
+  });
+
+  test("red, pending or missing CI is refused", () => {
+    expect(
+      gate({ statusCheckRollup: [check_("Web", "SUCCESS"), check_("Rust", "FAILURE")] }),
+    ).toContain("Rust (failure)");
+    expect(
+      gate({ statusCheckRollup: [check_("Web", "", "IN_PROGRESS"), check_("Rust", "SUCCESS")] }),
+    ).toContain("Web (pending)");
+    expect(gate({ statusCheckRollup: [] })).toContain("No check has reported");
+  });
+
+  test("a missing, not ready or old review is refused", () => {
+    expect(gate({ comments: [] })).toContain("no review summary");
+    expect(
+      gate({ comments: [{ body: "Looks good", createdAt: "2026-12-31T04:12:00Z" }] }),
+    ).toContain("no review summary");
+    expect(gate({ comments: [summary("not ready", "2026-12-31T04:12:00Z")] })).toContain(
+      "not ready",
+    );
+    expect(gate({ comments: [summary("needs the user on X", "2026-12-31T04:12:00Z")] })).toContain(
+      "needs the user on X",
+    );
+    // Posted before the head, and names only the older commit.
+    expect(
+      gate({ comments: [summary("ready", "2026-12-31T03:59:00Z", `read ${older.slice(0, 7)}`)] }),
+    ).toContain("older than 62cb91c");
+    // The newest summary is the one that counts, also when it is worse.
+    expect(
+      gate({
+        comments: [
+          summary("ready", "2026-12-31T04:12:00Z"),
+          summary("not ready", "2026-12-31T04:15:00Z"),
+        ],
+      }),
+    ).toContain("not ready");
+  });
+
+  test("a PR that is not open, a draft, or one that cannot be read is refused", () => {
+    expect(gate({ state: "MERGED" })).toContain("MERGED");
+    expect(gate({ isDraft: true })).toContain("draft");
+    expect(mergeGate(null, "3")).toContain("could not be read");
+  });
+
+  test("the command merges only through the gate, in both shells", () => {
+    for (const tool of ["Bash", "PowerShell"]) {
+      expect(command("gh pr merge 3 --squash --delete-branch", {}, tool)).toBeNull();
+      expect(command("gh pr merge 3 --delete-branch --squash", {}, tool)).toBeNull();
+      expect(command("gh -R o/r pr merge 3 --squash --delete-branch", {}, tool)).toBeNull();
+      expect(
+        command(
+          "gh pr merge 3 --squash --delete-branch",
+          {
+            statusCheckRollup: [check_("Web", "FAILURE"), check_("Rust", "SUCCESS")],
+          },
+          tool,
+        ),
+      ).toContain("Web (failure)");
+      expect(command("gh pr merge 3 --squash --delete-branch", { comments: [] }, tool)).toContain(
+        "no review summary",
+      );
+      expect(
+        command(
+          "gh pr merge 3 --squash --delete-branch",
+          {
+            comments: [summary("not ready", "2026-12-31T04:12:00Z")],
+          },
+          tool,
+        ),
+      ).toContain("not ready");
+    }
+    // A stand-in that does not answer: refused, not let through.
+    rmSync(file, { force: true });
+    expect(
+      check(
+        {
+          tool_name: "Bash",
+          tool_input: { command: "gh pr merge 3 --squash --delete-branch" },
+          cwd: root,
+        },
+        { ...env, KANTEI_HOOK_PR_JSON: file },
+      ),
+    ).toContain("could not be read");
+  });
+
+  test("a merge that goes through gets the reminder to close the card", () => {
+    for (const text of [
+      "gh pr merge 3 --squash --delete-branch",
+      "gh -R o/r pr merge 3 --squash --delete-branch",
+    ]) {
+      expect(remind({ tool_name: "Bash", tool_input: { command: text } })).toContain("step 11");
+    }
+    expect(remind({ tool_name: "Bash", tool_input: { command: "gh pr view 3" } })).toBeNull();
+    writeFileSync(file, JSON.stringify(pr({})));
+    const done = spawnSync("bun", [path.join(HERE, "guard.mjs")], {
+      input: JSON.stringify({
+        tool_name: "Bash",
+        tool_input: { command: "gh pr merge 3 --squash --delete-branch" },
+        cwd: root,
+      }),
+      encoding: "utf8",
+      env: { ...process.env, ...env, KANTEI_HOOK_PR_JSON: file },
+    });
+    const answer = JSON.parse(done.stdout).hookSpecificOutput;
+    expect(answer.permissionDecision).toBeUndefined();
+    expect(answer.additionalContext).toContain("mergeCommit");
+    writeFileSync(file, JSON.stringify(pr({ comments: [] })));
+    const refused = spawnSync("bun", [path.join(HERE, "guard.mjs")], {
+      input: JSON.stringify({
+        tool_name: "Bash",
+        tool_input: { command: "gh pr merge 3 --squash --delete-branch" },
+        cwd: root,
+      }),
+      encoding: "utf8",
+      env: { ...process.env, ...env, KANTEI_HOOK_PR_JSON: file },
+    });
+    expect(JSON.parse(refused.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
+  });
 });
 
 describe("the flow hooks", () => {
@@ -884,7 +1067,7 @@ describe("the flow hooks", () => {
       pr({ statusCheckRollup: checks("failure") });
       expect(context(run("session-start.mjs", { source: "compact" }))).toContain("step 7");
       pr({ statusCheckRollup: checks("success") });
-      expect(context(run("session-start.mjs", { source: "resume" }))).toContain("steps 8 to 10");
+      expect(context(run("session-start.mjs", { source: "resume" }))).toContain("steps 8 to 11");
       pr({ state: "MERGED" });
       expect(context(run("session-start.mjs", {}))).toContain("merged");
       expect(context(run("session-start.mjs", {}))).toContain("start-ticket");

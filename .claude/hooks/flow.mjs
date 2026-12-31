@@ -27,18 +27,24 @@ export function flowState(cwd, env = process.env) {
   return { top, branch, head, card, dirty, behind, ahead, onMain: MAIN.test(branch), pr };
 }
 
-/** The open or merged PR of the branch, with its checks summed up, or null. */
-function pullRequest(top, branch, env) {
+/**
+ * The answer of `gh pr view <ref> --json <fields>`, parsed, or null when `gh`
+ * fails or answers nothing. `file` (KANTEI_HOOK_PR_JSON) stands in for `gh`:
+ * its text is the answer. `repo` is passed on as `-R`.
+ */
+export function pullRequestJson(cwd, ref, fields, { file, repo } = {}) {
   let text;
-  if (env.KANTEI_HOOK_PR_JSON) {
+  if (file) {
     try {
-      text = readFileSync(env.KANTEI_HOOK_PR_JSON, "utf8");
+      text = readFileSync(file, "utf8");
     } catch {
       return null;
     }
   } else {
-    const done = spawnSync("gh", ["pr", "view", branch, "--json", PR_FIELDS], {
-      cwd: top,
+    const args = ["pr", "view", ref, "--json", fields];
+    if (repo) args.unshift("-R", repo);
+    const done = spawnSync("gh", args, {
+      cwd,
       encoding: "utf8",
       timeout: 10_000,
       windowsHide: true,
@@ -46,18 +52,28 @@ function pullRequest(top, branch, env) {
     if (done.status !== 0 || !done.stdout) return null;
     text = done.stdout;
   }
-  let raw;
   try {
-    raw = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
     return null;
   }
-  const rollup = Array.isArray(raw.statusCheckRollup) ? raw.statusCheckRollup : [];
-  const checks = rollup.map((check) => ({
+}
+
+/** The checks of a PR, each as pending, success or failure. */
+export function checksOf(raw) {
+  const rollup = Array.isArray(raw?.statusCheckRollup) ? raw.statusCheckRollup : [];
+  return rollup.map((check) => ({
     name: check.name ?? check.context ?? "check",
     state: checkState(check),
     url: check.detailsUrl ?? check.targetUrl ?? null,
   }));
+}
+
+/** The open or merged PR of the branch, with its checks summed up, or null. */
+function pullRequest(top, branch, env) {
+  const raw = pullRequestJson(top, branch, PR_FIELDS, { file: env.KANTEI_HOOK_PR_JSON });
+  if (raw === null) return null;
+  const checks = checksOf(raw);
   const failing = checks.filter((check) => check.state === "failure");
   let ci = "none";
   if (checks.length > 0) {
@@ -111,7 +127,7 @@ export function describe(state) {
   if (!pr) {
     if (state.ahead > 0) lines.push(`${state.ahead} commit(s) ahead of origin/main, no PR yet.`);
   } else if (pr.state === "MERGED") {
-    lines.push(`PR #${pr.number} is merged. The card waits for the user (install, done).`);
+    lines.push(`PR #${pr.number} is merged.`);
   } else if (pr.state === "CLOSED") {
     lines.push(`PR #${pr.number} is closed.`);
   } else {

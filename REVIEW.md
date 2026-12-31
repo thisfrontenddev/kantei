@@ -83,5 +83,7 @@ Quote the rule in the finding. These are blockers:
   rules").
 - The game data's folder is never searched, listed or edited by hand; a
   value the app needs comes from the generator.
-- Only the user merges a PR, moves a card to done, and installs.
+- A PR merges only through `finish-ticket`, after CI passed and the review
+  left no blocker or should open, as `gh pr merge <n> --squash --delete-branch`.
+  Only the user installs.
 - `bun run check` passes before the work is called complete.
