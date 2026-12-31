@@ -16,7 +16,8 @@
 .PARAMETER Seed
   Open made-up data instead of the copy of the real data: empty (no
   database), old (the first build's), gaps (missing values), quiet (no
-  damage), short, long, crowd (many enemies) or mixed. Written anew each time.
+  damage), short, long, crowd (many enemies) or mixed. Written anew each time
+  to data\seeds\<name> of this checkout.
 
 .PARAMETER NoBuild
   Start the program as it was last built.
@@ -27,7 +28,9 @@
 .PARAMETER Port
   Let a tool on this computer look at the page and use it through this port
   (WebView2's remote debugging), without the mouse. Anything on this computer
-  can use it while the test app runs.
+  can use it while the test app runs. When the port is taken (a test app of
+  another worktree), the first free one above it is used, and the last line
+  says which.
 
 .PARAMETER Stop
   Only close the test app.
@@ -73,7 +76,7 @@ if (-not (Test-Path $app)) { throw "No built app at $app. Leave out -NoBuild." }
 if ($Seed) {
     & bun (Join-Path $PSScriptRoot 'test-data\seeds.ts') --seed $Seed | Out-Null
     if ($LASTEXITCODE) { exit 1 }
-    $data = Join-Path $data "seeds\$Seed"
+    $data = Join-Path $root "data\seeds\$Seed"
 }
 elseif (-not (Test-Path (Join-Path $data 'companion.sqlite'))) {
     & (Join-Path $PSScriptRoot 'refresh-test-data.ps1')
@@ -88,7 +91,14 @@ if ($game -and -not $Front) { $arguments += '--behind' }
 
 $log = Join-Path $data 'app.log'
 $before = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
-if ($Port) { $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port" }
+if ($Port) {
+    $ErrorActionPreference = 'Continue'
+    $free = & bun (Join-Path $PSScriptRoot 'ports.ts') $Port
+    if ($LASTEXITCODE) { throw "No free port from $Port." }
+    $ErrorActionPreference = 'Stop'
+    $Port = [int]$free
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port"
+}
 try {
     $process = Start-Process $app -ArgumentList $arguments -PassThru
 }
@@ -107,4 +117,5 @@ if ($process.HasExited) {
     throw "The test app ended with code $($process.ExitCode)."
 }
 "The test app runs (process $($process.Id)) on $data; its log is app.log there."
+if ($Port) { "Its page answers on port $Port." }
 if ($game -and -not $Front) { 'The game runs, so its window is behind the others.' }

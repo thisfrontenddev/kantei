@@ -31,7 +31,7 @@ SessionStart note says where a card's work stands and which step is next.
   and pulls `main` forward.
 - Each worktree builds in its own `target` folder. Do not share one Rust
   build folder between worktrees: the result is wrong programs. The first
-  build takes several minutes.
+  build takes about one minute.
 - Pictures in a PR show made-up data only.
 
 ## Rules

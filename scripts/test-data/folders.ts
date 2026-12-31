@@ -1,14 +1,67 @@
 // What the test-data scripts share: where things are, and the promise not to
 // write into the installed app's folder.
 
-import { existsSync, realpathSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 export const DATABASE = "companion.sqlite";
 
-/** `data/test` of this checkout; git ignores all of `data`. */
-export const TEST_DATA = resolve(import.meta.dir, "../../data/test");
+/** The root of this checkout. */
+export const ROOT = resolve(import.meta.dir, "../..");
+
+/**
+ * `data/test` of this checkout; git ignores all of `data`. In a worktree it
+ * leads to the main checkout's (see `shareTestData`).
+ */
+export const TEST_DATA = join(ROOT, "data", "test");
+
+/**
+ * Where the made-up seeds are written, `data/seeds/<name>`: a folder of this
+ * checkout, never shared, so that two worktrees' test apps do not touch each
+ * other's seed.
+ */
+export const SEEDS = join(ROOT, "data", "seeds");
+
+/**
+ * The main checkout of the repository that `root` is in: the folder that
+ * holds git's common dir. For a worktree that is another folder; for the main
+ * checkout it is `root` itself. Null outside git.
+ */
+export function mainCheckout(root: string = ROOT): string | null {
+  const done = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  if (done.status !== 0 || !done.stdout.trim()) return null;
+  return dirname(resolve(done.stdout.trim()));
+}
+
+/**
+ * In a worktree, make `data/test` lead to the main checkout's `data/test`, a
+ * junction, so that every worktree uses the one copy of the real data instead
+ * of making its own. Nothing is done in the main checkout, when `data/test`
+ * is already there (a folder of its own, or the link), or outside git. A link
+ * whose end is gone is made again. Returns one line about what was done, or
+ * null when nothing was.
+ */
+export function shareTestData(root: string = ROOT): string | null {
+  const main = mainCheckout(root);
+  if (!main || real(main).toLowerCase() === real(root).toLowerCase()) return null;
+  const own = join(root, "data", "test");
+  const shared = join(main, "data", "test");
+  if (existsSync(own)) return null;
+  try {
+    if (lstatSync(own).isSymbolicLink()) rmSync(own);
+  } catch {
+    // There is no link.
+  }
+  mkdirSync(shared, { recursive: true });
+  mkdirSync(dirname(own), { recursive: true });
+  symlinkSync(shared, own, "junction");
+  return `data\\test leads to the copy of the real data in ${shared}`;
+}
 
 /** `%APPDATA%`, and where it usually is in case the variable says otherwise. */
 const roaming = new Set([

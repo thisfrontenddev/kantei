@@ -5,7 +5,8 @@
       "name": "web-preview",
       "runtimeExecutable": "bun",
       "runtimeArgs": ["run", "web:dev"],
-      "port": 1420
+      "port": 1420,
+      "autoPort": true
     }
   ]
 }

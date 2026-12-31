@@ -25,9 +25,11 @@ minutes. Stop at the first step that fails and tell the user.
    - The branch must contain `origin/main`. If not:
      `git rebase origin/main`.
    - The main checkout is never used for this: it stays on `main`.
-4. **Prepare the worktree.** `bun install --frozen-lockfile` if
-   `node_modules` is missing. The first Rust build takes several minutes:
-   start `cargo build --workspace --all-targets` in the background now.
+4. **Prepare the worktree.** T3 Code runs `bun scripts/setup-worktree.ts`
+   when it makes the worktree: `bun install`, the link to the copy of the
+   real data, the built pages, the first Rust build (about one minute). If
+   `node_modules` or `target` is missing, start that script in the
+   background now; it is safe to run again.
 5. **Plan.** Before the first edit, write in the thread, in 10 lines at
    most: the files you expect to change, the tests you expect to add, and
    what you do not change (the Limits). For a visible change, read

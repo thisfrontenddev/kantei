@@ -46,7 +46,7 @@ put("apps/desktop/src-tauri/Cargo.toml");
 put("apps/desktop/package.json", '{ "scripts": { "dev": "vite", "tauri": "tauri" } }');
 put(
   "package.json",
-  '{ "scripts": { "dev": "bun run --cwd apps/desktop tauri dev", "web:dev": "bun run --cwd apps/desktop dev" } }',
+  '{ "scripts": { "dev": "bun scripts/dev.ts", "web:dev": "bun run --cwd apps/desktop dev" } }',
 );
 
 const env = {
@@ -264,6 +264,7 @@ describe("the installed app's data", () => {
       "./target/release/nte.exe sessions",
       `${NTE} hits "$APPDATA/dev.kantei.desktop/captures/a.pcap"`,
       "bun run dev",
+      "bun scripts/dev.ts",
       "cd apps/desktop && bun run tauri dev",
       "./target/release/kantei.exe",
       "cargo run -p kantei",
@@ -290,6 +291,8 @@ describe("the installed app's data", () => {
       "bun run web:dev",
       "cd apps/desktop && bun run dev",
       "KANTEI_DATA_DIR=data/test bun run dev",
+      "bun run dev -- --test-data data/seeds/short --behind",
+      "bun scripts/dev.ts --test-data data/test",
       "bun run --cwd apps/desktop tauri build --no-bundle",
       "sha256sum target/release/kantei.exe",
       "cargo test -p nte-cli",
