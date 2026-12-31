@@ -10,6 +10,7 @@
 //
 // State outside the repository: %LOCALAPPDATA%\kantei-dispatch\decisions.tsv
 // (KANTEI_DISPATCH_DIR). A file PAUSE at the root of the checkout stops it.
+// A file limits.json in the same folder changes LIMITS until its `until`.
 
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -147,6 +148,63 @@ export function stateDir(env = process.env) {
   return dir;
 }
 
+/**
+ * The limits in effect: `LIMITS`, with the values of `limits.json` in the state
+ * folder while its optional `until` (ISO 8601) is in the future. A file that
+ * does not parse, or a value that is not a positive number, is ignored; each
+ * reason is in `notes`.
+ */
+export function limits(env = process.env, now = new Date()) {
+  const file = path.join(stateDir(env), "limits.json");
+  const result = { values: { ...LIMITS }, file: null, until: null, notes: [] };
+  if (!existsSync(file)) return result;
+  let data;
+  try {
+    // Windows PowerShell 5.1 writes UTF-8 with a byte order mark.
+    data = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  } catch (error) {
+    result.notes.push(`${file} ignored: it does not parse (${error.message})`);
+    return result;
+  }
+  if (data === null || typeof data !== "object" || Array.isArray(data)) {
+    result.notes.push(`${file} ignored: it is not a JSON object`);
+    return result;
+  }
+  if (data.until !== undefined) {
+    const until = typeof data.until === "string" ? Date.parse(data.until) : Number.NaN;
+    if (Number.isNaN(until)) {
+      result.notes.push(`${file} ignored: until ${JSON.stringify(data.until)} is not a date`);
+      return result;
+    }
+    if (until <= now.getTime()) {
+      result.notes.push(`${file} ignored: until ${data.until} is past`);
+      return result;
+    }
+    result.until = data.until;
+  }
+  for (const [key, value] of Object.entries(data)) {
+    if (key === "until") continue;
+    if (!Object.hasOwn(LIMITS, key)) {
+      result.notes.push(`${file}: key ${key} ignored, not a limit`);
+    } else if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+      result.notes.push(`${file}: ${key} ${JSON.stringify(value)} ignored, not a positive number`);
+    } else {
+      result.values[key] = value;
+      result.file = file;
+    }
+  }
+  return result;
+}
+
+/** One line: the limits in effect, and the file when it applies. */
+export function describeLimits(l) {
+  const values = Object.entries(l.values)
+    .map(([k, v]) => `${k} ${v}`)
+    .join(", ");
+  const source = l.file ? ` (from ${l.file}${l.until ? ` until ${l.until}` : ""})` : " (defaults)";
+  return `limits: ${values}${source}`;
+}
+
 export function log(phase, decision, why, evidence, result, env = process.env, now = new Date()) {
   const file = path.join(stateDir(env), "decisions.tsv");
   if (!existsSync(file)) appendFileSync(file, "ts\tphase\tdecision\twhy\tevidence\tresult\n");
@@ -204,21 +262,22 @@ function doingCards(k) {
 
 /** Whether a run may start. Each reason is one of the limits above. */
 export function gate(k, env = process.env, now = new Date()) {
+  const max = limits(env, now).values;
   const pause = pauseFile(env);
   if (existsSync(pause)) return { ok: false, why: `PAUSE exists at ${pause}` };
   const launches = recentLaunches(env, now);
-  if (launches >= LIMITS.launchesPerDay) {
+  if (launches >= max.launchesPerDay) {
     return {
       ok: false,
-      why: `${launches} launches in the last 24 hours (limit ${LIMITS.launchesPerDay})`,
+      why: `${launches} launches in the last 24 hours (limit ${max.launchesPerDay})`,
     };
   }
   // A card the dispatcher escalated waits for the user; its thread is dead and holds no slot.
   const doing = doingCards(k).filter((c) => !c.escalated);
-  if (doing.length >= LIMITS.doing) {
+  if (doing.length >= max.doing) {
     return {
       ok: false,
-      why: `${doing.length} cards in doing (limit ${LIMITS.doing}): ${doing.map((c) => c.id).join(", ")}`,
+      why: `${doing.length} cards in doing (limit ${max.doing}): ${doing.map((c) => c.id).join(", ")}`,
     };
   }
   return { ok: true, why: `${doing.length} in doing, ${launches} launches today` };
@@ -226,6 +285,7 @@ export function gate(k, env = process.env, now = new Date()) {
 
 /** Dead leases: a pending lease past its minutes goes back to todo, a silent card to escalated. */
 export function sweep(k, env = process.env, now = new Date()) {
+  const max = limits(env, now).values;
   const moved = [];
   for (const card of doingCards(k)) {
     if (card.escalated) continue; // already with the user
@@ -233,7 +293,7 @@ export function sweep(k, env = process.env, now = new Date()) {
     const lastAt = last?.at ?? (task.updated ? utc(task.updated) : null);
     if (!lastAt) continue;
     const ageMin = (now.getTime() - lastAt.getTime()) / 60000;
-    if (last && /thread pending/.test(last.text) && ageMin > LIMITS.pendingMinutes) {
+    if (last && /thread pending/.test(last.text) && ageMin > max.pendingMinutes) {
       const why = `the lease of ${Math.round(ageMin)} min ago got no thread`;
       k.tool("update_task", {
         id: card.id,
@@ -242,8 +302,8 @@ export function sweep(k, env = process.env, now = new Date()) {
       });
       log("sweep", "release", why, card.id, "todo", env, now);
       moved.push({ id: card.id, to: "todo", why });
-    } else if (ageMin > LIMITS.staleHours * 60) {
-      const why = `no comment for ${Math.round(ageMin / 60)} h (limit ${LIMITS.staleHours} h)`;
+    } else if (ageMin > max.staleHours * 60) {
+      const why = `no comment for ${Math.round(ageMin / 60)} h (limit ${max.staleHours} h)`;
       k.tool("update_task", {
         id: card.id,
         escalated: true,
@@ -374,6 +434,9 @@ if (import.meta.main) {
 function run(k, verb, args, out) {
   switch (verb) {
     case "gate": {
+      const l = limits();
+      for (const note of l.notes) console.log(note);
+      console.log(describeLimits(l));
       const g = gate(k);
       console.log(g.ok ? `go: ${g.why}` : `no run: ${g.why}`);
       process.exit(g.ok ? 0 : 1);

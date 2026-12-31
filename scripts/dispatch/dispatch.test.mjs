@@ -10,8 +10,10 @@ import {
   branchName,
   choose,
   confirm,
+  describeLimits,
   gate,
   LIMITS,
+  limits,
   log,
   parseList,
   parseTask,
@@ -194,6 +196,97 @@ test("the gate stops on PAUSE, on two cards in doing, and on three launches a da
   env = { ...env, KANTEI_DISPATCH_DIR: mkdtempSync(path.join(base, "state-")) };
   log("pick", "launch", "test", "kantei#9", "b", env, new Date(NOW.getTime() - 25 * 3600_000));
   expect(gate(kanzo(), env, NOW).ok).toBe(true);
+});
+
+// --- The file limits.json ------------------------------------------------------------
+
+const writeLimits = (data) =>
+  writeFileSync(
+    path.join(env.KANTEI_DISPATCH_DIR, "limits.json"),
+    typeof data === "string" ? data : JSON.stringify(data),
+  );
+const hours = (n) => new Date(NOW.getTime() + n * 3600_000).toISOString();
+
+test("without limits.json the defaults of LIMITS apply", () => {
+  expect(limits(env, NOW)).toEqual({ values: LIMITS, file: null, until: null, notes: [] });
+  expect(describeLimits(limits(env, NOW))).toBe(
+    `limits: doing ${LIMITS.doing}, launchesPerDay ${LIMITS.launchesPerDay}, staleHours ${LIMITS.staleHours}, pendingMinutes ${LIMITS.pendingMinutes} (defaults)`,
+  );
+});
+
+test("limits.json applies until its until, and the gate uses it", () => {
+  card(1);
+  for (let i = 0; i < LIMITS.launchesPerDay; i++) {
+    log("pick", "launch", "test", `kantei#${i}`, "b", env, new Date(NOW.getTime() - i * 3600_000));
+  }
+  expect(gate(kanzo(), env, NOW).ok).toBe(false);
+
+  writeLimits({ launchesPerDay: 10, until: hours(1) });
+  const l = limits(env, NOW);
+  expect(l.values).toEqual({ ...LIMITS, launchesPerDay: 10 });
+  expect(l.file).toBe(path.join(env.KANTEI_DISPATCH_DIR, "limits.json"));
+  expect(l.until).toBe(hours(1));
+  expect(l.notes).toEqual([]);
+  expect(describeLimits(l)).toContain("launchesPerDay 10, ");
+  expect(describeLimits(l)).toContain(`(from ${l.file} until ${hours(1)})`);
+  expect(gate(kanzo(), env, NOW).ok).toBe(true);
+
+  // A byte order mark, as Windows PowerShell 5.1 writes it, is accepted.
+  writeLimits(`\uFEFF${JSON.stringify({ launchesPerDay: 10 })}`);
+  expect(limits(env, NOW)).toMatchObject({ values: { launchesPerDay: 10 }, notes: [] });
+
+  // Without until, the file applies until it is deleted.
+  writeLimits({ doing: 4 });
+  expect(limits(env, NOW)).toMatchObject({ values: { doing: 4 }, until: null });
+});
+
+test("limits.json past its until is ignored, and the gate uses the defaults again", () => {
+  card(1);
+  for (let i = 0; i < LIMITS.launchesPerDay; i++) {
+    log("pick", "launch", "test", `kantei#${i}`, "b", env, new Date(NOW.getTime() - i * 3600_000));
+  }
+  writeLimits({ launchesPerDay: 10, until: hours(-1) });
+  const l = limits(env, NOW);
+  expect(l.values).toEqual(LIMITS);
+  expect(l.file).toBeNull();
+  expect(l.notes).toEqual([expect.stringContaining("is past")]);
+  expect(gate(kanzo(), env, NOW).why).toContain(`(limit ${LIMITS.launchesPerDay})`);
+});
+
+test("limits.json that does not parse, or a bad value, is ignored with the reason", () => {
+  writeLimits("{ launchesPerDay: 10");
+  expect(limits(env, NOW)).toMatchObject({ values: LIMITS, file: null });
+  expect(limits(env, NOW).notes).toEqual([expect.stringContaining("does not parse")]);
+
+  writeLimits("[10]");
+  expect(limits(env, NOW).notes).toEqual([expect.stringContaining("not a JSON object")]);
+
+  writeLimits({ until: "tomorrow", launchesPerDay: 10 });
+  expect(limits(env, NOW)).toMatchObject({ values: LIMITS, file: null });
+  expect(limits(env, NOW).notes).toEqual([expect.stringContaining("is not a date")]);
+
+  writeLimits({ launchesPerDay: 0, doing: "4", staleHours: -1, toString: 5, pendingMinutes: 30 });
+  const l = limits(env, NOW);
+  expect(l.values).toEqual({ ...LIMITS, pendingMinutes: 30 });
+  expect(l.notes).toHaveLength(4);
+  expect(l.notes.filter((n) => n.includes("not a positive number"))).toHaveLength(3);
+  expect(l.notes.some((n) => n.includes("toString ignored, not a limit"))).toBe(true);
+});
+
+test("the gate command prints the limits in effect and the file", () => {
+  writeLimits({ launchesPerDay: 10, until: new Date(Date.now() + 3600_000).toISOString() });
+  const run = () =>
+    Bun.spawnSync(["bun", path.join(import.meta.dir, "dispatch.mjs"), "gate"], {
+      env: { ...process.env, ...env, KANTEI_KANZO_URL: `http://127.0.0.1:${port}/mcp` },
+    }).stdout.toString();
+  const out = run();
+  expect(out).toContain("launchesPerDay 10, ");
+  expect(out).toContain("limits.json until ");
+  writeLimits("not json");
+  const bad = run();
+  expect(bad).toContain("does not parse");
+  expect(bad).toContain(`launchesPerDay ${LIMITS.launchesPerDay}, `);
+  expect(bad).toContain("(defaults)");
 });
 
 // --- The choice ---------------------------------------------------------------------
