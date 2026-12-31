@@ -15,6 +15,8 @@
 //!   [`kits`].
 //! - `effects.json`: the gameplay effects hit reports name by number; see
 //!   [`effects`].
+//! - `buffs.json`: the buffs the game shows, by the class the traffic names;
+//!   see [`buffs`].
 //! - `monsters.json`: what names the target of a hit; see [`monsters`].
 //!
 //! Where each value comes from:
@@ -50,6 +52,7 @@
 //! table and field that is not as expected. [`drops`] then tells what a run
 //! found much less of than the one before.
 
+pub mod buffs;
 pub mod drops;
 pub mod effects;
 pub mod icons;

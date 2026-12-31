@@ -1448,6 +1448,14 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
         effects.by_number.len(),
         effects.with_damage
     );
+    let buffs = nte_gamedata::buffs::generate(assets, &text)
+        .with_context(|| format!("reading the game data in {}", assets.display()))?;
+    println!(
+        "Buffs          : {} named by the game, {} tips rows without a {} name",
+        buffs.by_class.len(),
+        buffs.unnamed.len(),
+        report.language
+    );
     let unofficial: Vec<String> = kits
         .characters
         .iter()
@@ -1501,10 +1509,12 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
     let files = tables.render();
     let kits_text = kits.render();
     let effects_text = effects.render();
+    let buffs_text = buffs.render();
     let monsters_text = monsters.render();
     let generated = files.each().into_iter().chain([
         (nte_gamedata::kits::KITS_FILE, kits_text.as_str()),
         (nte_gamedata::effects::EFFECTS_FILE, effects_text.as_str()),
+        (nte_gamedata::buffs::BUFFS_FILE, buffs_text.as_str()),
         (
             nte_gamedata::monsters::MONSTERS_FILE,
             monsters_text.as_str(),
