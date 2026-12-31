@@ -15,15 +15,17 @@ SessionStart note says where a card's work stands and which step is next.
    `write-card`.
 3. Skill `finish-ticket` does the rest: `bun run check`, the PR that names
    the card, the wait for CI without polling, the review by a second agent
-   (skill `review`, standard `REVIEW.md`), the corrections, the rebase on
-   `origin/main` if it moved, and the card to review with the hand-off
-   comment (completed, checked with the CI link and the review result, not
-   checked, what the user must look at).
-4. The user merges, asks for the install and moves the card to done. A PR is
-   never merged by an agent.
+   (skill `review`, standard `REVIEW.md`), the corrections, and the rebase
+   on `origin/main` if it moved.
+4. `finish-ticket` merges the PR when CI passed and the review has no open
+   blocker or should, then moves the card to done with the report (the
+   merge commit, the CI link, the review link, what was not checked). The
+   user is asked only for what an agent cannot do: the install, an account
+   setting, a purchase, a decision the user kept.
 
-- A card in review is ready for the last look of the user. A thread that
-  cannot continue sets the card to escalated and says what it needs.
+- A card in review waits for the user: a finding stayed open, or a decision
+  is the user's. A thread that cannot continue sets the card to escalated
+  and says what it needs.
 - The main checkout stays on `main` and clean. Use it only for installs and
   for the thread "Dispatcher" (skill `dispatch`), which reads the board there
   and pulls `main` forward.
@@ -54,9 +56,11 @@ SessionStart note says where a card's work stands and which step is next.
 - Before you read the hits or the skill calls of a capture, read
   `.claude/agents/capture-reader.md`, or give the question to that agent.
 - The hooks in `.claude/hooks/` refuse these mistakes: a commit, merge or
-  push on `main`, a force push, `--no-verify`, a `gh pr merge`. They do not
-  refuse every mistake. If a hook refuses a correct command, tell the user.
-  Do not bypass the hook.
+  push on `main`, a force push, `--no-verify`, a merge of a PR before CI
+  passed and the review said ready, and a merge in another form than
+  `gh pr merge <n> --squash --delete-branch`. They do not refuse every
+  mistake. If a hook refuses a correct command, tell the user. Do not bypass
+  the hook. Never use the MCP merge tool: it goes around the check.
 
 ## Game data outside the repository
 

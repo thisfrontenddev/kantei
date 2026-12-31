@@ -33,7 +33,7 @@ Where they agree, and Kantei follows:
 4. Turn each repeated mistake into a rule, a lint or a hook; keep the rules
    file short.
 5. Small diffs; the size of the ask.
-6. The human merges.
+6. The human merges; a merge gate in code when the agent merges.
 
 Where they disagree: reading every line (Hashimoto, Ronacher: yes; Theo,
 Steinberger, Klaassen: no), worktrees (Theo: "the wrong primitive";
@@ -69,20 +69,20 @@ of the false positives come from a lack of context beyond the diff.
 
 ## 4. The principles that were adopted, with the source
 
-| #   | Principle                                                                                             | Source                                                                                         | Where it lives                                                        |
-| --- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| 1   | Separate find from verify; drop what the code does not support                                        | Anthropic `code-review` plugin; OpenAI "scaling code verification"; Lauren Tan's `interrogate` | `finding-verifier`, skill `review` phase 2                            |
-| 2   | Read beyond the diff: callers, types, tests, rules                                                    | SWR-Bench; OpenAI                                                                              | `code-reviewer` method, `REVIEW.md` "The order of reading"            |
-| 3   | Severity by consequence; nits hidden; pre-existing as its own class                                   | Claude Code Review docs; Greptile (self-rated severity "nearly random")                        | `REVIEW.md`                                                           |
-| 4   | Several narrow reviewers do not share blind spots                                                     | Anthropic SDLC post; `pr-review-toolkit`                                                       | `code-reviewer`, `rules-reviewer`, `test-reviewer`, `design-reviewer` |
-| 5   | Read the card before the diff, the PR text last; a claim needs a command and its output               | Willison; Osmani; T3 Code `AGENTS.md` ("tests pass is not evidence")                           | `REVIEW.md`, `test-reviewer`, PR template                             |
-| 6   | Checks for a change written by an agent: scope, weakened tests, suppressed checks, hand-copied values | honest-ci, codewheel audits; Böckeler                                                          | `REVIEW.md` list of 12                                                |
-| 7   | Hard rules as hooks, not prose: `main`, force push, `--no-verify`, merge                              | Claude Code best practices; every guardrail repository                                         | `guard.mjs`                                                           |
-| 8   | Wait for CI without polling; a Stop gate that holds one time per state                                | T3 Code `AGENTS.md`; agents-kit `ci-wait`; Theo: "200 bad watch scripts"                       | `finish-ticket` step 6, `stop.mjs`                                    |
-| 9   | Re-orient after a compaction from facts, not memory                                                   | HumanLayer; hooks guide                                                                        | `session-start.mjs` on `startup`, `resume`, `compact`                 |
-| 10  | Bounded loops; park instead of block; the human merges                                                | compound engineering `afg`; T3 Code `babysit-pr`; everyone                                     | `finish-ticket` round limits and escalated                            |
-| 11  | A card gives Goal and Done when, so a routine can pick it                                             | kantei#18; HumanLayer ticket shape                                                             | `write-card`                                                          |
-| 12  | Measure a skill against the plain model before keeping it                                             | gstack; Theo's evals; Anthropic `claude plugin eval`                                           | section 6                                                             |
+| #   | Principle                                                                                             | Source                                                                                         | Where it lives                                                            |
+| --- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| 1   | Separate find from verify; drop what the code does not support                                        | Anthropic `code-review` plugin; OpenAI "scaling code verification"; Lauren Tan's `interrogate` | `finding-verifier`, skill `review` phase 2                                |
+| 2   | Read beyond the diff: callers, types, tests, rules                                                    | SWR-Bench; OpenAI                                                                              | `code-reviewer` method, `REVIEW.md` "The order of reading"                |
+| 3   | Severity by consequence; nits hidden; pre-existing as its own class                                   | Claude Code Review docs; Greptile (self-rated severity "nearly random")                        | `REVIEW.md`                                                               |
+| 4   | Several narrow reviewers do not share blind spots                                                     | Anthropic SDLC post; `pr-review-toolkit`                                                       | `code-reviewer`, `rules-reviewer`, `test-reviewer`, `design-reviewer`     |
+| 5   | Read the card before the diff, the PR text last; a claim needs a command and its output               | Willison; Osmani; T3 Code `AGENTS.md` ("tests pass is not evidence")                           | `REVIEW.md`, `test-reviewer`, PR template                                 |
+| 6   | Checks for a change written by an agent: scope, weakened tests, suppressed checks, hand-copied values | honest-ci, codewheel audits; Böckeler                                                          | `REVIEW.md` list of 12                                                    |
+| 7   | Hard rules as hooks, not prose: `main`, force push, `--no-verify`, merge                              | Claude Code best practices; every guardrail repository                                         | `guard.mjs`                                                               |
+| 8   | Wait for CI without polling; a Stop gate that holds one time per state                                | T3 Code `AGENTS.md`; agents-kit `ci-wait`; Theo: "200 bad watch scripts"                       | `finish-ticket` step 6, `stop.mjs`                                        |
+| 9   | Re-orient after a compaction from facts, not memory                                                   | HumanLayer; hooks guide                                                                        | `session-start.mjs` on `startup`, `resume`, `compact`                     |
+| 10  | Bounded loops; park instead of block; a merge gate in code, not in prose                              | compound engineering `afg`; T3 Code `babysit-pr`; everyone                                     | `finish-ticket` round limits and escalated; the merge gate of `guard.mjs` |
+| 11  | A card gives Goal and Done when, so a routine can pick it                                             | kantei#18; HumanLayer ticket shape                                                             | `write-card`                                                              |
+| 12  | Measure a skill against the plain model before keeping it                                             | gstack; Theo's evals; Anthropic `claude plugin eval`                                           | section 6                                                                 |
 
 Left out, on purpose:
 
@@ -109,7 +109,7 @@ card in todo
   │  start-ticket: take, doing, branch kantei-<n>-<name>, deps, plan
   ▼
 work on the branch        guard.mjs: no commit/push on main, no --no-verify,
-  │                                  no force push, no gh pr merge
+  │                                  no force push, gh pr merge only through the gate
   ▼
 finish-ticket
   ├─ bun run check, check-ui for pages
@@ -121,9 +121,10 @@ finish-ticket
   │    test-reviewer ──┘
   ├─ correct, push, wait again (2 rounds at most)
   ├─ rebase if origin/main moved
-  └─ card to review with the hand-off comment      stop.mjs: holds once if missing
+  ├─ gh pr merge <n> --squash --delete-branch    guard: CI green on the head and the review says ready, else refused
+  └─ card to done with the report                  stop.mjs: holds once if missing
   ▼
-the user: last look, merge, install, done
+the user: install when asked; reads the report
 ```
 
 A session that starts or compacts on a card's branch gets one note from
@@ -205,8 +206,9 @@ with one run with the skill and one without, on the real board:
 
 - The whole `finish-ticket` on a real card ran one time: on the card of
   this document (kantei#44), PR #3. The review summary is the comment with
-  `<!-- kantei-review -->` on that PR; the hand-off is the last comment of
-  the card.
+  `<!-- kantei-review -->` on that PR; the report is the last comment of
+  the card. The merge by the agent ran first on PR #5 and PR #6
+  (kantei#62, migration).
 - `stop.mjs` and `session-start.mjs` were tested with a fake answer of
   `gh pr view` (`KANTEI_HOOK_PR_JSON`) and one headless run. Their first
   real session is the next card that uses the flow.
@@ -265,7 +267,7 @@ rules. What Kantei copies from pstack, and where:
 | a fresh subagent per round, one worktree per writer, `patch-id`   | one thread per card, one worktree; two review rounds, then a card     |
 | budgets: two fix-forwards, three rounds, one flake rebuild        | `finish-ticket`: three CI rounds, one rerun for a flake, two reviews  |
 
-Not copied: the merge by the agent, `/loop` as the wake mechanism (T3
+Not copied: `/loop` as the wake mechanism (T3
 Code wakes the thread on the PR event), the Cursor-only tools, and prose
 rules where a hook can refuse.
 
@@ -319,21 +321,34 @@ agent's idea can be built with no decision of the user.
 
 ### 8.4 The trust ladder
 
-| Rung            | The agent may                          | Gate                                              | What unlocks the next rung                                                             |
-| --------------- | -------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| 1 Supervised    | open a PR                              | the human reads all; CI                           | the agent runs the app and shows proof                                                 |
-| 2 Proof (now)   | bring a PR to merge-ready              | CI, three reviewers, a verifier; the human merges | `main` protected; 18 of 20 seeded defects caught; at most 1 clean change in 10 blocked |
-| 3 Shadow        | also record "would merge" or not       | the human merges in a morning batch               | 30 "would merge" in one class, 0 wrong, checked again after 14 days                    |
-| 4 One class     | merge the allow-listed class by script | a merge gate script, a night cap, a stop switch   | 60 clean decisions per further class                                                   |
-| 5 Default merge | merge all but reserved paths           | the same, plus a breaker                          | not recommended with one user                                                          |
+| Rung          | The agent may             | Gate                                                                                                                                         | State                                                                                    |
+| ------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 1 Supervised  | open a PR                 | the human reads all; CI                                                                                                                      | passed, 2026-12-30                                                                       |
+| 2 Proof       | bring a PR to merge-ready | CI, three reviewers, a verifier; the human merges                                                                                            | passed, 2026-12-31: `main` protected (kantei#50), four PRs (#1 to #4) merged by the user |
+| 3 Merge (now) | merge its own PR          | GitHub: a PR and both checks; the guard: every check green on the head, the newest review summary is for that head and says `Verdict: ready` | reached 2026-12-31 by the user's decision (kantei#62)                                    |
+| 4 Default     | merge with no review      | not planned                                                                                                                                  | not taken                                                                                |
 
-One revert, one escaped defect or one broken install sends the class back
-to rung 3. A new model or a new gate restarts the count. "0 wrong in 30"
-means "under about 10 percent wrong", not "safe". Nobody publishes a
-false-accept rate for an automatic merge gate.
+The ladder of the first draft had two more rungs between 2 and 3: a
+shadow count of 30 "would merge" decisions, then one allow-listed class.
+The user folded them on 2026-12-31: with one user and a revert path that
+costs one card, the count would have cost more than it protects. "0 wrong
+in 30" means "under about 10 percent wrong", not "safe"; nobody publishes
+a false-accept rate for an automatic merge gate.
 
-What Kantei does not copy: a merge with no human (it rests on canaries,
-fast rollback and a long history); `afg` as it is (it does not run on
+What stays with the user at rung 3: the install (skill `install`, on
+request), account settings and tokens, purchases, proposals (cards with
+`human`, kantei#48), and a decision the user kept on a card. A finding
+that the review left open as blocker or should stops the merge: the card
+goes to review for the user.
+
+The revert path: `git revert <squash commit>` on a card of its own, through
+the same flow (branch, PR, CI, review, merge). One revert, one escaped
+defect or one broken install sends the rule back to rung 2 for that class
+of change until the cause has a card and a fix. A new model or a new gate
+restarts the count of clean merges.
+
+What Kantei does not copy: canaries and a fast rollback as the safety of
+the merge (the revert path is a card); `afg` as it is (it does not run on
 native Windows); unattended feature work or an open "find problems" agent;
 many parallel agents or a run with no spend cap; PR count or merge rate as
 the measure; raw captures, logs or databases as input to any loop.
@@ -341,7 +356,7 @@ the measure; raw captures, logs or databases as input to any loop.
 ### 8.5 The design for Kantei
 
 ```
-  user: accepts proposals, merges, installs          morning report (card comment)
+  user: accepts proposals, installs                  morning report (card comment)
         ^                                                     ^
         |  human cards, proposals                             |
   +-----+--------+    todo, not human,     +------------------+-----------------+
@@ -352,8 +367,8 @@ the measure; raw captures, logs or databases as input to any loop.
         |  cards from facts                                   |  t3_thread_launch, worktree from origin/main
   +-----+--------+                         +------------------v-----------------+
   |  scout       |                         |  thread: start-ticket -> work ->   |
-  |  (weekly)    |                         |  finish-ticket (CI, review, review |
-  |  README/code,|                         |  column). Never merges.            |
+  |  (weekly)    |                         |  finish-ticket (CI, review, merge  |
+  |  README/code,|                         |  through the gate, card to done).  |
   |  log digest, |                         +------------------------------------+
   |  flaky CI    |   caps: 1 card a run, 3 open proposals, PAUSE file, budget per run
   +--------------+
@@ -374,11 +389,14 @@ Rules, each one enforced by code where possible:
    per run, three launches in 24 hours, `PAUSE`, two cards in doing. Not
    built: the 90 minutes, the spend cap and the question limit (T3 Code
    gives no spend cap to a thread; a later card).
-4. Nothing merges. Rung 2 holds until `main` is protected and 30 clean
-   PRs are counted.
-5. A person decides on CI, hooks, `CLAUDE.md`, skills, migrations,
-   dependencies, the installer, capture code, removed or weakened tests,
-   and visible design.
+4. A PR merges only through the gate of `guard.mjs`: CI green on the head
+   and a review summary for that head that says ready (rung 3, since
+   2026-12-31). The MCP merge tool goes around the gate and is never used.
+5. A person decides on the install, account settings, purchases, and the
+   proposals (`human` cards). A change to CI, hooks, `CLAUDE.md`, skills,
+   migrations, dependencies, capture code, removed or weakened tests and
+   visible design goes through the same gate as every PR, and the user
+   can revert it (`git revert` of the squash commit, on a card).
 6. The scout starts from a fact, never from an open question: a README
    line that the code contradicts, a parse failure in the log digest, a
    test that failed and then passed on one commit. It quotes the claim and

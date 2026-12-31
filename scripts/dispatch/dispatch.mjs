@@ -333,7 +333,7 @@ export function pick(k, env = process.env, now = new Date()) {
       "then the skill `finish-ticket`. The dispatcher already moved the card to doing with its lease comment: " +
       "that lease is yours, not another thread's, so do not stop at step 2 of start-ticket; add your own comment " +
       "that names this thread and the worktree. This thread is unattended: ask the user nothing. When blocked, " +
-      "set the card to escalated with what you need, and stop. Never merge.",
+      "set the card to escalated with what you need, and stop. Merge only as `finish-ticket` step 10 says.",
     skipped,
     swept,
   };

@@ -15,7 +15,7 @@ is not part of the current card gets its own card: do not do it now.
 | Title | yes | The result, not the activity. "Every enemy has its name", not "Fix enemy names". 60 characters at most. |
 | Priority | yes | P0 (now) to P3 (some day). A bug the user sees is P1. |
 | Goal | yes | Two sentences: what the user gets and why. |
-| Done when | yes | A list of checks. Each one is true or false after the work, with no judgement. The last ones are always: `bun run check` passes, a PR is open, the card is in review with its link. |
+| Done when | yes | A list of checks. Each one is true or false after the work, with no judgement. The last ones are always: `bun run check` passes, the PR is merged, the card is in done with the report. |
 | Limits | when not obvious | What the card does not change. A file, a page, a decision that the user keeps. |
 | How to check | when not obvious | How the result is proven: a test, a picture of made-up data, a measured number. |
 | Tags | optional | The area (`fights`, `pulls`, `overlay`, `protocol`, `store`, `game-data`, `workflow`, `ci`, `docs`) and the size (`size-s`: under an hour, `size-m`: a few hours, `size-l`: a day or more). |

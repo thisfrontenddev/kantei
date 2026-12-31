@@ -67,6 +67,7 @@ no `--method POST|PATCH|DELETE`, no edit.
 ## Review: <PR or branch> (kantei#<n>)
 
 Verdict: <ready | not ready | needs the user on X>. <one sentence>
+Head: <the full headRefOid that was read>
 
 ### Findings
 N. <severity> <confirmed|plausible> `<file:line>`
@@ -97,7 +98,11 @@ scratchpad folder and pass it with `--body-file` or `-F body=@<file>`.
    line. An earlier summary exists: edit it in place,
    `gh api --method PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@<file>`,
    with the line "Updated after <short SHA>" at the end. Else
-   `gh pr comment <n> --body-file <file>`.
+   `gh pr comment <n> --body-file <file>`. The guard hook reads this
+   summary before a merge: it merges only when the newest summary is for
+   the PR's head and says `Verdict: ready`. The `Head:` line decides the
+   head. Without that line, the summary is for the head only when its
+   text names the head or when it was posted after the head's commit.
 2. **Findings.** One inline comment each, in one review of the kind
    `COMMENT`: write a JSON file `{"commit_id","event":"COMMENT","body","comments":[{"path","line","side":"RIGHT","body"}]}`
    and `gh api repos/{owner}/{repo}/pulls/<n>/reviews --input <file>`.

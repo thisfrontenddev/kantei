@@ -189,7 +189,7 @@ cargo run -p nte-cli -- pulls <file.pcap>     # the pages of one capture file on
 ### Working with agents
 
 `.claude/` holds what Claude Code needs to take a card from the board to a
-PR that waits for the user's last look, without the user. `CLAUDE.md` gives
+merged PR, without the user. `CLAUDE.md` gives
 the ticket flow; [docs/agentic-workflow.md](docs/agentic-workflow.md) gives
 the research behind it, the comparison of the methods that were tested, and
 the measured results.
@@ -197,7 +197,7 @@ the measured results.
 | Part                  | Where                              | What it does                                                                                                                                                          |
 | --------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Skill `start-ticket`  | `.claude/skills/start-ticket`      | takes a card, moves it to doing, puts the worktree on `kantei-<n>-<name>` from `origin/main`, plans                                                                   |
-| Skill `finish-ticket` | `.claude/skills/finish-ticket`     | check, PR, wait for CI without polling, review by a second agent, rebase, hand-off comment, never a merge                                                             |
+| Skill `finish-ticket` | `.claude/skills/finish-ticket`     | check, PR, wait for CI without polling, review by a second agent, rebase, merge when CI passed and the review said ready, card to done with the report                |
 | Skill `review`        | `.claude/skills/review`            | three reviewers that did not write the change, a verifier, only confirmed findings are shown or posted                                                                |
 | Skill `write-card`    | `.claude/skills/write-card`        | the card template: title as a result, Goal, Done when, Limits, priority, tags                                                                                         |
 | Agents                | `.claude/agents`                   | `code-reviewer` (bugs), `rules-reviewer` (the written rules), `test-reviewer` (Done when and tests), `finding-verifier`, `design-reviewer` (pages), `capture-reader`  |
@@ -210,12 +210,12 @@ the measured results.
 `.claude/settings.json` starts four small scripts (with Bun) around Claude's
 tool calls, in the main checkout and in every worktree:
 
-| Script              | When                             | What it does                                                                                                                                                                                                                                                                                                 |
-| ------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `guard.mjs`         | before a tool                    | refuses broad searches over the game data's folder, changes to it, and any way into the installed app's data except its `app.log`; at a `git commit`, refuses data files and runs the lint first; refuses a commit, merge or push on `main`, a push to `main`, a force push, `--no-verify` and `gh pr merge` |
-| `format.mjs`        | after a file edit                | formats the file with biome and sorts its imports                                                                                                                                                                                                                                                            |
-| `session-start.mjs` | at the start, after a compaction | tells the agent where the card's work stands: branch, card, uncommitted files, whether `origin/main` moved, the PR and its CI, and the next step                                                                                                                                                             |
-| `stop.mjs`          | at the end of a turn             | on a card's branch with an open PR, holds the turn one time per state while CI runs or is red, and one time when CI passed and the review or the hand-off can be missing                                                                                                                                     |
+| Script              | When                             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `guard.mjs`         | before a tool                    | refuses broad searches over the game data's folder, changes to it, and any way into the installed app's data except its `app.log`; at a `git commit`, refuses data files and runs the lint first; refuses a commit, merge or push on `main`, a push to `main`, a force push and `--no-verify`; allows `gh pr merge <n> --squash --delete-branch` only when CI passed on the head and the review summary for that head says ready, and refuses the other known forms of a merge |
+| `format.mjs`        | after a file edit                | formats the file with biome and sorts its imports                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `session-start.mjs` | at the start, after a compaction | tells the agent where the card's work stands: branch, card, uncommitted files, whether `origin/main` moved, the PR and its CI, and the next step                                                                                                                                                                                                                                                                                                                               |
+| `stop.mjs`          | at the end of a turn             | on a card's branch with an open PR, holds the turn one time per state while CI runs or is red, and one time when CI passed and the review, the merge or the card's close can be missing                                                                                                                                                                                                                                                                                        |
 
 - `nte` and the desktop app use the installed data when no folder is given, so
   `nte log`, `pulls`, `sessions`, `inspect`, `capture`, `record-fights` and
@@ -226,11 +226,25 @@ tool calls, in the main checkout and in every worktree:
 - An edit or a write of a file named `CLAUDE.md` is not refused: the guard
   adds a note that names the skill `write-claude-md`, which holds the rules
   for these files. A `gh pr create` gets a note that names the next steps of
-  `finish-ticket`: wait for CI, review, hand-off.
+  `finish-ticket`: wait for CI, review, merge, card to done. A `gh pr merge`
+  that the guard allows gets a note that names the last step: the card to
+  done with the report.
 - GitHub also protects `main`, with the ruleset `.github/rulesets/main.json`.
   A change to `main` needs a PR and green CI on an up-to-date branch. GitHub
-  refuses a force push and a deletion of `main`. It does not stop a merge by
-  an agent: the guard does that. `scripts\protect-main.ps1` applies the
+  refuses a force push and a deletion of `main`. It does not read the
+  review: the guard does that. Before `gh pr merge <n> --squash --delete-branch`
+  it asks `gh pr view <n>` and allows the merge only when every check passed
+  on the head and the newest comment with `<!-- kantei-review -->` is for
+  that head (its `Head:` line is the head; without that line: it names the
+  head, or was posted after it) and says `Verdict: ready`. Else it refuses
+  and prints the reason. Every other form of a merge, `gh api` with `PUT` on
+  `/merge`, the GraphQL mutations `mergePullRequest` and
+  `enablePullRequestAutoMerge`, and the MCP merge tool go around this check:
+  the guard refuses the first three, the fourth is never used (kantei#51).
+  The guard does not know every way to merge: a new one is a hook change.
+  `KANTEI_HOOK_PR_JSON` in the environment of the hook (not an assignment in
+  the command) names a file that stands in for the answer of
+  `gh pr view`, for the tests. `scripts\protect-main.ps1` applies the
   ruleset again at any time and shows the rules in effect; `-Show` only
   shows them.
 - The ticket flow rules follow the branch of the checkout the command runs

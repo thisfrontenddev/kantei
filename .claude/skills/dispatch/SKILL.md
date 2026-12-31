@@ -44,14 +44,15 @@ PAUSE, then the sweep of dead leases, then the gate, then the pick.
 
 ## Setup, one time
 
-The scheduled task "Dispatcher" exists in T3 Code (made 2026-12-31): bound
-to the thread "Dispatcher" on the main checkout, fresh session each run,
-every 10 minutes, prompt `/dispatch`, send mode queue. That thread runs in
-full access, because the launched threads cannot exceed its mode.
+The scheduled task "Dispatcher" is enabled in T3 Code (made and enabled by
+hand on 2026-12-31): bound to the thread "Dispatcher" on the main checkout,
+fresh session each run, every 10 minutes, send mode queue. That thread runs
+in full access, because the launched threads cannot exceed its mode.
 
-- The task runs the skill from the main checkout: after a merge that changes
-  the dispatcher, `git pull --ff-only` there (the only allowed use of the
-  main checkout besides installs).
+- Each run first pulls `main` forward in the main checkout
+  (`git pull --ff-only`), then looks for this skill and runs it. A merge
+  that changes the dispatcher is in effect at the next run; nobody pulls by
+  hand. This is the only allowed use of the main checkout besides installs.
 - In Settings, Scheduled tasks, the gate command
   `scripts\dispatch\gate.cmd` can be set, so a closed gate costs no run.
 - To pause: `New-Item PAUSE` at the root of the main checkout, or disable
