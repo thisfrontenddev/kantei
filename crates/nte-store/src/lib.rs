@@ -495,6 +495,22 @@ impl Store {
         Ok(())
     }
 
+    /// Put a summary worked out anew from a fight's stored timeline in place
+    /// of its summary. The timeline, and when the fight was last read again
+    /// from its capture, stay as they are.
+    pub fn update_fight_summary(
+        &self,
+        id: i64,
+        summary: &str,
+        now_us: i64,
+    ) -> Result<(), StoreError> {
+        self.lock().execute(
+            "UPDATE fight SET summary = ?2, saved_at_us = ?3 WHERE id = ?1",
+            params![id, summary, now_us],
+        )?;
+        Ok(())
+    }
+
     /// Lock a fight or unlock it: a locked fight keeps its video. False when
     /// there is no such fight.
     pub fn set_fight_locked(&self, id: i64, locked: bool, now_us: i64) -> Result<bool, StoreError> {
@@ -856,6 +872,18 @@ mod tests {
         assert_eq!((row.started_at_us, row.reread_at_us), (100, Some(2_000)));
         assert_eq!(store.fights_state().unwrap(), (2, 2_000));
         assert!(store.fight(99).unwrap().is_none());
+
+        // A new summary alone leaves the timeline and the reading as they are.
+        store
+            .update_fight_summary(first, "better still", 2_500)
+            .unwrap();
+        let (row, entries) = store.fight(first).unwrap().unwrap();
+        assert_eq!(
+            (row.summary.as_str(), entries.as_str()),
+            ("better still", "[]")
+        );
+        assert_eq!(row.reread_at_us, Some(2_000));
+        assert_eq!(store.fights_state().unwrap(), (2, 2_500));
 
         // A lock is the row's own: it changes the list, and a new reading
         // of the fight keeps it.

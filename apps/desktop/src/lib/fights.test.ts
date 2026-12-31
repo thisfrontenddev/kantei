@@ -69,6 +69,8 @@ function fight(overrides: Partial<FightSummary> = {}): FightSummary {
     pausedSinceUs: null,
     firstHitUs: null,
     pausedBeforeHitUs: 0,
+    lastHitUs: null,
+    pausedAfterHitUs: 0,
     place: null,
     dropped: 0,
     enemies: [],
@@ -81,6 +83,13 @@ describe("a fight's rate", () => {
     const one = fight({ damage: 40_000, pausedUs: 4 * SECOND, ...{ firstHitUs: START } });
     expect(rate(one)).toBe(2_500);
     expect(rate(one, 8_000)).toBe(500);
+  });
+
+  it("stops at the last hit, not at the fight's end", () => {
+    // 40,000 in the 2 s between the hits; the fight ends 18 s later.
+    const short = fight({ damage: 40_000, firstHitUs: START, lastHitUs: START + 2 * SECOND });
+    expect(rate(short)).toBe(20_000);
+    expect(rate(short, 8_000)).toBe(4_000);
   });
 
   it("is none without damage", () => {

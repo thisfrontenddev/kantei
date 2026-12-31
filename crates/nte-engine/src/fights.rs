@@ -119,6 +119,14 @@ pub struct FightSummary {
     /// The part of `paused_us` from before that hit.
     #[serde(default)]
     pub paused_before_hit_us: i64,
+    /// Their last hit: the rate of a fight that is over counts to here, not
+    /// to the game's "leave" call. `None` with damage dealt is a record from
+    /// before this was kept; the rate then runs to the end.
+    #[serde(default)]
+    pub last_hit_us: Option<i64>,
+    /// The part of `paused_us` from after that hit.
+    #[serde(default)]
+    pub paused_after_hit_us: i64,
     /// Lines lost from the front of a very long fight.
     #[serde(default)]
     pub dropped: u32,
@@ -144,6 +152,8 @@ impl FightSummary {
             video,
             first_hit_us,
             paused_before_hit_us,
+            last_hit_us,
+            paused_after_hit_us,
             entries,
             dropped,
             hides: _,
@@ -161,6 +171,8 @@ impl FightSummary {
             video,
             first_hit_us,
             paused_before_hit_us,
+            last_hit_us,
+            paused_after_hit_us,
             dropped,
             enemies: enemies(&entries),
         }
@@ -243,19 +255,41 @@ pub struct RereadReport {
     pub failed: Vec<NotReread>,
 }
 
-/// Where the clock of damage per second starts, read from a record's
-/// timeline: the first hit by one of the player's characters, and how long
-/// the game had hidden its interface by then. `None` without such a hit.
-fn rate_start(fight: &FightLog) -> Option<(i64, i64)> {
-    let start = fight.started_at_us;
+/// Where the clock of damage per second starts and ends, read from a
+/// record's timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RateBounds {
+    /// The first hit by one of the player's characters, and how long the
+    /// game had hidden its interface by then.
+    first_hit_us: i64,
+    paused_before_hit_us: i64,
+    /// Their last hit, and the hidden time after it. `None` when the first
+    /// hits are lost: the rate then runs to the fight's end.
+    last_hit_us: Option<i64>,
+    paused_after_hit_us: i64,
+}
+
+/// The bounds of the rate's clock in a record's timeline. `None` without a
+/// hit by one of the player's characters.
+fn rate_bounds(fight: &FightLog) -> Option<RateBounds> {
     if fight.dropped > 0 && fight.hits > 0 {
         // The first hits are lost: count the whole fight.
-        return Some((start, 0));
+        return Some(RateBounds {
+            first_hit_us: fight.started_at_us,
+            paused_before_hit_us: 0,
+            last_hit_us: None,
+            paused_after_hit_us: 0,
+        });
     }
     // The live count's own reading of a timeline, so the two cannot differ.
     let mut counted = fight.clone();
     counted.count_rate_from_entries();
-    Some((counted.first_hit_us?, counted.paused_before_hit_us))
+    Some(RateBounds {
+        first_hit_us: counted.first_hit_us?,
+        paused_before_hit_us: counted.paused_before_hit_us,
+        last_hit_us: counted.last_hit_us,
+        paused_after_hit_us: counted.paused_after_hit_us,
+    })
 }
 
 /// The game hid its interface when the fight started. That has no entry of
@@ -277,15 +311,52 @@ fn texts(fight: &FightLog) -> Result<(String, String), serde_json::Error> {
     // With the whole timeline at hand it is worked out anew: a record that
     // was read again has its hides back only now.
     if fight.dropped == 0 || summary.first_hit_us.is_none() {
-        if let Some((first_hit_us, hidden_us)) = rate_start(fight) {
-            summary.first_hit_us = Some(first_hit_us);
-            summary.paused_before_hit_us = hidden_us;
+        if let Some(bounds) = rate_bounds(fight) {
+            summary.first_hit_us = Some(bounds.first_hit_us);
+            summary.paused_before_hit_us = bounds.paused_before_hit_us;
+            summary.last_hit_us = bounds.last_hit_us;
+            summary.paused_after_hit_us = bounds.paused_after_hit_us;
         }
     }
     Ok((
         serde_json::to_string(&summary)?,
         serde_json::to_string(&fight.entries)?,
     ))
+}
+
+/// Give the stored fights from before the end of the rate's clock was kept
+/// (`lastHitUs`) the bounds of that clock, from their timeline. Only what
+/// the summary lacks is filled in: the rest of it stays as it was stored. A
+/// record that cannot be read is left alone; the list counts it. Done once:
+/// a summary that has the field, `null` included, is not read again.
+pub(crate) fn complete_rates(store: &Store) -> Result<u32, EngineError> {
+    let mut completed = 0;
+    for row in store.fights(usize::MAX)? {
+        let Ok(mut summary) = serde_json::from_str::<Value>(&row.summary) else {
+            continue;
+        };
+        if !summary.is_object() || summary.get("lastHitUs").is_some() {
+            continue;
+        }
+        let Some((_, entries)) = store.fight(row.id)? else {
+            continue;
+        };
+        let Ok(fight) = record(&row.summary, &entries) else {
+            continue;
+        };
+        let bounds = rate_bounds(&fight);
+        if summary.get("firstHitUs").is_none_or(Value::is_null) {
+            if let Some(bounds) = bounds {
+                summary["firstHitUs"] = bounds.first_hit_us.into();
+                summary["pausedBeforeHitUs"] = bounds.paused_before_hit_us.into();
+            }
+        }
+        summary["lastHitUs"] = bounds.and_then(|bounds| bounds.last_hit_us).into();
+        summary["pausedAfterHitUs"] = bounds.map_or(0, |bounds| bounds.paused_after_hit_us).into();
+        store.update_fight_summary(row.id, &summary.to_string(), clock::now_us())?;
+        completed += 1;
+    }
+    Ok(completed)
 }
 
 /// The record two stored texts hold.
@@ -1194,9 +1265,12 @@ mod tests {
         assert_eq!((one.session_id, one.reread_at_us), (None, None));
         assert_eq!(one.fight.damage, 5_000);
         assert_eq!(one.fight.enemies[0].name, "enemy 1");
-        // Its rate counts from the first hit, which old logs do not say.
+        // Its rate counts from the first hit to the last, which old logs do
+        // not say.
         assert_eq!(one.fight.first_hit_us, Some(NOON + 10 * SECOND));
         assert_eq!(one.fight.paused_before_hit_us, 0);
+        assert_eq!(one.fight.last_hit_us, Some(NOON + 13 * SECOND));
+        assert_eq!(one.fight.paused_after_hit_us, 0);
         // Nothing changed: nothing to send again.
         assert_eq!(engine.fights(10, Some(&list.revision)).unwrap(), None);
 
@@ -1222,27 +1296,108 @@ mod tests {
     }
 
     #[test]
-    fn the_rate_of_an_old_log_starts_at_its_first_hit() {
-        let start = |change: fn(&mut Value)| {
+    fn the_rate_of_an_old_log_runs_from_its_first_hit_to_its_last() {
+        let bounds = |change: fn(&mut Value)| {
             let mut log = old_log();
             change(&mut log);
-            rate_start(&serde_json::from_value(log).unwrap())
-                .map(|(first, hidden)| (first - NOON, hidden))
+            rate_bounds(&serde_json::from_value(log).unwrap()).map(|bounds| RateBounds {
+                first_hit_us: bounds.first_hit_us - NOON,
+                last_hit_us: bounds.last_hit_us.map(|at_us| at_us - NOON),
+                ..bounds
+            })
         };
-        // The first hit comes after two hides: one from the start on, one
-        // still going.
-        let late = start(|log| {
+        // Two hits, hidden from the start to 10.5 s and from 12 to 13 s.
+        assert_eq!(
+            bounds(|_| {}),
+            Some(RateBounds {
+                first_hit_us: 10 * SECOND,
+                paused_before_hit_us: 0,
+                last_hit_us: Some(13 * SECOND),
+                paused_after_hit_us: 0,
+            })
+        );
+        // The one hit comes after two hides: one from the start on, one
+        // still going. The hide of 12 to 14 s is then after it as well.
+        let late = bounds(|log| {
             log["entries"][2]["byPlayer"] = false.into();
             log["entries"][5]["atUs"] = (NOON + 14 * SECOND).into();
         });
-        assert_eq!(late, Some((13 * SECOND, 1_500_000)));
         assert_eq!(
-            start(|log| log["entries"] = Vec::<Value>::new().into()),
+            late,
+            Some(RateBounds {
+                first_hit_us: 13 * SECOND,
+                paused_before_hit_us: 1_500_000,
+                last_hit_us: Some(13 * SECOND),
+                paused_after_hit_us: SECOND,
+            })
+        );
+        assert_eq!(
+            bounds(|log| log["entries"] = Vec::<Value>::new().into()),
             None
         );
-        // The front of a very long fight is lost.
-        let cut = start(|log| log["dropped"] = 3.into());
-        assert_eq!(cut, Some((10 * SECOND, 0)));
+        // The front of a very long fight is lost: the whole fight counts.
+        let cut = bounds(|log| log["dropped"] = 3.into());
+        assert_eq!(
+            cut,
+            Some(RateBounds {
+                first_hit_us: 10 * SECOND,
+                paused_before_hit_us: 0,
+                last_hit_us: None,
+                paused_after_hit_us: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn stored_fights_get_the_end_of_their_rates_clock_once() {
+        let directory = TempDir::new("complete");
+        let store = directory.store();
+        // Stored by a build that kept neither end of the clock, and by one
+        // that kept the start only.
+        let mut neither = old_log();
+        let entries = neither["entries"].take();
+        // The same hits, in a fight declared 5 s earlier.
+        let mut start_only = neither.clone();
+        start_only["startedAtUs"] = (NOON + 5 * SECOND).into();
+        start_only["firstHitUs"] = (NOON + 6 * SECOND).into();
+        start_only["pausedBeforeHitUs"] = 700_000.into();
+        for summary in [&neither, &start_only] {
+            assert!(store
+                .add_fight(
+                    &NewFight {
+                        started_at_us: summary["startedAtUs"].as_i64().unwrap(),
+                        ended_at_us: summary["endedAtUs"].as_i64(),
+                        session_id: None,
+                        summary: summary.to_string(),
+                        entries: entries.to_string(),
+                    },
+                    1,
+                )
+                .unwrap());
+        }
+        drop(store);
+
+        let engine = directory.engine();
+        let list = engine.fights(10, None).unwrap().unwrap();
+        let (neither, start_only) = (&list.fights[0].fight, &list.fights[1].fight);
+        assert_eq!(neither.first_hit_us, Some(NOON + 10 * SECOND));
+        assert_eq!(neither.last_hit_us, Some(NOON + 13 * SECOND));
+        assert_eq!(neither.paused_after_hit_us, 0);
+        // A start that was kept is not worked out again.
+        assert_eq!(start_only.first_hit_us, Some(NOON + 6 * SECOND));
+        assert_eq!(start_only.paused_before_hit_us, 700_000);
+        assert_eq!(start_only.last_hit_us, Some(NOON + 13 * SECOND));
+        // The rest of the summary is as it was stored.
+        assert_eq!((neither.damage, neither.paused_us), (5_000, 1_500_000));
+        // Nothing was read again from a capture.
+        assert_eq!(list.fights[0].reread_at_us, None);
+
+        // The next start finds the field and changes nothing.
+        drop(engine);
+        assert_eq!(
+            directory.engine().fights(10, Some(&list.revision)).unwrap(),
+            None
+        );
     }
 
     #[test]

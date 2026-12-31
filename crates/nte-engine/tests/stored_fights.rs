@@ -55,11 +55,19 @@ fn with_rolls_and_breaks() -> (Value, Value) {
     (summary, entries)
 }
 
-/// The shape of today: also the ability and the element of a hit.
-fn today() -> (Value, Value) {
+/// Then the ability and the element of a hit.
+fn with_the_ability_and_element() -> (Value, Value) {
     let (summary, mut entries) = with_rolls_and_breaks();
     entries[2]["ability"] = "GA_Sample_Branch".into();
     entries[2]["element"] = 4.into();
+    (summary, entries)
+}
+
+/// The shape of today: also the end of the rate's clock.
+fn today() -> (Value, Value) {
+    let (mut summary, entries) = with_the_ability_and_element();
+    summary["lastHitUs"] = 10_200_000.into();
+    summary["pausedAfterHitUs"] = 300_000.into();
     (summary, entries)
 }
 
@@ -179,6 +187,10 @@ fn a_fight_of_every_older_shape_opens_with_all_it_holds() {
         ("first", first()),
         ("with the first hit", with_the_first_hit()),
         ("with rolls and breaks", with_rolls_and_breaks()),
+        (
+            "with the ability and element",
+            with_the_ability_and_element(),
+        ),
         ("today", today()),
     ];
     for (name, stored) in shapes {
@@ -199,11 +211,27 @@ fn a_fight_of_every_older_shape_opens_with_all_it_holds() {
 /// from "not known" by it.
 #[test]
 fn what_an_old_fight_lacks_is_not_made_up() {
-    let (summary, entries) = opened("lacks", &first());
-    assert_eq!(summary["firstHitUs"], Value::Null);
+    let (_, entries) = opened("lacks", &first());
     for field in ["critical", "breakBar", "ability", "element"] {
         assert_eq!(entries[2].get(field), None, "{field}");
     }
+}
+
+/// The clock of damage per second is not a fact of the fight but a reading
+/// of its timeline: an old fight gets it when the app first lists it. With
+/// its first lines lost, the whole fight counts, and the end stays unknown.
+#[test]
+fn an_old_fight_gets_the_clock_of_its_rate_from_its_timeline() {
+    let (summary, _) = opened("clock", &first());
+    assert_eq!(summary["firstHitUs"], 10_000_000);
+    assert_eq!(summary["pausedBeforeHitUs"], 0);
+    assert_eq!(summary["lastHitUs"], Value::Null);
+    assert_eq!(summary["pausedAfterHitUs"], 0);
+    // A start that was kept stays; only the end is added.
+    let (summary, _) = opened("end", &with_the_first_hit());
+    assert_eq!(summary["firstHitUs"], 10_200_000);
+    assert_eq!(summary["pausedBeforeHitUs"], 200_000);
+    assert_eq!(summary["lastHitUs"], Value::Null);
 }
 
 #[test]

@@ -307,10 +307,17 @@ function withGaps(detail: FightDetail, gaps: Plan["gaps"]): FightDetail {
     };
   }
   // The first builds: no critical hits, Break bars, elements or effects, and
-  // no word about when the rate starts.
+  // no word about when the rate starts or ends.
   return {
     ...detail,
-    fight: { ...fight, firstHitUs: null, pausedBeforeHitUs: 0, dropped: 12 },
+    fight: {
+      ...fight,
+      firstHitUs: null,
+      pausedBeforeHitUs: 0,
+      lastHitUs: null,
+      pausedAfterHitUs: 0,
+      dropped: 12,
+    },
     entries: detail.entries.map((entry) => {
       if (entry.kind !== "hit") return entry;
       const { critical: _c, breakBar: _b, element: _e, ability: _a, ...hit } = entry;
@@ -513,6 +520,7 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
     only.defeated = true;
   }
   const firstHitUs = hits[0]?.atUs ?? null;
+  const lastHitUs = hits.at(-1)?.atUs ?? null;
   const detail: FightDetail = {
     id,
     sessionId: plan.capture ? 40 - Math.floor(plan.hoursAgo) : null,
@@ -527,7 +535,8 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
       pausedUs,
       pausedSinceUs: null,
       // On the summary the app sends; the overlay's own type may lack them.
-      ...{ firstHitUs, pausedBeforeHitUs: 0 },
+      // The made-up hides all come before a move's hits: none after the last.
+      ...{ firstHitUs, pausedBeforeHitUs: 0, lastHitUs, pausedAfterHitUs: 0 },
       place: plan.place,
       ...(plan.video ? { video: `fight-sample-${id}.mp4` } : {}),
       dropped: 0,

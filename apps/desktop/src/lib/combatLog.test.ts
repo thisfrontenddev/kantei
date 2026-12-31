@@ -34,6 +34,8 @@ function fight(overrides: Partial<FightView> = {}): FightView {
     pausedSinceUs: null,
     firstHitUs: null,
     pausedBeforeHitUs: 0,
+    lastHitUs: null,
+    pausedAfterHitUs: 0,
     actions: [],
     ...overrides,
   };
@@ -95,6 +97,42 @@ describe("the clock of the rate", () => {
     });
     expect(activeUs(both, 0)).toBe(4 * SECOND);
     expect(perSecond(both, 0)).toBe(10_000);
+  });
+
+  it("stops at the last hit once the fight is over, not at the game's leave call", () => {
+    // Two hits 2 s apart, then 46 s of waiting for the call that ends the
+    // fight.
+    const short = fight({
+      endedAtUs: 60 * SECOND,
+      damage: 90_000,
+      firstHitUs: 12 * SECOND,
+      lastHitUs: 14 * SECOND,
+    });
+    expect(activeUs(short, 0)).toBe(2 * SECOND);
+    expect(perSecond(short, 0)).toBe(45_000);
+    // The timer still counts the whole fight.
+    expect(lastedUs(short, 0)).toBe(50 * SECOND);
+    // While the fight was on, the clock ran to now.
+    const on = fight({ damage: 90_000, firstHitUs: 12 * SECOND, lastHitUs: 14 * SECOND });
+    expect(activeUs(on, 20 * SECOND)).toBe(8 * SECOND);
+    // Hidden from 13.5 to 16 s, across the last hit, and from 20 to 24 s
+    // during the wait: only the half second before the hit is taken off.
+    const hidden = fight({
+      ...short,
+      pausedUs: 6_500_000,
+      pausedBeforeHitUs: 0,
+      pausedAfterHitUs: 6 * SECOND,
+    });
+    expect(activeUs(hidden, 0)).toBe(1_500_000);
+    expect(perSecond(hidden, 0)).toBe(60_000);
+    // A record from before the last hit was kept runs to the end.
+    const old = fight({ endedAtUs: 60 * SECOND, damage: 90_000, firstHitUs: 12 * SECOND });
+    expect(activeUs(old, 0)).toBe(48 * SECOND);
+    // A last hit told before the first, as the first was told late and
+    // moved: never a negative time.
+    const odd = fight({ ...short, lastHitUs: 11 * SECOND });
+    expect(activeUs(odd, 0)).toBe(0);
+    expect(perSecond(odd, 0)).toBe(90_000);
   });
 
   it("has no rate before the first hit and runs from there", () => {

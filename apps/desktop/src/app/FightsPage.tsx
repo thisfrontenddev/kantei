@@ -172,7 +172,10 @@ function Result({
           </div>
         </div>
         {own !== null && (
-          <div className="shrink-0" title="Counted from the first hit, without cutscenes">
+          <div
+            className="shrink-0"
+            title="Counted from the first hit to the last, without cutscenes"
+          >
             <p className="text-[42px] leading-[0.95] xl:text-[52px] font-bold tabular-nums edged">
               {amount(own)}
             </p>

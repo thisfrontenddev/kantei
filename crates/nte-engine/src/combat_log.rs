@@ -20,7 +20,9 @@
 //! time is kept apart, so damage per second can leave it out. The clock of
 //! that rate starts at the first hit the player's characters deal
 //! ([`FightLog::first_hit_us`]), which can be long after the game declares
-//! the fight.
+//! the fight, and once the fight is over it ends at their last hit
+//! ([`FightLog::last_hit_us`]), which the game's "leave" call follows some
+//! time later.
 //!
 //! A fight is opened and closed by the fight tracker
 //! ([`crate::combat::CombatTracker`]), so the sections here are exactly the
@@ -264,6 +266,16 @@ pub struct FightLog {
     /// must not leave out a second time; all of it while there is no hit.
     #[serde(default)]
     pub paused_before_hit_us: i64,
+    /// The last hit one of the player's characters dealt: once the fight is
+    /// over, the rate counts up to here and not to the game's "leave" call,
+    /// which comes some time later. `None` before any hit, and in a record
+    /// from before this was kept.
+    #[serde(default)]
+    pub last_hit_us: Option<i64>,
+    /// The part of `paused_us` from after `last_hit_us`, which the rate must
+    /// not leave out a second time either.
+    #[serde(default)]
+    pub paused_after_hit_us: i64,
     pub entries: Vec<Entry>,
     /// Entries dropped from the front of a very long fight.
     #[serde(default)]
@@ -289,6 +301,8 @@ impl FightLog {
             video: None,
             first_hit_us: None,
             paused_before_hit_us: 0,
+            last_hit_us: None,
+            paused_after_hit_us: 0,
             entries: Vec::new(),
             dropped: 0,
             hides: Vec::new(),
@@ -306,7 +320,7 @@ impl FightLog {
         if let Some(since) = self.paused_since_us.take() {
             self.paused_us += (at_us - since).max(0);
             self.hides.push((since, at_us));
-            self.count_hidden_before_hit();
+            self.count_hidden_around_hits();
         }
     }
 
@@ -314,28 +328,39 @@ impl FightLog {
     /// order, and one from just before the fight counts from its start.
     fn player_hit(&mut self, at_us: i64) {
         let at_us = at_us.max(self.started_at_us);
+        let mut moved = false;
         if self.first_hit_us.is_none_or(|first| at_us < first) {
             self.first_hit_us = Some(at_us);
-            self.count_hidden_before_hit();
+            moved = true;
+        }
+        if self.last_hit_us.is_none_or(|last| at_us > last) {
+            self.last_hit_us = Some(at_us);
+            moved = true;
+        }
+        if moved {
+            self.count_hidden_around_hits();
         }
     }
 
-    /// Work `first_hit_us` and `paused_before_hit_us` out from the entries:
-    /// for a record saved before they were kept, or one whose entries were
-    /// put back together. Does nothing when the first entries were dropped,
-    /// since the first hit may be among them.
+    /// Work `first_hit_us`, `last_hit_us` and the hidden time around them
+    /// out from the entries: for a record saved before they were kept, or
+    /// one whose entries were put back together. Does nothing when the first
+    /// entries were dropped, since the first hit may be among them.
     pub fn count_rate_from_entries(&mut self) {
         if self.dropped > 0 {
             return;
         }
         let mut first_hit = None;
+        let mut last_hit = None;
         let mut changes = Vec::new();
         for entry in &self.entries {
             match entry.what {
                 What::Hit {
                     by_player: true, ..
-                } if first_hit.is_none() => {
-                    first_hit = Some(entry.at_us.max(self.started_at_us));
+                } => {
+                    let at_us = entry.at_us.max(self.started_at_us);
+                    first_hit.get_or_insert(at_us);
+                    last_hit = Some(last_hit.map_or(at_us, |last: i64| last.max(at_us)));
                 }
                 What::Interface { shown } => changes.push((entry.at_us, shown)),
                 _ => {}
@@ -359,15 +384,24 @@ impl FightLog {
             self.hides.push((from, ended));
         }
         self.first_hit_us = first_hit;
-        self.count_hidden_before_hit();
+        self.last_hit_us = last_hit;
+        self.count_hidden_around_hits();
     }
 
-    fn count_hidden_before_hit(&mut self) {
+    /// The hidden time before the first hit and after the last, from the
+    /// hides. All of it is "before" while there is no hit.
+    fn count_hidden_around_hits(&mut self) {
         let first = self.first_hit_us.unwrap_or(i64::MAX);
+        let last = self.last_hit_us.unwrap_or(i64::MAX);
         self.paused_before_hit_us = self
             .hides
             .iter()
             .map(|&(from, to)| (to.min(first) - from).max(0))
+            .sum();
+        self.paused_after_hit_us = self
+            .hides
+            .iter()
+            .map(|&(from, to)| (to - from.max(last)).max(0))
             .sum();
     }
 
@@ -467,6 +501,10 @@ pub struct FightView {
     /// second counts from; and the part of `paused_us` before it.
     pub first_hit_us: Option<i64>,
     pub paused_before_hit_us: i64,
+    /// Their last hit, where the rate of a fight that is over counts to;
+    /// and the part of `paused_us` after it.
+    pub last_hit_us: Option<i64>,
+    pub paused_after_hit_us: i64,
     /// The latest actions, oldest first; only for the newest fight.
     pub actions: Vec<ActionView>,
 }
@@ -875,6 +913,8 @@ impl CombatLog {
             video: fight.video.clone(),
             first_hit_us: fight.first_hit_us,
             paused_before_hit_us: fight.paused_before_hit_us,
+            last_hit_us: fight.last_hit_us,
+            paused_after_hit_us: fight.paused_after_hit_us,
             dropped: fight.dropped,
             hides: fight.hides.clone(),
         }
@@ -990,6 +1030,8 @@ impl CombatLog {
                     paused_since_us: fight.paused_since_us,
                     first_hit_us: fight.first_hit_us,
                     paused_before_hit_us: fight.paused_before_hit_us,
+                    last_hit_us: fight.last_hit_us,
+                    paused_after_hit_us: fight.paused_after_hit_us,
                     actions,
                 }
             })
@@ -1321,12 +1363,49 @@ mod tests {
     }
 
     #[test]
+    fn the_rate_counts_to_the_last_hit_a_character_deals() {
+        let mut log = CombatLog::new(Names::builtin());
+        log.fight_started(&fight(10 * SECOND, None), None);
+        assert_eq!(log.view().fights[0].last_hit_us, None);
+        log.hit(&hit(12 * SECOND, zankou(), monster(1), 1_000, None));
+        log.hit(&hit(14 * SECOND, zankou(), monster(1), 1_000, None));
+        // An enemy strikes after that: not the player's hit.
+        log.hit(&hit(15 * SECOND, monster(1), zankou(), 300, None));
+        assert_eq!(log.view().fights[0].last_hit_us, Some(14 * SECOND));
+        // One told late, from between the two, moves neither end.
+        log.hit(&hit(13 * SECOND, zankou(), monster(1), 1_000, None));
+        let view = log.view().fights.remove(0);
+        assert_eq!(view.first_hit_us, Some(12 * SECOND));
+        assert_eq!(view.last_hit_us, Some(14 * SECOND));
+        // Hidden across the last hit, and again during the long wait for
+        // the game's "leave" call: the part after the hit is the rate's to
+        // keep.
+        log.interface(13_500_000, false);
+        log.interface(16 * SECOND, true);
+        log.interface(20 * SECOND, false);
+        log.interface(24 * SECOND, true);
+        log.fight_ended(&fight(10 * SECOND, Some(60 * SECOND)));
+        let view = log.view().fights.remove(0);
+        assert_eq!(view.paused_us, 6_500_000);
+        assert_eq!(view.paused_before_hit_us, 0);
+        assert_eq!(view.paused_after_hit_us, 6 * SECOND);
+        // The fight itself still ends when the game says so.
+        assert_eq!(view.ended_at_us, Some(60 * SECOND));
+        // The saved record has both, under the names the app reads.
+        let saved = serde_json::to_value(log.newest().unwrap()).unwrap();
+        assert_eq!(saved["lastHitUs"], 14 * SECOND);
+        assert_eq!(saved["pausedAfterHitUs"], 6 * SECOND);
+    }
+
+    #[test]
     fn a_record_without_its_first_hit_gets_it_from_its_entries() {
         // The record as an older build saved it: no first hit, nothing
         // counted before it.
         let older = |log: &CombatLog| FightLog {
             first_hit_us: None,
             paused_before_hit_us: 0,
+            last_hit_us: None,
+            paused_after_hit_us: 0,
             hides: Vec::new(),
             ..log.newest().unwrap()
         };
@@ -1345,6 +1424,10 @@ mod tests {
         let kept = log.newest().unwrap();
         assert_eq!(kept.paused_us, 6 * SECOND);
         assert_eq!(kept.paused_before_hit_us, 3 * SECOND);
+        // The one hit is the last as well: hidden 20 to 22 s and 29 to 30 s
+        // after it.
+        assert_eq!(kept.last_hit_us, Some(20 * SECOND));
+        assert_eq!(kept.paused_after_hit_us, 3 * SECOND);
         let mut record = older(&log);
         record.count_rate_from_entries();
         // The same as what was counted live, hides included.
