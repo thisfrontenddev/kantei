@@ -79,7 +79,19 @@ pub fn start(folder: Option<&Path>) {
             folder.display()
         );
     }
-    std::panic::set_hook(Box::new(|panic| tracing::error!("{panic}")));
+    std::panic::set_hook(Box::new(|panic| {
+        tracing::error!("{}", one_line(&panic.to_string()));
+    }));
+}
+
+/// A text as one line. The panic hook's text puts the message on a line of
+/// its own; a line of the log has one date and one level.
+fn one_line(text: &str) -> String {
+    text.lines()
+        .map(str::trim_end)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `app.log` and its rotated copies: the current file never grows past the
@@ -126,8 +138,11 @@ impl RotatingFile {
     }
 
     /// Move the file one place back, and each copy with it, and start a new
-    /// one. If the file cannot be moved (a reader holds it), it is emptied
-    /// in place instead: the size limit holds either way.
+    /// one. If the file cannot be moved (a reader holds it without delete
+    /// sharing), its lines are copied to the first place back and the file
+    /// is emptied through a second handle: on Windows the handle that
+    /// appends may not empty it. If that fails too, the file grows by at
+    /// most another limit before the next try.
     fn rotate(&mut self) {
         let moved = (|| -> io::Result<()> {
             if self.kept == 1 {
@@ -146,7 +161,13 @@ impl RotatingFile {
         match moved.and_then(|()| append_to(&self.path)) {
             Ok(file) => self.file = file,
             Err(_) => {
-                let _ = self.file.set_len(0);
+                if self.kept > 1 {
+                    let _ = fs::copy(&self.path, self.numbered(1));
+                }
+                let _ = OpenOptions::new()
+                    .write(true)
+                    .truncate(true)
+                    .open(&self.path);
             }
         }
         self.written = 0;
@@ -381,6 +402,38 @@ mod tests {
         log.write_all(b"a line of more than ten bytes\n").unwrap();
         assert_eq!(folder.read("app.log"), "a line of more than ten bytes\n");
         assert_eq!(folder.read("app.log.1"), "short\n");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_held_file_is_emptied_and_its_lines_kept() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        const FILE_SHARE_WRITE: u32 = 2;
+        let folder = Folder::new("held");
+        let path = folder.0.join(FILE);
+        let mut log = RotatingFile::with_limits(path.clone(), 27, 3).unwrap();
+        log.write_all(b"line 1 xxxxx\n").unwrap();
+        // A reader that shares no delete: the file cannot be renamed.
+        let _reader = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(&path)
+            .unwrap();
+        log.write_all(b"line 2 xxxxx\n").unwrap();
+        log.write_all(b"line 3 xxxxx\n").unwrap();
+        assert_eq!(folder.read("app.log"), "line 3 xxxxx\n");
+        assert_eq!(folder.read("app.log.1"), "line 1 xxxxx\nline 2 xxxxx\n");
+        assert!(fs::metadata(&path).unwrap().len() <= 27);
+    }
+
+    #[test]
+    fn a_panic_is_one_line() {
+        assert_eq!(
+            one_line("panicked at src\\main.rs:200:5:\nfailed to start the application"),
+            "panicked at src\\main.rs:200:5: failed to start the application"
+        );
+        assert_eq!(one_line("one\r\ntwo\n\nthree\n"), "one two three");
     }
 
     #[test]

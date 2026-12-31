@@ -214,7 +214,7 @@ mod tests {
     fn old_data_is_copied_and_the_old_folder_kept() {
         let base = Base::new("old-only").with_old_data();
         assert_eq!(data_dir_in(&base.0), base.old(), "in use until copied");
-        // The updater opens the new log before the app starts.
+        // The app writes its log in the new folder before the copy.
         fs::create_dir_all(base.new_dir()).unwrap();
         fs::write(base.new_dir().join("app.log"), b"new log").unwrap();
 
