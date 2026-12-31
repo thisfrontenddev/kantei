@@ -141,6 +141,19 @@ pub enum PullDecodeError {
     LengthMismatch { declared: i32, consumed: usize },
 }
 
+impl PullDecodeError {
+    /// The kind of failure, without its numbers: the same for every page
+    /// that fails the same way.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Truncated => "truncated",
+            Self::TooManyRecords(_) => "too_many_records",
+            Self::TooManyItems(_) => "too_many_items",
+            Self::LengthMismatch { .. } => "length_mismatch",
+        }
+    }
+}
+
 /// Bit offset of the struct-name string, if the payload contains it.
 fn find_anchor(payload: &[u8]) -> Option<usize> {
     find_fstring(payload, RECORD_STRUCT)

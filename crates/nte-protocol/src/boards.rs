@@ -87,6 +87,19 @@ pub enum BoardDecodeError {
     LengthMismatch { declared: i32, consumed: usize },
 }
 
+impl BoardDecodeError {
+    /// The kind of failure, without its numbers: the same for every board
+    /// state that fails the same way.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Truncated => "truncated",
+            TooManyBoards(_) => "too_many_boards",
+            UnexpectedLayout => "unexpected_layout",
+            LengthMismatch { .. } => "length_mismatch",
+        }
+    }
+}
+
 use BoardDecodeError::{LengthMismatch, TooManyBoards, Truncated, UnexpectedLayout};
 
 fn text(reader: &mut BitReader<'_>) -> Result<String, BoardDecodeError> {

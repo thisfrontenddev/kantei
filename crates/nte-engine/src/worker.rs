@@ -17,10 +17,12 @@ use nte_store::Store;
 use crate::clock;
 use crate::combat::{CombatEvent, CombatStatus, CombatTracker};
 use crate::combat_log::{CombatLog, FightLog};
+use crate::drift::DriftTracker;
 use crate::engine::Outcome;
 use crate::fights;
 use crate::hits::HitTracker;
 use crate::location::{self, Location, LocationTracker};
+use crate::names::Names;
 use crate::pending::Pending;
 use crate::pull_cache::{self, HistoryEvent, HistoryWatcher, Snapshots};
 use crate::recorder::FightRecorder;
@@ -45,6 +47,8 @@ pub(crate) struct Readers {
     pub carried: Option<Location>,
     /// The record of fights the overlay shows.
     pub log: Arc<Mutex<CombatLog>>,
+    /// The names table, for the ids the drift tracker checks.
+    pub names: Names,
 }
 
 /// Pull-history messages on their way from the capture to the database.
@@ -70,13 +74,14 @@ impl PullFeed {
         }
     }
 
-    fn offer(&mut self, ts_us: i64, datagram: &Datagram<'_>) {
+    /// Returns the message found, if any; it is written at the next flush.
+    fn offer(&mut self, ts_us: i64, datagram: &Datagram<'_>) -> Option<&HistoryEvent> {
         if datagram.transport != Transport::Udp {
-            return;
+            return None;
         }
-        if let Some(event) = self.watcher.offer(ts_us, datagram.payload) {
-            self.waiting.push((ts_us, event));
-        }
+        let event = self.watcher.offer(ts_us, datagram.payload)?;
+        self.waiting.push((ts_us, event));
+        self.waiting.last().map(|(_, event)| event)
     }
 
     /// Merge what arrived since the last call into the stored history.
@@ -107,6 +112,8 @@ struct Sink {
     recording_published: Option<String>,
     location: LocationTracker,
     hits: HitTracker,
+    /// Where the traffic no longer matches what the readers expect.
+    drift: DriftTracker,
     log: Arc<Mutex<CombatLog>>,
     session_id: i64,
     /// Fights that are over and not stored yet.
@@ -119,7 +126,12 @@ impl Sink {
         self.writer.write_packet(ts_us, frame)?;
         self.outcome.packets += 1;
         self.outcome.bytes += datagram.payload.len() as u64;
-        self.pulls.offer(ts_us, datagram);
+        if let Some(event) = self.pulls.offer(ts_us, datagram) {
+            self.drift.pull_event(ts_us, event);
+        }
+        for problem in self.pulls.watcher.take_problems() {
+            self.drift.pull_problem(&problem);
+        }
         self.watch_combat(ts_us, datagram);
         state::ingest(&self.shared, ts_us, datagram, self.local_ip);
         Ok(())
@@ -140,11 +152,18 @@ impl Sink {
             self.publish_combat(&events);
         }
         self.watch_hits(ts_us, direction, datagram.payload);
+        let sender = if direction == Direction::Outbound {
+            Sender::Client
+        } else {
+            Sender::Server
+        };
+        self.drift.offer(ts_us, remote, sender, datagram.payload);
         if direction != Direction::Outbound {
             // The server says where the player is.
             if let Some(location) = self.location.offer(ts_us, remote, datagram.payload) {
                 let location = location.clone();
                 tracing::info!(place = %location.place.label(), "location changed");
+                self.drift.location(&location);
                 self.recorder.set_place(Some(location.place.clone()));
                 let pid = {
                     let mut inner = state::lock(&self.shared);
@@ -167,6 +186,7 @@ impl Sink {
             Sender::Server
         };
         let hits = self.hits.offer(ts_us, sender, payload);
+        self.drift.hits(&hits);
         let skills = self.hits.take_skill_uses();
         let breaks = self.hits.take_break_hits();
         if hits.is_empty() && skills.is_empty() && breaks.is_empty() {
@@ -194,6 +214,7 @@ impl Sink {
             match event {
                 CombatEvent::Entered(fight) => {
                     tracing::info!(started_by = ?fight.started_by, "fight started");
+                    self.drift.fight_started(fight);
                     let place = self
                         .location
                         .current()
@@ -201,6 +222,7 @@ impl Sink {
                     lock_log(&self.log).fight_started(fight, place);
                 }
                 CombatEvent::Exited(fight) => {
+                    self.drift.fight_ended(fight);
                     {
                         let mut log = lock_log(&self.log);
                         if let Some(video) = self.recorder.recording() {
@@ -265,6 +287,7 @@ pub(crate) fn run(
         mut recorder,
         carried,
         log,
+        names,
     } = readers;
     lock_log(&log).reset();
     recorder.set_place(carried.as_ref().map(|location| location.place.clone()));
@@ -281,6 +304,7 @@ pub(crate) fn run(
         recording_published: None,
         location: LocationTracker::starting_at(carried),
         hits: HitTracker::new(),
+        drift: DriftTracker::new(names),
         log,
         session_id,
         unsaved: Vec::new(),
@@ -332,6 +356,7 @@ pub(crate) fn run(
             sink.recorder.tick(now_us);
             sink.publish_recording();
             sink.save_fights(now_us);
+            sink.drift.flush(&sink.pulls.store, Some(sink.session_id));
             if ignored > 0 {
                 state::lock(&sink.shared).ignored_packets += ignored;
                 ignored = 0;
@@ -372,6 +397,8 @@ pub(crate) fn run(
     let ended = sink.combat.finish(clock::now_us());
     sink.publish_combat(ended.as_slice());
     sink.save_fights(i64::MAX);
+    sink.drift.finish(clock::now_us());
+    sink.drift.flush(&sink.pulls.store, Some(sink.session_id));
     sink.recorder.finish();
     sink.publish_recording();
     sink.outcome.pulls_saved = sink.pulls.saved;

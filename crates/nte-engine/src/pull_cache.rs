@@ -51,14 +51,62 @@ pub(crate) enum HistoryEvent {
     Boards(Vec<BoardState>),
 }
 
+/// A pull-history message that was found but did not decode: the traffic
+/// no longer has the shape the decoder knows. For [`crate::drift`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PullProblem {
+    pub ts_us: i64,
+    /// `true` for a history page, `false` for the board state.
+    pub page: bool,
+    /// The kind of failure, as the decoder names it.
+    pub name: &'static str,
+    /// The failure in words.
+    pub error: String,
+    /// The start of the payload, up to [`PROBLEM_SAMPLE_BYTES`] bytes.
+    pub sample: Vec<u8>,
+}
+
+/// Bytes of a payload kept with a [`PullProblem`]: the header, not the
+/// records, which name what the player pulled.
+const PROBLEM_SAMPLE_BYTES: usize = 48;
+/// Problems kept while nobody takes them.
+const MAX_PROBLEMS: usize = 64;
+
 /// Picks pull-history messages out of a stream of UDP payloads.
 #[derive(Debug, Default)]
 pub(crate) struct HistoryWatcher {
     /// Board and time of the latest count request still waiting for its reply.
     asked: Option<(u32, i64)>,
+    /// Messages found that did not decode, since they were last taken.
+    problems: Vec<PullProblem>,
 }
 
 impl HistoryWatcher {
+    /// The messages found since the last call that did not decode.
+    pub fn take_problems(&mut self) -> Vec<PullProblem> {
+        std::mem::take(&mut self.problems)
+    }
+
+    fn problem(
+        &mut self,
+        ts_us: i64,
+        page: bool,
+        name: &'static str,
+        error: String,
+        payload: &[u8],
+    ) {
+        if self.problems.len() >= MAX_PROBLEMS {
+            self.problems.remove(0);
+        }
+        self.problems.push(PullProblem {
+            ts_us,
+            page,
+            name,
+            error,
+            sample: payload[..payload.len().min(PROBLEM_SAMPLE_BYTES)].to_vec(),
+        });
+    }
+
     pub fn offer(&mut self, ts_us: i64, payload: &[u8]) -> Option<HistoryEvent> {
         match known::recognize(payload) {
             Some(KnownMessage::PullCountRequest { selector }) => {
@@ -79,8 +127,18 @@ impl HistoryWatcher {
             Some(_) => None,
             None if payload.len() < MIN_PAGE_PAYLOAD => None,
             None => match decode_pull_page(payload) {
-                Some(page) => page.ok().map(HistoryEvent::Page),
-                None => decode_board_states(payload)?.ok().map(HistoryEvent::Boards),
+                Some(Ok(page)) => Some(HistoryEvent::Page(page)),
+                Some(Err(error)) => {
+                    self.problem(ts_us, true, error.name(), error.to_string(), payload);
+                    None
+                }
+                None => match decode_board_states(payload)? {
+                    Ok(boards) => Some(HistoryEvent::Boards(boards)),
+                    Err(error) => {
+                        self.problem(ts_us, false, error.name(), error.to_string(), payload);
+                        None
+                    }
+                },
             },
         }
     }

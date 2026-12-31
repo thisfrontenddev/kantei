@@ -12,6 +12,7 @@ mod clock;
 mod combat;
 mod combat_log;
 mod diagnostics;
+mod drift;
 mod effects;
 mod engine;
 mod fights;
@@ -53,6 +54,9 @@ pub use combat_log::{
     WatchedKey, What, HOLD_US, LEAD_US, VIEW_ACTIONS, VIEW_FIGHTS, WATCHED_KEYS,
 };
 pub use diagnostics::{diagnose, Diagnostics};
+pub use drift::{
+    game_data_version, read_drift, DriftReport, DriftTracker, Kind as DriftKind, KANTEI_VERSION,
+};
 pub use effects::{effect, label as effect_label, Effect};
 pub use engine::{Engine, EngineConfig, EngineError, LiveOptions, PullReport, DEFAULT_KEEP_DAYS};
 pub use fights::{
