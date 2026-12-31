@@ -11,7 +11,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { FightDetail, FightEntry } from "../../apps/desktop/src/lib/types";
-import { DATABASE, mustBeOurs, option, run, TEST_DATA } from "./folders";
+import { DATABASE, mustBeOurs, option, run, shareTestData, TEST_DATA } from "./folders";
 
 type MockFights = typeof import("../../apps/desktop/src/lib/mockFights");
 type MockPulls = typeof import("../../apps/desktop/src/lib/mockPulls");
@@ -175,6 +175,8 @@ await run(async () => {
     throw new Error(`There is no seed "${asked}". There are: ${all.join(", ")}.`);
   }
   const now = Date.now() * 1_000;
+  // In a worktree `data/test` is the main checkout's: the seeds go there too.
+  shareTestData();
   for (const name of asked ? [asked] : all) {
     const folder = join(TEST_DATA, "seeds", name);
     mustBeOurs(folder);

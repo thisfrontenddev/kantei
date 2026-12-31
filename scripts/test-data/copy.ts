@@ -12,7 +12,7 @@
 import { constants, Database } from "bun:sqlite";
 import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
-import { DATABASE, INSTALLED, mustBeOurs, option, run, TEST_DATA } from "./folders";
+import { DATABASE, INSTALLED, mustBeOurs, option, run, shareTestData, TEST_DATA } from "./folders";
 
 const READ_ONLY = constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI;
 
@@ -240,6 +240,9 @@ const count = (name: string) => {
 if (import.meta.main) {
   await run(() => {
     const from = resolve(option("source") ?? INSTALLED[0] ?? "");
+    // In a worktree the copy is the main checkout's: one for all worktrees.
+    const linked = shareTestData();
+    if (linked) console.log(linked);
     console.log(
       copy({ from, to: TEST_DATA, captures: count("captures"), videos: count("videos") }),
     );

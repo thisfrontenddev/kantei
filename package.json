@@ -5,7 +5,7 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "bun run --cwd apps/desktop tauri dev",
+    "dev": "bun scripts/dev.ts",
     "build": "bun run --cwd apps/desktop tauri build",
     "web:dev": "bun run --cwd apps/desktop dev",
     "web:build": "bun run --cwd apps/desktop build",
