@@ -20,6 +20,7 @@ const FILTERS: readonly { value: TimelineFilter; label: string }[] = [
   { value: "input", label: "Keys" },
   { value: "skill", label: "Skills" },
   { value: "hit", label: "Hits" },
+  { value: "buff", label: "Buffs" },
 ];
 
 /** What a line says, what goes to its right edge, and more for a tooltip. */
@@ -73,6 +74,33 @@ function line(entry: FightEntry): { text: ReactNode; value: string; title: strin
           .filter(Boolean)
           .join(" · "),
       };
+    case "buff": {
+      const name = entry.name ?? entry.class ?? `effect ${entry.id}`;
+      return {
+        text: (
+          <>
+            {entry.character ?? "?"} <span className="text-dim">gets</span> {name}
+            {entry.stacks !== null && entry.stacks > 1 && (
+              <span className="ml-1.5 text-[11px] text-dim">×{entry.stacks}</span>
+            )}
+          </>
+        ),
+        value: entry.durationUs === null ? "" : `${(entry.durationUs / 1_000_000).toFixed(1)} s`,
+        title: [
+          entry.name === null ? "An effect the game does not show" : "Buff",
+          entry.class,
+          entry.desc,
+          entry.durationUs === null ? "lasts until removed" : null,
+          entry.endedUs !== null
+            ? `removed after ${((entry.endedUs - entry.atUs) / 1_000_000).toFixed(1)} s`
+            : entry.goneUs !== undefined && entry.goneUs !== null
+              ? `${entry.character ?? "the character"} left the view with it on`
+              : "its removal was not seen",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    }
     case "interface":
       return {
         text: (

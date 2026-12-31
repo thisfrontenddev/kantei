@@ -296,6 +296,41 @@ export type FightEntry = {
   /** What it took from the target's Break bar, if anything. */
   breakBar?: BreakTaken,
 } | {
+  "kind": "buff",
+  /** The part of a character it is on. */
+  part: number,
+  /** The character's name, once it is known whose part that is. */
+  character: string | null,
+  /**
+   * The item's number on the part's list: the same effect put on
+   * again gets a new one.
+   */
+  id: number,
+  /**
+   * The effect's class, as the game's files name it, when the
+   * capture says.
+   */
+  class: string | null,
+  /** What the game calls it, when it shows it to the player. */
+  name: string | null,
+  /** The game's description of it, when it shows it to the player. */
+  desc?: string,
+  /** How long it lasts by itself; null when it lasts until removed. */
+  durationUs: number | null,
+  stacks: number | null,
+  /**
+   * When the server put it on again, the last time: its duration
+   * counts from then.
+   */
+  refreshedUs?: number,
+  /** When the server removed it; null while that was not seen. */
+  endedUs: number | null,
+  /**
+   * When the character left the player's view with the buff still
+   * on: what came of it after was not seen.
+   */
+  goneUs?: number,
+} | {
   "kind": "interface",
   shown: boolean,
 });

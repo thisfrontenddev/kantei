@@ -263,6 +263,7 @@ mod tests {
             open: false,
             close: false,
             has_exports: false,
+            has_must_map: false,
             data,
             bit_len,
         }

@@ -200,7 +200,13 @@ const TABLES: [(&str, &[Field]); 20] = [
     ),
     (
         "Skill/Buffer/GameplayEffectTipsDataTable",
-        &[("icon", Asset, Always)],
+        &[
+            ("icon", Asset, Always),
+            ("GEParamName", Id, Always),
+            ("Name", Text, Always),
+            ("Desc", Text, Always),
+            ("BuffType", Constant(""), Always),
+        ],
     ),
     (
         "Skill/DT_GameplayEffectMappingData",

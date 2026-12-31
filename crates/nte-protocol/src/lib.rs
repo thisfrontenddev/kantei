@@ -24,6 +24,7 @@ pub mod abilities;
 pub mod attributes;
 pub mod bits;
 pub mod boards;
+pub mod buffs;
 pub mod combat;
 pub mod hits;
 pub mod instance;

@@ -57,6 +57,7 @@ use serde::Serialize;
 pub use nte_protocol::hits::Unit;
 
 use crate::break_bar::{BreakBar, BreakBars};
+use crate::buffs::{BuffEvent, BuffTracker};
 use crate::calls::{busiest_flow, find_server, read_udp, Captured};
 use crate::engine::EngineError;
 use crate::monsters::MonsterNames;
@@ -315,6 +316,8 @@ pub struct HitTracker {
     break_bars: BreakBars,
     /// Hits whose Break became known after they were returned.
     break_hits: Vec<Hit>,
+    /// The buffs on each character's parts.
+    buffs: BuffTracker,
 }
 
 impl HitTracker {
@@ -331,6 +334,12 @@ impl HitTracker {
     /// [`HitTracker::owners`] says whose each part is.
     pub fn take_skill_uses(&mut self) -> Vec<(u32, SkillRef)> {
         std::mem::take(&mut self.fresh)
+    }
+
+    /// What happened to buffs since the last time this was asked, oldest
+    /// first. For a live view; [`HitTracker::owners`] says whose each part is.
+    pub fn take_buff_events(&mut self) -> Vec<BuffEvent> {
+        self.buffs.take_events()
     }
 
     /// The hits [`HitTracker::offer`] returned earlier whose
@@ -553,6 +562,7 @@ impl HitTracker {
         for message in &messages {
             if message.sender == Sender::Server {
                 self.learn_abilities(message);
+                self.buffs.offer(ts_us, message);
                 if let Some(update) = instance::gameplay_update(message) {
                     self.monsters.arena_changed(match update {
                         GameplayUpdate::In { id } => Some(id),

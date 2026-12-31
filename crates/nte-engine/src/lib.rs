@@ -7,6 +7,7 @@
 
 mod auto;
 mod break_bar;
+pub mod buffs;
 mod calls;
 mod clock;
 mod combat;

@@ -39,6 +39,54 @@ interface Move {
   hides?: number;
 }
 
+/** The buff a character's skill or ultimate puts on them, made up. */
+interface BuffPlan {
+  name: string;
+  class: string;
+  desc: string;
+  /** How long it lasts by itself; null for one that lasts until removed. */
+  seconds: number | null;
+  /** Its removal is in the record when it ran out during the fight. */
+  removed: boolean;
+  /** Each use adds a stack, up to five. */
+  stacks: boolean;
+}
+
+const BUFFS: Record<string, BuffPlan> = {
+  Zankou: {
+    name: "Ember Edge",
+    class: "Buff_Sample_Zankou_EmberEdge",
+    desc: "Crit DMG up by 30% for 15 s after a skill.",
+    seconds: 15,
+    removed: true,
+    stacks: false,
+  },
+  Nitsa: {
+    name: "Ledger Bonus",
+    class: "Buff_Sample_Nitsa_Ledger",
+    desc: "Skill DMG up by 20% for 25 s.",
+    seconds: 25,
+    removed: false,
+    stacks: false,
+  },
+  Daffodill: {
+    name: "Resonance Hold",
+    class: "Buff_Sample_Daffodill_Hold",
+    desc: "Echoes deal more damage while it lasts.",
+    seconds: null,
+    removed: false,
+    stacks: false,
+  },
+  Blackbird: {
+    name: "Feather Count",
+    class: "Buff_Sample_Blackbird_Feathers",
+    desc: "One stack for each skill, up to 5. Each stack adds 4% ATK for 20 s.",
+    seconds: 20,
+    removed: true,
+    stacks: true,
+  },
+};
+
 const MOVES: Record<string, Move[]> = {
   Zankou: [
     move("LMB", "Attack", 0.12, "Melee1", "Wildfire", 2_300, 2, 0.6),
@@ -364,6 +412,37 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
   let pausedUs = 0;
   let t = plan.quiet ?? 0;
   let turn = 0;
+  let buffId = 50;
+  const stacks = new Map<string, number>();
+  /** The buff of `who`, put on at `seconds` into the fight. */
+  const buff = (who: string, seconds: number) => {
+    const its = BUFFS[who];
+    if (!its) return;
+    const count = Math.min(5, (stacks.get(who) ?? 0) + 1);
+    stacks.set(who, count);
+    const runsOut = its.seconds !== null && seconds + its.seconds < until;
+    // Put on again, it replaces the one still on.
+    const last = entries.findLast((entry) => entry.kind === "buff" && entry.character === who);
+    if (last?.kind === "buff" && (last.endedUs === null || last.endedUs > at(seconds))) {
+      last.endedUs = at(seconds);
+    }
+    buffId += 1;
+    entries.push({
+      atUs: at(seconds),
+      kind: "buff",
+      part: 9_000,
+      character: who,
+      id: buffId,
+      class: its.class,
+      name: its.name,
+      desc: its.desc,
+      durationUs: its.seconds === null ? null : its.seconds * SECOND,
+      stacks: its.stacks ? count : 1,
+      endedUs: its.removed && runsOut && its.seconds !== null ? at(seconds + its.seconds) : null,
+    });
+  };
+  // The first character came in with a buff from before the fight.
+  if (plan.team[0] && BUFFS[plan.team[0]]) buff(plan.team[0], -12);
   if (plan.team.length === 0) {
     entries.push({ atUs: at(1.2), kind: "input", key: "W", action: null, heldUs: 2_400_000 });
     entries.push({ atUs: at(4.1), kind: "input", key: "Space", action: "Jump", heldUs: 90_000 });
@@ -375,6 +454,15 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
       entries.push({ atUs: at(t), kind: "input", key, action: "Switch", heldUs: 110_000 });
       t += 0.3;
       const from = plan.team[(Math.floor(turn / 5) - 1) % plan.team.length] ?? "";
+      // The one who left took a buff that lasts until removed out of view.
+      const open = entries.findLast(
+        (entry) =>
+          entry.kind === "buff" &&
+          entry.character === from &&
+          entry.durationUs === null &&
+          entry.endedUs === null,
+      );
+      if (open?.kind === "buff") open.goneUs = at(t);
       const reaction = reactionBetween(elementOf(from), elementOf(who));
       // The Cycle gauge is not always full.
       if (reaction && turn % 4 !== 0) {
@@ -387,6 +475,23 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
           section: "QTE",
           ability: `GA_Sample_${who}_QTE`,
         });
+        // The assist puts one buff on both.
+        for (const [index, name] of [from, who].entries()) {
+          buffId += 1;
+          entries.push({
+            atUs: at(t),
+            kind: "buff",
+            part: 9_000 + index,
+            character: name,
+            id: buffId,
+            class: "Buff_Sample_Team_Rally",
+            name: "Rally Cry",
+            desc: "The team's ATK up by 10% for 8 s after an assist.",
+            durationUs: 8 * SECOND,
+            stacks: 1,
+            endedUs: at(t + 8),
+          });
+        }
         if (reaction === "Scorch") {
           const owner = from === "Zankou" ? from : who;
           for (let tick = 1; tick <= 15; tick++) {
@@ -435,6 +540,7 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
       section: pick.section,
       ability: null,
     });
+    if (pick.key !== "LMB" && turn % 2 === 1) buff(who, t + 0.2);
     if (pick.hides && t + pick.hides < until) {
       entries.push({ atUs: at(t + 0.1), kind: "interface", shown: false });
       t += pick.hides;

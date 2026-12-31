@@ -242,6 +242,24 @@ describe("damage by attack and by enemy", () => {
     expect(timelineLines(entries, "all")).toHaveLength(3);
   });
 
+  it("leaves out the buffs the game does not name", () => {
+    const buff = (id: number, name: string | null): FightEntry => ({
+      atUs: START,
+      kind: "buff",
+      part: 9,
+      character: "Zankou",
+      id,
+      class: "Buff_Sample",
+      name,
+      durationUs: null,
+      stacks: null,
+      endedUs: null,
+    });
+    const entries = [hit(0), buff(1, "Ember Edge"), buff(2, null)];
+    expect(timelineLines(entries, "all")).toHaveLength(2);
+    expect(timelineLines(entries, "buff")).toHaveLength(1);
+  });
+
   it("writes small shares as less than one percent", () => {
     expect(percent(1, 1_000)).toBe("<1%");
     expect(percent(425, 1_000)).toBe("43%");

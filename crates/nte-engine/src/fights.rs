@@ -33,6 +33,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::break_bar::BreakBar;
+use crate::buffs::BuffEvent;
 use crate::calls::read_udp;
 use crate::clock;
 use crate::combat::{Fight, FightStart};
@@ -784,6 +785,8 @@ struct Reading {
     last_us: i64,
     hits: Vec<Hit>,
     skills: Vec<(u32, SkillRef)>,
+    /// What happened to buffs, in the order of time.
+    buffs: Vec<BuffEvent>,
     owners: HashMap<u32, Owner>,
     /// Each place the player was in, and since when.
     places: Vec<(i64, Place)>,
@@ -801,6 +804,7 @@ fn read_capture(path: &Path) -> Result<Reading, EngineError> {
         last_us: packets.last().map_or(i64::MIN, |packet| packet.ts_us),
         hits: Vec::new(),
         skills: Vec::new(),
+        buffs: Vec::new(),
         owners: HashMap::new(),
         places: Vec::new(),
     };
@@ -821,6 +825,7 @@ fn read_capture(path: &Path) -> Result<Reading, EngineError> {
         // What a hit took from the Break bar can follow its answer.
         tracker.complete_breaks(&mut reading.hits);
         reading.skills.extend(tracker.take_skill_uses());
+        reading.buffs.extend(tracker.take_buff_events());
         if direction != Direction::Outbound {
             if let Some(at) = location.offer(packet.ts_us, packet.src, &packet.payload) {
                 reading.places.push((packet.ts_us, at.place.clone()));
@@ -842,7 +847,17 @@ fn read_capture(path: &Path) -> Result<Reading, EngineError> {
 enum Event<'a> {
     Skill(u32, &'a SkillRef),
     Hit(&'a Hit),
+    Buff(&'a BuffEvent),
     Interface(bool),
+}
+
+fn buff_time(event: &BuffEvent) -> i64 {
+    match event {
+        BuffEvent::Started { at_us, .. }
+        | BuffEvent::Changed { at_us, .. }
+        | BuffEvent::Ended { at_us, .. }
+        | BuffEvent::Gone { at_us, .. } => *at_us,
+    }
 }
 
 /// When a stored fight ended, for the few that never saw their end.
@@ -859,17 +874,23 @@ fn end_of(fight: &FightLog) -> i64 {
 /// are that capture's, oldest first; the result is in the same order.
 ///
 /// Every hit of the capture is offered, those outside the fights too: they
-/// count where enemies are numbered, as they did live.
+/// count where enemies are numbered, as they did live. So is everything
+/// that happened to buffs: a buff on since before a fight is in its record.
 fn replay(names: &Names, reading: &Reading, fights: &[&FightLog]) -> Vec<FightLog> {
     let mut log = CombatLog::new(names.clone());
     log.set_owners(&reading.owners);
     let mut hits = reading.hits.iter().peekable();
+    let mut buffs = reading.buffs.iter().peekable();
     let mut ended_before = i64::MIN;
     let mut records = Vec::with_capacity(fights.len());
     for (index, old) in fights.iter().enumerate() {
         let (start, end) = (old.started_at_us, end_of(old));
         while let Some(hit) = hits.next_if(|hit| hit.at_us < start) {
             log.hit(hit);
+        }
+        let from = ended_before.max(start - LEAD_US);
+        while let Some(event) = buffs.next_if(|event| buff_time(event) < from) {
+            log.buff(event);
         }
 
         let mut events: Vec<(i64, Event)> = Vec::new();
@@ -878,7 +899,6 @@ fn replay(names: &Names, reading: &Reading, fights: &[&FightLog]) -> Vec<FightLo
                 events.push((entry.at_us, Event::Interface(shown)));
             }
         }
-        let from = ended_before.max(start - LEAD_US);
         events.extend(
             reading
                 .skills
@@ -888,6 +908,9 @@ fn replay(names: &Names, reading: &Reading, fights: &[&FightLog]) -> Vec<FightLo
         );
         while let Some(hit) = hits.next_if(|hit| hit.at_us < end) {
             events.push((hit.at_us, Event::Hit(hit)));
+        }
+        while let Some(event) = buffs.next_if(|event| buff_time(event) < end) {
+            events.push((buff_time(event), Event::Buff(event)));
         }
         events.sort_by_key(|&(at_us, _)| at_us);
 
@@ -912,6 +935,7 @@ fn replay(names: &Names, reading: &Reading, fights: &[&FightLog]) -> Vec<FightLo
             match event {
                 Event::Skill(part, skill) => log.skill(part, skill),
                 Event::Hit(hit) => log.hit(hit),
+                Event::Buff(event) => log.buff(event),
                 Event::Interface(shown) => log.interface(at_us, shown),
             }
         }
@@ -923,6 +947,12 @@ fn replay(names: &Names, reading: &Reading, fights: &[&FightLog]) -> Vec<FightLo
             .map_or(i64::MAX, |next| next.started_at_us);
         while let Some(hit) = hits.next_if(|hit| hit.at_us <= end + TAIL_US && hit.at_us < next) {
             log.hit(hit);
+        }
+        // A buff that ended just after the fight: its record says so.
+        while let Some(event) =
+            buffs.next_if(|event| buff_time(event) <= end + TAIL_US && buff_time(event) < next)
+        {
+            log.buff(event);
         }
         ended_before = end;
         records.extend(log.newest());
@@ -1106,6 +1136,10 @@ fn merge(old: &FightLog, mut new: FightLog) -> Result<(FightLog, u32), String> {
     if count(old, is_skill) > 0 && count(&new, is_skill) == 0 {
         return Err("the capture now gives no skill calls where some are stored".to_owned());
     }
+    let is_buff = |what: &What| matches!(what, What::Buff { .. });
+    if count(old, is_buff) > 0 && count(&new, is_buff) == 0 {
+        return Err("the capture now gives no buffs where some are stored".to_owned());
+    }
     let kept = keep_known(old, &mut new)?;
     for entry in &old.entries {
         if let What::Input { .. } = entry.what {
@@ -1225,12 +1259,16 @@ mod tests {
 
     use nte_capture::packet::build_udp_ipv4;
     use nte_capture::pcap::PcapWriter;
+    use nte_protocol::abilities::synth_ability_list;
+    use nte_protocol::buffs::{synth_effect_block, SynthItem};
     use nte_protocol::hits::{
         synth_answer, synth_report, Change, Claim, HitAnswer, HitRecord, HitReport, Unit,
         HEALTH_KEY,
     };
     use nte_protocol::skills::{synth_skill_use, START_CALL};
-    use nte_protocol::unreal::{synth_call_block, synth_packet, synth_part_call_block, SynthBunch};
+    use nte_protocol::unreal::{
+        synth_call_block, synth_exports_packet, synth_packet, synth_part_call_block, SynthBunch,
+    };
 
     use super::*;
     use crate::engine::{Engine, EngineConfig, DEFAULT_KEEP_DAYS};
@@ -1285,6 +1323,17 @@ mod tests {
         }
 
         fn send(&mut self, at_us: i64, sender: Sender, channel: u32, block: (Vec<u8>, usize)) {
+            self.send_with(at_us, sender, channel, block, false);
+        }
+
+        fn send_with(
+            &mut self,
+            at_us: i64,
+            sender: Sender,
+            channel: u32,
+            block: (Vec<u8>, usize),
+            exports: bool,
+        ) {
             let client = SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 50), 51_000);
             let server = SocketAddrV4::new(Ipv4Addr::new(203, 0, 113, 10), 30_000);
             let end = usize::from(sender == Sender::Server);
@@ -1296,7 +1345,11 @@ mod tests {
                 data_bits: block.1,
                 ..SynthBunch::default()
             };
-            let payload = synth_packet(sender, self.counts[end], 0, &[bunch]);
+            let payload = if exports {
+                synth_exports_packet(sender, self.counts[end], 0, &[bunch])
+            } else {
+                synth_packet(sender, self.counts[end], 0, &[bunch])
+            };
             let frame = if sender == Sender::Client {
                 build_udp_ipv4(client, server, &payload)
             } else {
@@ -1309,6 +1362,30 @@ mod tests {
             let (arguments, bits) = synth_skill_use(9_000, Some(section));
             let block = synth_part_call_block(409, 100, &[(START_CALL, &arguments, bits)]);
             self.send(at_us, Sender::Client, 9, block);
+        }
+
+        /// The server names the class of a buff: its default object is
+        /// [`BUFF_CLASS`].
+        fn buff_class(&mut self, at_us: i64) {
+            let block = synth_ability_list(&[(
+                BUFF_CLASS - 1,
+                BUFF_CLASS,
+                "/Game/Blueprints/Buffs/Buff_Fork_DemonBlade_CritDmgUp",
+                0,
+            )]);
+            self.send_with(at_us, Sender::Server, 9, block, true);
+        }
+
+        /// The server changes the list of buffs on Zankou's part.
+        fn buffs(&mut self, at_us: i64, key: i32, deleted: &[i32], items: &[SynthItem]) {
+            let block = synth_effect_block(409, key, key - 1, deleted, items);
+            self.send(at_us, Sender::Server, 9, block);
+        }
+
+        /// A capture is written in the order of time, however the frames
+        /// were added.
+        fn sort(&mut self) {
+            self.frames.sort_by_key(|(at_us, _)| *at_us);
         }
 
         /// Zankou hits a monster, reported at `at_us` and answered 50 ms
@@ -1393,6 +1470,43 @@ mod tests {
         capture.hit(NOON + 14 * SECOND - 10_000, 1, 500, BRANCH, true);
         capture.skill(NOON + 20 * SECOND, "Melee1");
         capture.hit(NOON + 20 * SECOND, 1, 9, BRANCH, false);
+        capture
+    }
+
+    /// The id of the default object of the buff class [`session_with_a_buff`]
+    /// names.
+    const BUFF_CLASS: u32 = 1_300;
+
+    /// [`session`], with a buff put on Zankou 5 s in, stacked once more
+    /// during the first fight and removed before its end.
+    fn session_with_a_buff() -> Capture {
+        let mut capture = session();
+        capture.buff_class(NOON + SECOND);
+        capture.buffs(
+            NOON + 5 * SECOND,
+            10,
+            &[],
+            &[SynthItem {
+                id: 51,
+                class: Some(BUFF_CLASS),
+                duration: Some(15.0),
+                stacks: Some(1),
+                context_bits: 90,
+                ..SynthItem::default()
+            }],
+        );
+        capture.buffs(
+            NOON + 11 * SECOND,
+            11,
+            &[],
+            &[SynthItem {
+                id: 51,
+                stacks: Some(2),
+                ..SynthItem::default()
+            }],
+        );
+        capture.buffs(NOON + 12 * SECOND, 12, &[51], &[]);
+        capture.sort();
         capture
     }
 
@@ -1970,6 +2084,40 @@ mod tests {
     }
 
     #[test]
+    fn a_fight_read_again_gets_the_buffs_on_during_it() {
+        let directory = TempDir::new("reread-buffs");
+        let pcap = directory.0.join("session.pcap");
+        session_with_a_buff().write(&pcap);
+        let store = directory.store();
+        store.create_session(NOON, &pcap.to_string_lossy()).unwrap();
+        write_log(&directory, "fight-20261227-120010.log.json", &old_log());
+
+        let engine = directory.engine();
+        let id = engine.fights(1, None).unwrap().unwrap().fights[0].id;
+        let report = engine.reread_fights(Some(id)).unwrap();
+        assert_eq!(report.failed, []);
+        let detail = engine.fight(id).unwrap();
+        let entries = serde_json::to_value(&detail.entries).unwrap();
+        let kinds: Vec<_> = entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["kind"].as_str().unwrap())
+            .collect();
+        // The buff was on since before the fight: first, from its start.
+        assert_eq!(kinds[..3], ["buff", "input", "skill"]);
+        let buff = &entries[0];
+        assert_eq!(buff["atUs"], NOON + 5 * SECOND);
+        assert_eq!(buff["part"], 409);
+        assert_eq!(buff["character"], "Zankou");
+        assert_eq!(buff["class"], "Buff_Fork_DemonBlade_CritDmgUp");
+        assert_eq!(buff["name"], "Ravenous Blade");
+        assert_eq!(buff["durationUs"], 15 * SECOND);
+        assert_eq!(buff["stacks"], 2);
+        assert_eq!(buff["endedUs"], NOON + 12 * SECOND);
+    }
+
+    #[test]
     fn a_poorer_reading_leaves_the_record_alone() {
         let directory = TempDir::new("poorer");
         let store = directory.store();
@@ -2007,6 +2155,41 @@ mod tests {
         assert!(report.failed[1]
             .reason
             .starts_with("its capture could not be read"));
+    }
+
+    #[test]
+    fn a_reading_without_the_stored_buffs_is_turned_down() {
+        let mut old: FightLog = serde_json::from_value(old_log()).unwrap();
+        let new: FightLog = serde_json::from_value(old_log()).unwrap();
+        assert!(merge(&old, new.clone()).is_ok());
+        old.insert(Entry {
+            at_us: NOON + 11 * SECOND,
+            what: What::Buff {
+                part: 360_492,
+                character: Some("Zankou".to_owned()),
+                id: 51,
+                class: Some("Buff_Fork_DemonBlade_CritDmgUp".to_owned()),
+                name: Some("Ravenous Blade".to_owned()),
+                desc: None,
+                duration_us: Some(15 * SECOND),
+                stacks: Some(1),
+                refreshed_us: None,
+                ended_us: None,
+                gone_us: None,
+            },
+        });
+        assert_eq!(
+            merge(&old, new.clone()).unwrap_err(),
+            "the capture now gives no buffs where some are stored"
+        );
+        let mut with_buff = new;
+        let buff = old
+            .entries
+            .iter()
+            .find(|entry| matches!(entry.what, What::Buff { .. }))
+            .unwrap();
+        with_buff.insert(buff.clone());
+        assert_eq!(merge(&old, with_buff).err(), None);
     }
 
     /// The first fight as a build that read the calculations stored it: the

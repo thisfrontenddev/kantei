@@ -51,9 +51,9 @@ It works when the player finishes a fight, sees the result at a glance, and can 
 ## Capabilities and Constraints
 
 - **Fights and Pulls are the product.** Live (raw packets) and Sessions (recordings of the traffic) are tools for decoding the game. They belong in a tools or debug area that is rarely opened. Decided, not built yet.
-- A fight has: place, length, enemies, damage by character, attack, enemy and time, critical hits, Break bar, and a timeline of keys, skills and hits. Some fights also have a video.
+- A fight has: place, length, enemies, damage by character, attack, enemy and time, critical hits, Break bar, the buffs the game names (when each started and ended), and a timeline of keys, skills, hits and buffs. Some fights also have a video.
 - Some values can be missing: old fights lack critical hits and Break data until they are read again, some attacks and enemies have no known name, and a fight can have no damage at all.
-- The app does not decode temporary power-ups (buffs) yet, so it cannot explain every difference in damage.
+- The app shows when a buff was on, not what it changed in the numbers, so it cannot explain every difference in damage. A buff's end is a guess when its removal was not seen, and the card says so.
 - The game's own fonts and images belong to its publisher. The interface does not use its fonts.
 - **Undecided**: how two fights are compared (backlog, kantei#4), and what help a friend needs on first use.
 

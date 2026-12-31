@@ -346,6 +346,10 @@ pub struct Message {
     pub open: bool,
     pub close: bool,
     pub has_exports: bool,
+    /// The content starts with the ids of objects the receiver must know
+    /// before it reads the content (see [`must_map`]). For a message that
+    /// also has exports, the list follows the export table.
+    pub has_must_map: bool,
     pub data: Vec<u8>,
     pub bit_len: usize,
 }
@@ -402,6 +406,10 @@ impl Assembler {
             let Some(pending) = self.pending.get_mut(&key) else {
                 continue;
             };
+            // The engine sets the must-map flag on the last fragment of a
+            // split message, and the exports flag on the first: the joined
+            // message carries both.
+            pending.message.has_must_map |= bunch.has_must_map;
             if pending.writer.bit_len() + bunch.data_bits > MAX_MESSAGE_BITS {
                 self.pending.remove(&key);
                 continue;
@@ -434,6 +442,7 @@ impl Assembler {
             open: bunch.open,
             close: bunch.close,
             has_exports: bunch.has_exports,
+            has_must_map: bunch.has_must_map,
             data: Vec::new(),
             bit_len: bunch.data_bits,
         }
@@ -459,7 +468,34 @@ pub fn content_blocks(message: &Message) -> Option<Vec<Block>> {
     if message.has_exports {
         return None;
     }
-    content_blocks_from(message, 0)
+    content_blocks_from(message, must_map(message, 0)?.1)
+}
+
+/// Most ids a must-be-mapped list is believed to hold; the longest seen
+/// held 9.
+const MAX_MUST_MAP: u16 = 1024;
+
+/// The ids of the objects a message says the receiver must know before it
+/// reads the content ("must be mapped"), read from bit `start`, and the bit
+/// at which the content starts after them: a 16-bit count, then each id as
+/// a packed integer. A message without the list gives no ids and `start`.
+///
+/// The list names what the content refers to, such as the class of a buff a
+/// property block applies, so it tells what a block is about before the
+/// block itself is decoded.
+pub fn must_map(message: &Message, start: usize) -> Option<(Vec<u32>, usize)> {
+    if !message.has_must_map {
+        return Some((Vec::new(), start));
+    }
+    let mut cursor = Cursor::new(&message.data, start, message.bit_len);
+    let count = cursor.bits(16)? as u16;
+    if count > MAX_MUST_MAP {
+        return None;
+    }
+    let ids = (0..count)
+        .map(|_| cursor.packed())
+        .collect::<Option<Vec<u32>>>()?;
+    Some((ids, cursor.position))
 }
 
 /// [`content_blocks`] for the rest of a message from bit `start` on: past
@@ -569,6 +605,9 @@ pub struct SynthBunch {
     /// Reliable bunches carry this sequence number and the `Actor` channel name.
     pub reliable: Option<u16>,
     pub fragment: Option<Fragment>,
+    /// The bunch says the receiver must know some objects first (see
+    /// [`must_map`]).
+    pub must_map: bool,
     pub data: Vec<u8>,
     pub data_bits: usize,
 }
@@ -614,7 +653,7 @@ fn write_packet(
         writer.write_bit(bunch.reliable.is_some());
         write_packed(&mut writer, bunch.channel);
         writer.write_bit(exports);
-        writer.write_bit(false);
+        writer.write_bit(bunch.must_map);
         writer.write_bit(bunch.fragment.is_some());
         if let Some(sequence) = bunch.reliable {
             writer.write_bits(u64::from(sequence), 10);
@@ -803,6 +842,97 @@ mod tests {
     }
 
     #[test]
+    fn the_must_map_list_is_read_and_skipped_before_the_blocks() {
+        let (block, block_bits) = synth_call_block(100, &[(7, &[0x05], 3)]);
+        let mut writer = BitWriter::new();
+        writer.write_bits(2, 16);
+        write_packed(&mut writer, 1197);
+        write_packed(&mut writer, 300_000);
+        let list_bits = writer.bit_len();
+        for position in 0..block_bits {
+            writer.write_bit((block[position / 8] >> (position % 8)) & 1 == 1);
+        }
+        let bit_len = writer.bit_len();
+        let message = Message {
+            sender: Sender::Server,
+            channel: 5,
+            reliable: true,
+            control: false,
+            open: false,
+            close: false,
+            has_exports: false,
+            has_must_map: true,
+            data: writer.into_bytes(),
+            bit_len,
+        };
+        assert_eq!(
+            must_map(&message, 0),
+            Some((vec![1197, 300_000], list_bits))
+        );
+        let blocks = content_blocks(&message).unwrap();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].start, list_bits + 2 + 8);
+        assert_eq!(
+            calls(&message, &blocks[0], 100).unwrap()[0],
+            Call {
+                index: 7,
+                start: blocks[0].start + 7 + 8,
+                bits: 3,
+            }
+        );
+        // Without the flag the same bits are read as a block, wrongly.
+        let without = Message {
+            has_must_map: false,
+            ..message.clone()
+        };
+        assert_ne!(content_blocks(&without), Some(blocks));
+        // A count past the limit is not a list.
+        let mut writer = BitWriter::new();
+        writer.write_bits(u64::from(MAX_MUST_MAP) + 1, 16);
+        let bit_len = writer.bit_len();
+        let long = Message {
+            data: writer.into_bytes(),
+            bit_len,
+            ..message
+        };
+        assert_eq!(must_map(&long, 0), None);
+        assert_eq!(content_blocks(&long), None);
+    }
+
+    #[test]
+    fn a_split_message_takes_the_must_map_flag_from_any_fragment() {
+        // The first fragment carries the exports flag, the last the
+        // must-map flag: 1,175 of the 4,393 split server messages of ten
+        // captures were laid out so.
+        let part = |first, last, must_map, data: &[u8], bits| SynthBunch {
+            reliable: Some(1),
+            fragment: Some(Fragment { first, last }),
+            must_map,
+            ..bunch(4, data, bits)
+        };
+        let mut assembler = Assembler::new();
+        let first = synth_packet(
+            Sender::Server,
+            1,
+            0,
+            &[part(true, false, false, &[0x11], 8)],
+        );
+        assert!(assembler.offer(&first, Sender::Server).unwrap().is_empty());
+        let last = synth_packet(Sender::Server, 2, 0, &[part(false, true, true, &[0x22], 8)]);
+        let done = assembler.offer(&last, Sender::Server).unwrap();
+        assert_eq!(done.len(), 1);
+        assert!(done[0].has_must_map);
+        assert_eq!(done[0].bit_len, 16);
+        // A whole bunch with the flag keeps it too.
+        let whole = synth_packet(Sender::Server, 3, 0, &[part(true, true, true, &[0x33], 8)]);
+        let done = assembler.offer(&whole, Sender::Server).unwrap();
+        assert!(done[0].has_must_map);
+        let plain = synth_packet(Sender::Server, 4, 0, &[bunch(4, &[0x44], 8)]);
+        let done = assembler.offer(&plain, Sender::Server).unwrap();
+        assert!(!done[0].has_must_map);
+    }
+
+    #[test]
     fn fragments_are_joined_across_packets_and_channels() {
         let part = |first, last, data: &[u8], bits| SynthBunch {
             reliable: Some(1),
@@ -890,6 +1020,7 @@ mod tests {
             open: false,
             close: false,
             has_exports: false,
+            has_must_map: false,
             data,
             bit_len,
         };
@@ -931,6 +1062,7 @@ mod tests {
             open: false,
             close: false,
             has_exports: false,
+            has_must_map: false,
             data: writer.into_bytes(),
             bit_len,
         };

@@ -4,7 +4,15 @@ import { FightPicker } from "../components/FightPicker";
 import { FightTimeline } from "../components/FightTimeline";
 import { Button, EmptyState, LockMark, Segmented, SplitButton } from "../components/ui";
 import { activeUs, amount, lastedUs } from "../lib/combatLog";
-import { breaksOf, longestWait, quietSwitches, reactionsOf, turnsOf } from "../lib/fightMap";
+import {
+  breaksOf,
+  buffsOf,
+  isGuessedEnd,
+  longestWait,
+  quietSwitches,
+  reactionsOf,
+  turnsOf,
+} from "../lib/fightMap";
 import {
   type AttackRow,
   attackRows,
@@ -478,7 +486,15 @@ function FightBody({ detail }: { detail: FightDetail }) {
   const names = useMemo(() => {
     return [...new Set([...namesOf(fight), ...figures.turns.map((turn) => turn.who)])];
   }, [fight, figures]);
-  const colors = useMemo(() => teamColors(names), [names]);
+  const buffs = useMemo(
+    () => buffsOf(entries, fight.startedAtUs, figures.end),
+    [entries, fight.startedAtUs, figures.end],
+  );
+  // One who only got a buff has no line, but keeps the colour of the team.
+  const colors = useMemo(
+    () => teamColors([...names, ...buffs.map((buff) => buff.who)]),
+    [names, buffs],
+  );
   const dealt = useMemo(() => new Map(fight.dealt.map((one) => [one.name, one.damage])), [fight]);
   const taken = useMemo(() => damageTaken(entries, names), [entries, names]);
   const { wait } = figures;
@@ -507,6 +523,8 @@ function FightBody({ detail }: { detail: FightDetail }) {
             {figures.quiet.some((one) => one.could) && (
               <span>Struck circle: could have reacted</span>
             )}
+            {buffs.length > 0 && <span>Bar: a buff, while on</span>}
+            {buffs.some(isGuessedEnd) && <span>Dashed bar: end not seen</span>}
             {figures.hidden.length > 0 && <span>Grey: cutscene, not counted</span>}
             <span className="hidden xl:inline">
               Click a circle to see its moment in the timeline
@@ -523,6 +541,7 @@ function FightBody({ detail }: { detail: FightDetail }) {
           reactions={figures.reactions}
           quiet={figures.quiet}
           breaks={figures.breaks}
+          buffs={buffs}
           hidden={figures.hidden}
           startedAtUs={fight.startedAtUs}
           endUs={figures.end}

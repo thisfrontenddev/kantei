@@ -275,14 +275,20 @@ export function timeTicks(lengthUs: number, most = 8): number[] {
   return ticks;
 }
 
-export type TimelineFilter = "all" | "input" | "skill" | "hit";
+export type TimelineFilter = "all" | "input" | "skill" | "hit" | "buff";
 
-/** The lines of a timeline one filter shows. "Hits" keeps the enemies' too. */
+/**
+ * The lines of a timeline one filter shows. "Hits" keeps the enemies' too.
+ * The buffs the game does not name (its cooldowns and counters) are left
+ * out: `nte log` lists them.
+ */
 export function timelineLines(
   entries: readonly FightEntry[],
   filter: TimelineFilter,
 ): readonly FightEntry[] {
-  return filter === "all" ? entries : entries.filter((entry) => entry.kind === filter);
+  const shown = entries.filter((entry) => entry.kind !== "buff" || entry.name !== null);
+  if (filter === "all") return shown;
+  return shown.filter((entry) => entry.kind === filter);
 }
 
 /** The first line at or after `atUs`; the last one when there is none. */
