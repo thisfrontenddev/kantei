@@ -160,7 +160,8 @@ export function limits(env = process.env, now = new Date()) {
   if (!existsSync(file)) return result;
   let data;
   try {
-    data = JSON.parse(readFileSync(file, "utf8"));
+    // Windows PowerShell 5.1 writes UTF-8 with a byte order mark.
+    data = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
   } catch (error) {
     result.notes.push(`${file} ignored: it does not parse (${error.message})`);
     return result;

@@ -231,6 +231,10 @@ test("limits.json applies until its until, and the gate uses it", () => {
   expect(describeLimits(l)).toContain(`(from ${l.file} until ${hours(1)})`);
   expect(gate(kanzo(), env, NOW).ok).toBe(true);
 
+  // A byte order mark, as Windows PowerShell 5.1 writes it, is accepted.
+  writeLimits(`\uFEFF${JSON.stringify({ launchesPerDay: 10 })}`);
+  expect(limits(env, NOW)).toMatchObject({ values: { launchesPerDay: 10 }, notes: [] });
+
   // Without until, the file applies until it is deleted.
   writeLimits({ doing: 4 });
   expect(limits(env, NOW)).toMatchObject({ values: { doing: 4 }, until: null });
