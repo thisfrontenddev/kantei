@@ -1477,7 +1477,7 @@ mod tests {
             [
                 "LMB Some(600000)",
                 "None Some(\"Melee1\")",
-                "Zankou -> enemy 1 2179"
+                "Zankou -> 00000001 2179"
             ]
         );
         // The part's owner is filled in once it is known.
@@ -1524,7 +1524,7 @@ mod tests {
         assert!(first.actions.is_empty());
         assert_eq!((second.index, second.hits, second.damage), (2, 1, 300));
         assert_eq!(second.ended_at_us, None);
-        assert_eq!(kinds(&log.newest().unwrap()), ["Zankou -> enemy 3 300"]);
+        assert_eq!(kinds(&log.newest().unwrap()), ["Zankou -> 00000001 3 300"]);
         assert_eq!(log.dealt(), BTreeMap::from([("Zankou".to_owned(), 300)]));
     }
 
@@ -1614,7 +1614,11 @@ mod tests {
             .collect();
         assert_eq!(
             took,
-            [("enemy 1", 2_200), ("enemy 2", 1_100), ("enemy 3", 900)]
+            [
+                ("00000001", 2_200),
+                ("00000001 2", 1_100),
+                ("00000001 3", 900)
+            ]
         );
         assert_eq!(actions[1].targets.len(), 1);
         assert_eq!(actions[1].damage, 50);

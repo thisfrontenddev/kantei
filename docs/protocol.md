@@ -334,28 +334,43 @@ of these that applies:
 
 A hit names its target by the spawner that made it, a group and a member,
 not by what it is. [`monsters.rs`](../crates/nte-engine/src/monsters.rs)
-turns that into a name from three sources, in order. The first is the
+turns that into a name from four sources, in order. The first is the
 spawner: the game's handbook lists the spawners of each monster. The second
-is the stage the server announces in an instance. The third is the arena,
-for a world boss. The wire side is in
-[`monsters.rs`](../crates/nte-protocol/src/monsters.rs).
+is the city event the spawner belongs to. The third is the stage the server
+announces in an instance. The fourth is the arena, for a world boss. The
+wire side is in [`monsters.rs`](../crates/nte-protocol/src/monsters.rs).
 
 - **A spawner is named, not a monster.** Everything one spawner makes gets
   one name. In one open-world group six targets shared a spawner, five with
   71,347 health and one with 329,069. All six read "The Vishnus", and one of
   them is probably something else.
+- **A city event's spawners** (`CityEvent_Gardua_SH_005_003_ModsSpawn`) are
+  in no handbook row. The game data gives a city event two families of
+  monsters, and the game shows both as "The Vishnus". Seen on two spawners
+  of one session, seven targets, all with 71,347 health.
 - **The two halves of a "Beyond the Rails" stage share one spawner.** The
   second stage entry is what makes the same target the second half's
   monster.
+- **A stage with several kinds of monsters** is read by max health: the
+  stage's rows in the game data give each monster's, and the client's hit
+  report gives the target's. In the tables, two rows of one stage and wave
+  share a max health only when they are one monster. Not seen in a capture
+  yet: the one "Beyond the Rails" run recorded had one kind per half.
 - **A summon** (the Nestbound Bird's cage) is named for its class, which the
   client sends with the summon: "Nestbound Bird summon". The game has no name
   of its own for it.
-- Enemies of one name are numbered from the second. One that nothing names
-  stays "enemy 1".
+- Enemies of one name are numbered from the second. A monster whose kind is
+  known but has no name in the language shows the kind (`mon_35`). One that
+  nothing names shows the first of its spawner's four numbers (`49be4de0`),
+  so the spawner can be looked up in the game data later.
 - Proof: every target was named in a Console instance, in an open-world
   capture with four kinds of monsters, and in a "Beyond the Rails" run. The
   same held in three boss fights. Only the boss's name was checked against
   the game's own on screen.
+- **What stays unnamed** in the open world: a spawner that no table lists.
+  Its max health cannot name it, because every normal monster has the same
+  max health at one world level (71,347 at the highest, for about 20
+  kinds).
 
 ## Skill use
 
