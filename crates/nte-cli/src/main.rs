@@ -1474,11 +1474,12 @@ fn tables(assets: &Path, out: &Path, language: &str, check: bool) -> Result<()> 
     let monsters = nte_gamedata::monsters::generate(assets, language)
         .with_context(|| format!("reading the game data in {}", assets.display()))?;
     println!(
-        "Monsters       : {} names, {} spawners ({} from the handbook, {} by their spawner's name), {} instance stages, {} Beyond the Rails stages",
+        "Monsters       : {} names, {} spawners ({} from the handbook, {} by their spawner's name), {} city-event spawners, {} instance stages, {} Beyond the Rails stages",
         monsters.names.len(),
         monsters.spawners.len(),
         monsters.from_manual,
         monsters.from_refresh,
+        monsters.events.len(),
         monsters.clones.len(),
         monsters.stages.len()
     );

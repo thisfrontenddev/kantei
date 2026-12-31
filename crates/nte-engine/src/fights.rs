@@ -1933,8 +1933,9 @@ mod tests {
         assert_eq!(fight.index, 4);
         // The first half second hidden, and one more: as before.
         assert_eq!(fight.paused_us, 1_500_000);
-        // The object hit before the fight is "enemy 1", as it was live.
-        assert_eq!(fight.enemies[0].name, "enemy 2");
+        // The object hit before the fight took the first label of that
+        // spawner, as it did live: the fight's enemy is the second.
+        assert_eq!(fight.enemies[0].name, "00000007 2");
         assert!(fight.enemies[0].defeated);
         assert_eq!(fight.enemies[1].damage, 700);
         let entries = serde_json::to_value(&detail.entries).unwrap();

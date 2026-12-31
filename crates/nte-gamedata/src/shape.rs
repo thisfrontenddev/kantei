@@ -34,6 +34,8 @@ enum Kind {
     Constant(&'static str),
     /// A whole number. Below zero is the game's "none".
     Number,
+    /// A figure of the game's balance: a number, whole or not.
+    Amount,
     /// A picture or a blueprint: an object with an `AssetPathName`.
     Asset,
 }
@@ -45,6 +47,7 @@ impl fmt::Display for Kind {
             Self::Id => f.write_str("a string"),
             Self::Constant(prefix) => write!(f, "a constant {prefix}..."),
             Self::Number => f.write_str("a whole number"),
+            Self::Amount => f.write_str("a number"),
             Self::Asset => f.write_str("an asset (an object with an AssetPathName)"),
         }
     }
@@ -67,6 +70,7 @@ impl Kind {
                 enum_value(value).is_some_and(|name| name.starts_with(prefix))
             }
             Self::Number => value.is_i64() || value.is_u64(),
+            Self::Amount => value.is_number(),
             Self::Asset => value.get("AssetPathName").is_some_and(Value::is_string),
         }
     }
@@ -87,7 +91,7 @@ enum Need {
 /// A field: its path in a row, where `[]` stands for each item of a list.
 type Field = (&'static str, Kind, Need);
 
-use Kind::{Asset, Constant, Id, Number, Text};
+use Kind::{Amount, Asset, Constant, Id, Number, Text};
 use Need::{Always, IfListed, Somewhere};
 
 /// Every data table the generator reads (a path under `DataTable`, without
@@ -240,7 +244,10 @@ const TABLES: [(&str, &[Field]); 20] = [
             ),
         ],
     ),
-    ("PackData/DT_MonsterPackData", &[]),
+    (
+        "PackData/DT_MonsterPackData",
+        &[("HPMaxBase", Amount, Always)],
+    ),
 ];
 
 /// The string tables the generator reads by key: the table, and how the
@@ -632,7 +639,7 @@ pub(crate) fn prune(assets: &Path) {
                                     "Key" | "TableId" | "Namespace" | "CultureInvariantString"
                                 ),
                                 Asset => name == "AssetPathName",
-                                Id | Constant(_) | Number => false,
+                                Id | Constant(_) | Number | Amount => false,
                             }
                     });
                     if own {
@@ -714,6 +721,7 @@ mod tests {
                 Id => json!("GA_A"),
                 Constant(prefix) => json!(format!("EKind::{prefix}A")),
                 Number => json!(3),
+                Amount => json!(1.5),
                 Asset => json!({ "AssetPathName": "/Game/UI/A.A" }),
             };
             put(&mut row, path, leaf);

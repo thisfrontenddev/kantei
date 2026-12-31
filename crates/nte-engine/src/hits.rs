@@ -629,6 +629,9 @@ impl HitTracker {
                                 continue;
                             };
                             let claim = claims.as_ref().map(|claims| claims[index]);
+                            if let Some(claim) = &claim {
+                                self.monsters.saw(&record.target, claim.max_health);
+                            }
                             let (attacker, reported_by) =
                                 credited(&answer.attacker, effects[index]);
                             let mut hit = Hit {

@@ -2,8 +2,8 @@
 //!
 //! A hit names its target by the id of the spawner that made it, with a
 //! group and a member number (see `nte_protocol::hits`). Nothing on the
-//! wire says which monster that is; the game's data files do, in four
-//! ways, written to `monsters.json` as four maps:
+//! wire says which monster that is; the game's data files do, in five
+//! ways, written to `monsters.json` as five maps:
 //!
 //! | Map | Key | Value | Table | Field |
 //! | --- | --- | --- | --- | --- |
@@ -11,8 +11,10 @@
 //! | | | | `DT_MonsterManualConfig` | `MonsterName` (when the text has no such key) |
 //! | `spawners` | spawner id | family | `DT_MonsterManualConfig` | `ArraySpawnerID` |
 //! | | | | `Monster/DT_AISpawnerRefreshConfigCollect` | `SpawnerName` (when it holds a family) |
+//! | `events` | spawner id | the families a city event spawns | `Monster/DT_AISpawnerRefreshConfigCollect` | `SpawnerName` (when it starts with `CityEvent_`) |
+//! | | | | `PackData/DT_MonsterPackData` | the row ids that say `CityEvent` |
 //! | `clones` | instance stage | `[family, count]` per spawn entry | `CloneSystem/DT_CloneMonsterConfig` | `SpawnWaveEntriesOverride[0].SpawnEntries` |
-//! | `stages` | Beyond the Rails stage | `[family, wave]` per row | `PackData/DT_MonsterPackData` | the row ids |
+//! | `stages` | Beyond the Rails stage | `[family, wave, max health]` per row | `PackData/DT_MonsterPackData` | the row ids, `HPMaxBase` |
 //!
 //! A **family** is the kind and number every file of a monster carries:
 //! `mon_23` for `mon_023_BP`, `boss_33` for `Boss_33_BP_WorldBoss`. It is
@@ -32,9 +34,24 @@
 //! when the player entered, and the unit's group number is the index of its
 //! spawn entry in `clones`; an entry whose blueprint holds no family keeps
 //! its place with the blueprint's name. In Beyond the Rails the two halves
-//! of a run share one id, so the stage decides. A part of a monster (the
-//! cocoon `Boss_33_Summon`) is in no table with its owner: its family is
-//! read from its own class name, the same way.
+//! of a run share one id, so the stage decides; a stage with several kinds
+//! of monsters tells them apart by `HPMaxBase`, the max health of each row,
+//! which the client's hit reports carry. In the tables read, two rows of
+//! one stage and wave share a max health only when they are one family
+//! (`mon_35_Red_BP` and `mon_35_Blue_BP`); in seven stages the two waves
+//! give one max health to two families, and the wire does not say the
+//! wave. A part of a monster (the cocoon
+//! `Boss_33_Summon`) is in no table with its owner: its family is read from
+//! its own class name, the same way.
+//!
+//! A **city event** (the crimes the player stops in the streets) has
+//! spawners of its own, `CityEvent_Gardua_SH_005_003_ModsSpawn`, which no
+//! handbook row lists and whose names hold no family. The pack table has
+//! rows for the monsters of a city event (`mon_038_BP_World_CityEvent_01`,
+//! four of them spelt `CitryEvent`), all of two families that the game
+//! shows under one name. Every city-event spawner is written with those
+//! families, except the ones that say `NPC`: they spawn the people, not the
+//! monsters.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -51,6 +68,11 @@ const REFRESH: &str = "Monster/DT_AISpawnerRefreshConfigCollect.json";
 const CLONES: &str = "CloneSystem/DT_CloneMonsterConfig.json";
 const PACKS: &str = "PackData/DT_MonsterPackData.json";
 const STAGE_PREFIX: &str = "Abyss_";
+const CITY_EVENT_SPAWNER: &str = "cityevent_";
+/// How a pack row of a city event's monster says so; the second is the
+/// table's own misspelling.
+const CITY_EVENT_ROWS: [&str; 2] = ["cityevent", "citryevent"];
+const NPC: &str = "npc";
 
 /// A monster's kind and number: `mon_23`, `boss_33`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -129,16 +151,39 @@ fn class_name(path: &str) -> &str {
     object.strip_suffix("_C").unwrap_or(object)
 }
 
+/// Whether a spawner's name says it is a city event's, and spawns its
+/// monsters rather than the people in it.
+fn is_city_event_spawner(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with(CITY_EVENT_SPAWNER) && !lower.contains(NPC)
+}
+
+/// Whether a pack row's id says it is a city event's monster.
+fn is_city_event_row(id: &str) -> bool {
+    let lower = id.to_ascii_lowercase();
+    CITY_EVENT_ROWS.iter().any(|marker| lower.contains(marker))
+}
+
+/// A row's max health, as a whole number.
+fn max_health(row: &Value) -> u64 {
+    row.get("HPMaxBase")
+        .and_then(Value::as_f64)
+        .map_or(0, |health| health.round() as u64)
+}
+
 #[derive(Debug, Default)]
 pub struct Monsters {
     pub names: BTreeMap<Family, String>,
     /// Spawner id to family.
     pub spawners: BTreeMap<String, Family>,
+    /// City-event spawner id to the families a city event spawns.
+    pub events: BTreeMap<String, Vec<Family>>,
     /// Instance stage to its first wave's spawn entries: the family, or the
     /// blueprint's name when it holds none, and how many it spawns.
     pub clones: BTreeMap<String, Vec<(String, u64)>>,
-    /// Beyond the Rails stage to the monsters its rows list, with the wave.
-    pub stages: BTreeMap<String, Vec<(Family, u32)>>,
+    /// Beyond the Rails stage to the monsters its rows list, with the wave
+    /// and the max health.
+    pub stages: BTreeMap<String, Vec<(Family, u32, u64)>>,
     /// Spawners the handbook lists.
     pub from_manual: usize,
     /// Spawners named by the refresh table alone.
@@ -204,13 +249,15 @@ pub fn generate(assets: &Path, language: &str) -> Result<Monsters, Error> {
     }
     monsters.from_manual = monsters.spawners.len();
 
+    let mut city_spawners = Vec::new();
     for (id, row) in table(REFRESH)? {
-        let (Some(key), Some(family)) = (
-            spawner_key(&id),
-            row.get("SpawnerName")
-                .and_then(Value::as_str)
-                .and_then(Family::in_name),
-        ) else {
+        let name = row.get("SpawnerName").and_then(Value::as_str);
+        let (Some(key), Some(family)) = (spawner_key(&id), name.and_then(Family::in_name)) else {
+            if let (Some(key), Some(name)) = (spawner_key(&id), name) {
+                if is_city_event_spawner(name) && !monsters.spawners.contains_key(&key) {
+                    city_spawners.push(key);
+                }
+            }
             continue;
         };
         match monsters.spawners.get(&key) {
@@ -247,23 +294,35 @@ pub fn generate(assets: &Path, language: &str) -> Result<Monsters, Error> {
         }
     }
 
-    for id in table(PACKS)?.keys() {
+    let mut city_families = Vec::new();
+    for (id, row) in &table(PACKS)? {
         if let Some((stage, wave, family)) = stage_row(id) {
-            monsters
-                .stages
-                .entry(stage.to_owned())
-                .or_default()
-                .push((family, wave));
+            monsters.stages.entry(stage.to_owned()).or_default().push((
+                family,
+                wave,
+                max_health(row),
+            ));
+        }
+        if is_city_event_row(id) {
+            city_families.extend(Family::in_name(id));
         }
     }
     // The table's rows come in the order of their ids as text; by wave is
     // the order the stage plays in.
     for rows in monsters.stages.values_mut() {
-        rows.sort_by_key(|&(family, wave)| (wave, family));
+        rows.sort_by_key(|&(family, wave, _)| (wave, family));
         rows.dedup();
+    }
+    city_families.sort_unstable();
+    city_families.dedup();
+    if !city_families.is_empty() {
+        for key in city_spawners {
+            monsters.events.insert(key, city_families.clone());
+        }
     }
 
     let mut used: Vec<Family> = monsters.spawners.values().copied().collect();
+    used.extend(monsters.events.values().flatten());
     used.extend(
         monsters
             .clones
@@ -276,7 +335,7 @@ pub fn generate(assets: &Path, language: &str) -> Result<Monsters, Error> {
             .stages
             .values()
             .flatten()
-            .map(|&(family, _)| family),
+            .map(|&(family, _, _)| family),
     );
     used.sort_unstable();
     used.dedup();
@@ -301,7 +360,7 @@ fn section(name: &str, entries: impl Iterator<Item = (String, String)>) -> Strin
 }
 
 impl Monsters {
-    /// The file's text: four maps, one entry per line, families by kind and
+    /// The file's text: five maps, one entry per line, families by kind and
     /// number, everything else by id.
     pub fn render(&self) -> String {
         let pairs = |pairs: Vec<String>| format!("[{}]", pairs.join(", "));
@@ -319,6 +378,16 @@ impl Monsters {
                     .map(|(id, family)| (id.clone(), quoted(&family.to_string()))),
             ),
             section(
+                "events",
+                self.events.iter().map(|(id, families)| {
+                    let families = families
+                        .iter()
+                        .map(|family| quoted(&family.to_string()))
+                        .collect();
+                    (id.clone(), pairs(families))
+                }),
+            ),
+            section(
                 "clones",
                 self.clones.iter().map(|(id, entries)| {
                     let entries = entries
@@ -333,7 +402,9 @@ impl Monsters {
                 self.stages.iter().map(|(id, rows)| {
                     let rows = rows
                         .iter()
-                        .map(|(family, wave)| format!("[{}, {wave}]", quoted(&family.to_string())))
+                        .map(|(family, wave, health)| {
+                            format!("[{}, {wave}, {health}]", quoted(&family.to_string()))
+                        })
                         .collect();
                     (id.clone(), pairs(rows))
                 }),
@@ -412,6 +483,34 @@ mod tests {
     }
 
     #[test]
+    fn a_city_events_spawner_and_monsters_are_known_by_their_names() {
+        assert!(is_city_event_spawner(
+            "CityEvent_Gardua_SH_005_003_ModsSpawn"
+        ));
+        assert!(is_city_event_spawner(
+            "CityEvent_Gardua_VT_HTModsSpawnManager2"
+        ));
+        // The people in the event, not its monsters.
+        assert!(!is_city_event_spawner(
+            "CityEvent_Gardua_IB_001_002_Spawn_NPC"
+        ));
+        assert!(!is_city_event_spawner(
+            "CityEvent_Gardua_IB_001_002_Spawn_npc"
+        ));
+        assert!(!is_city_event_spawner("Garuda_Street_HTModsSpawnManager2"));
+
+        assert!(is_city_event_row("mon_038_BP_World_CityEvent_01_DataPack0"));
+        assert!(is_city_event_row(
+            "mon_39_2_BP_World_CitryEvent_Passive_01_DataPack2"
+        ));
+        assert!(!is_city_event_row("mon_038_BP_World_DataPack0"));
+
+        assert_eq!(max_health(&json!({ "HPMaxBase": 1605157.0 })), 1_605_157);
+        assert_eq!(max_health(&json!({ "HPMaxBase": 71347 })), 71_347);
+        assert_eq!(max_health(&json!({})), 0);
+    }
+
+    #[test]
     fn monsters_are_listed_with_what_names_them_and_where_they_spawn() {
         let root =
             std::env::temp_dir().join(format!("nte-gamedata-monsters-{}", std::process::id()));
@@ -456,7 +555,10 @@ mod tests {
                 "CA5FB2644FA7B7BBEBF4F19D7EFC85B9": { "SpawnerName": "MonsterBase_Lamp_004_007_AISpawnManager2" },
                 "B401555A410D4EE0216B5F97AE3ABD3E": { "SpawnerName": "Monster_mon_099_004_001_Event" },
                 "4F388B5D49E7B7CA7B3582BAEACEE1F6": { "SpawnerName": "Monster_mon_40_004_001_Event" },
-                "000309834F901DAFAC1319ADF598F7AC": { "SpawnerName": "HTAISpawnManager_QQ_XLNPC_D_080" }
+                "000309834F901DAFAC1319ADF598F7AC": { "SpawnerName": "HTAISpawnManager_QQ_XLNPC_D_080" },
+                "2383A94B45D2E0FE2EC1788F7FB1CF87": { "SpawnerName": "CityEvent_Gardua_SH_005_003_ModsSpawn" },
+                "58D2E51847177F8AB7D6159C89A48A8C": { "SpawnerName": "CityEvent_Gardua_VT_003_003_ModsSpawn" },
+                "5D64F1A54E8E1B2A8E9D2E8D6B5B7A1C": { "SpawnerName": "CityEvent_Gardua_IB_001_002_Spawn_NPC" }
             }),
         );
         let entry = |path: &str, count: u64| json!({ "AITemplate": { "AssetPathName": path }, "Count": count });
@@ -477,18 +579,21 @@ mod tests {
         table(
             "PackData/DT_MonsterPackData.json",
             json!({
-                "20000": {},
-                "Abyss_16_12_0_1_Boss_017_BP": {},
-                "Abyss_10_10_0_2_mon_016_BP": {},
-                "Abyss_10_10_0_1_mon_29_BP": {},
-                "Abyss_10_10_0_1_mon_016_BP": {}
+                "20000": { "HPMaxBase": 999999.0 },
+                "Abyss_16_12_0_1_Boss_017_BP": { "HPMaxBase": 5461864.0 },
+                "Abyss_10_10_0_2_mon_016_BP": { "HPMaxBase": 1384113.0 },
+                "Abyss_10_10_0_1_mon_29_BP": { "HPMaxBase": 384476.0 },
+                "Abyss_10_10_0_1_mon_016_BP": { "HPMaxBase": 1384113.0 },
+                "mon_038_BP_World_CityEvent_01_DataPack0": { "HPMaxBase": 1000.0 },
+                "mon_39_BP_World_CitryEvent_Passive_02_DataPack3": { "HPMaxBase": 2000.0 },
+                "mon_038_2_BP_World_CityEvent_02_DataPack7": { "HPMaxBase": 329069.0 }
             }),
         );
 
         let monsters = generate(&root, "en").unwrap();
         assert_eq!((monsters.from_manual, monsters.from_refresh), (2, 1));
         assert_eq!(monsters.disagreements, ["b401555a410d4ee0216b5f97ae3abd3e"]);
-        assert_eq!(monsters.unnamed, ["mon_40"]);
+        assert_eq!(monsters.unnamed, ["mon_38", "mon_39", "mon_40"]);
         assert_eq!(
             monsters.render(),
             r#"{
@@ -504,12 +609,16 @@ mod tests {
     "b401555a410d4ee0216b5f97ae3abd3e": "mon_15",
     "ca5fb2644fa7b7bbebf4f19d7efc85b9": "mon_23"
   },
+  "events": {
+    "2383a94b45d2e0fe2ec1788f7fb1cf87": ["mon_38", "mon_39"],
+    "58d2e51847177f8ab7d6159c89a48a8c": ["mon_38", "mon_39"]
+  },
   "clones": {
     "EquipmentCloneMonster_001": [["mon_29", 3], ["mon_16", 1], ["BP_Turret", 2]]
   },
   "stages": {
-    "Abyss_10_10_0": [["mon_16", 1], ["mon_29", 1], ["mon_16", 2]],
-    "Abyss_16_12_0": [["boss_17", 1]]
+    "Abyss_10_10_0": [["mon_16", 1, 1384113], ["mon_29", 1, 384476], ["mon_16", 2, 1384113]],
+    "Abyss_16_12_0": [["boss_17", 1, 5461864]]
   }
 }
 "#
