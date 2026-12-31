@@ -12,7 +12,7 @@ import path from "node:path";
 import { expand, split } from "./shell.mjs";
 
 const BROAD_SEARCH =
-  "This searches or lists a large part of the game data (the clone of NTE_Assets, 12 GB). Ask " +
+  "This searches or lists a large part of the game data (the clone of NTE_Assets, 4 GB of files). Ask " +
   '`cargo run -q -p nte-cli -- tables --find "<words>"`, `--describe <table> [--row <id>]` ' +
   'or `--text "<words>"` first. When those cannot answer, open one known file; ' +
   ".claude/skills/game-data/map.md is the map. ";
@@ -57,6 +57,10 @@ const HARMLESS = new Set(
 const SHOWS_FOLDER = /^(explorer|invoke-item|ii)$/;
 const CHANGES_FILES =
   /^(rm|del|erase|ri|remove-item|mv|move|move-item|tee|tee-object|truncate|out-file|(set|add|clear)-content|sc|ac|clc)$/;
+// git commands that change the files or the commits of a clone. A fetch, a
+// fast-forward and a push are what scripts/update-assets.ps1 does.
+const GIT_CHANGES =
+  /^(reset|clean|checkout|restore|switch|rm|mv|stash|commit|add|apply|am|rebase|revert|cherry-pick|gc|prune)$/;
 const INTERPRETERS = /^(python[\d.]*|py|node|bun|deno|ruby|perl|sqlite3)$/;
 const READERS = new Set(
   "cat head tail less more bat nl jq sed awk strings sort get-content gc type".split(" "),
@@ -121,6 +125,8 @@ export function check(input, env = process.env) {
   if (tool === "Grep") {
     if (inAssets(target) && !isFile(target)) return BROAD_INSIDE;
     if (namesAssets(args.glob)) return BROAD_INSIDE;
+    // A folder above the game data, searched whole.
+    if (holdsAssets(target) && (!args.glob || isBroad(String(args.glob)))) return BROAD_ROOT;
   }
   if (tool === "Glob") {
     const pattern = String(args.pattern ?? "").replaceAll("\\", "/");
@@ -128,7 +134,7 @@ export function check(input, env = process.env) {
     const from = context.resolve(fixed || ".", target);
     const open = pattern.split("/").slice(firstWildcard(pattern));
     if (inAssets(from) && (open.includes("**") || open.length > 1)) return BROAD_INSIDE;
-    if (holdsAssets(from) && open[0] === "**" && isBroad(pattern)) {
+    if (open.includes("**") && isBroad(pattern) && reachesAssets(from, open[0])) {
       return BROAD_ROOT;
     }
   }
@@ -268,10 +274,12 @@ class Context {
       if (this.opensInstalled(target)) return INSTALLED_DATA;
     }
     if (part.writes.map(fill).some((word) => this.isLog(word))) return INSTALLED_DATA;
+    if (part.writes.map(fill).some((word) => inAssets(this.resolve(word)))) return VENDORED;
     if (words.length === 0) return null;
     const name = programName(words[0]);
     const args = words.slice(1);
     this.last = name;
+    if (this.changesAssets(name, args)) return VENDORED;
 
     const opened = this.listed(name, args, part.piped, powershell, fromList);
     if (opened) return opened;
@@ -485,6 +493,25 @@ class Context {
     }
   }
 
+  // --- Changes to the game data --------------------------------------------
+
+  /** A command that changes or deletes files of the game data, or its clone. */
+  changesAssets(name, args) {
+    const paths = args.filter((word) => !/^-/.test(word));
+    const inside = (word) => inAssets(this.resolve(word));
+    if (CHANGES_FILES.test(name) || (name === "sed" && args.some((word) => /^-[a-z]*i/.test(word))))
+      return paths.some(inside);
+    // A copy changes the place it goes to.
+    if (/^(cp|copy|copy-item|cpi|robocopy|xcopy)$/.test(name)) {
+      const to = valuesOf(args, /^-destination$/i)[0] ?? paths.at(-1);
+      return paths.length > 0 && inside(to);
+    }
+    if (name !== "git") return false;
+    const call = gitCall(args);
+    const folder = call.folder ? this.resolve(call.folder) : this.cwd;
+    return inAssets(folder) && GIT_CHANGES.test(call.name);
+  }
+
   // --- Searches over the game data -----------------------------------------
 
   search(name, args, piped) {
@@ -492,6 +519,7 @@ class Context {
     const has = (pattern) => flags.some((flag) => pattern.test(flag));
     let targets = [];
     let recursive = false;
+    let ownRepository = false;
     let depth = Number.POSITIVE_INFINITY;
     let filters = [];
 
@@ -551,6 +579,7 @@ class Context {
       // It searches the repository it is in: only the clone itself is too much.
       const call = gitCall(args);
       recursive = true;
+      ownRepository = true;
       targets = afterPattern(call.args, /^-[a-zA-Z]*[efmABC]$/).filter(
         (word) => !/^:[!^(]/.test(word),
       );
@@ -570,12 +599,21 @@ class Context {
       const target = this.resolve(text);
       if (target === null) continue;
       const wild = /[*?]/.test(text);
-      if (inAssets(target.replace(/\/[^/]*[*?].*$/, "")) && wild) return BROAD_INSIDE;
+      // What stands before the first wildcard, and the pattern after it.
+      const folder = target.replace(/\/[^/]*[*?].*$/, "");
+      const open = wild ? target.slice(folder.length + 1).split("/") : [];
+      if (inAssets(folder) && wild) return BROAD_INSIDE;
+      // `*/*/*.json` from the folder above opens the files of each table.
+      if (wild && !recursive && open.length > 2 && reachesAssets(folder, open[0])) {
+        return BROAD_ROOT;
+      }
       if (!recursive) continue;
       if (inAssets(target) && !isFile(target) && depth > 1) return BROAD_INSIDE;
+      if (ownRepository) continue;
       const narrow = filters.length > 0 && !filters.some(isBroad);
-      const leftOut = narrow || args.some((word) => /^[^$]*\bnte-assets\b/i.test(word));
-      if (!leftOut && depth > 2 && holdsAssets(target)) return BROAD_ROOT;
+      const leftOut = narrow || leavesAssetsOut(args);
+      const above = wild ? reachesAssets(folder, open[0]) : holdsAssets(target);
+      if (!leftOut && (wild || depth > 2) && above) return BROAD_ROOT;
     }
     return null;
   }
@@ -793,6 +831,31 @@ function namesAssets(glob) {
 function inAssets(target) {
   if (target === null || assets === null) return false;
   return target === assets || target.startsWith(`${assets}/`);
+}
+
+/** Whether a pattern that starts in `folder` with this first part can go into the game data. */
+function reachesAssets(folder, first) {
+  if (!holdsAssets(folder)) return false;
+  if (first === "**") return true;
+  const next = assets.slice(folder.replace(/\/$/, "").length + 1).split("/")[0];
+  const pattern = String(first)
+    .toLowerCase()
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*")
+    .replace(/\?/g, ".");
+  return new RegExp(`^${pattern}$`).test(next);
+}
+
+/** Whether the command names the game data's folder as one to leave out. */
+function leavesAssetsOut(args) {
+  const name = assets.split("/").at(-1);
+  return args.some((word, at) => {
+    if (!word.toLowerCase().includes(name)) return false;
+    if (/^--exclude-dir=|^(-g|--i?glob=)?!/.test(word)) return true;
+    return /^(--exclude-dir|-g|--i?glob|-path|-wholename|-exclude)$/i.test(args[at - 1] ?? "")
+      ? /^--exclude-dir$|^-exclude$|^-(path|wholename)$/i.test(args[at - 1]) || word.startsWith("!")
+      : false;
+  });
 }
 
 /** Whether the folder has the game data somewhere below it. */

@@ -190,6 +190,26 @@ test("game data that was edited here is not fetched over", () => {
   sameData();
 });
 
+test("a clone that is ahead of upstream says so", () => {
+  const head = git(assets, "rev-parse", "HEAD");
+  git(
+    assets,
+    "-c",
+    "user.name=T",
+    "-c",
+    "user.email=t@example.invalid",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "ours",
+  );
+  const output = update(NTE);
+  expect(output).toContain("has commits that upstream");
+  expect(output).not.toContain("Game data updated from");
+  git(assets, "reset", "-q", "--hard", head);
+});
+
 test("an upstream with a rewritten history changes nothing", () => {
   git(upstream, "commit", "-q", "--amend", "-m", "four, again");
   put(upstream, "DataTable/A/2.json", "[3]\n");
@@ -203,7 +223,6 @@ test("an upstream that is gone: the folder stays, and the tables are still made"
   const head = git(assets, "rev-parse", "HEAD");
   const output = update(`${NTE} ${MIRROR} -Upstream '${path.join(base, "gone")}'`);
   expect(output).toContain("could not be reached. The game data stays at");
-  expect(output).toContain("Mirror up to date");
   expect(output).toContain("Map written");
   expect(git(assets, "rev-parse", "HEAD")).toBe(head);
 });

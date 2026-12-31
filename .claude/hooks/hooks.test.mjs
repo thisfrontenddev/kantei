@@ -106,6 +106,14 @@ describe("searches over the game data", () => {
       `echo $(find ${A} -type f | wc -l)`,
       `tree ${A}`,
       "tree ..",
+      // A wildcard in the folder above.
+      `grep -r Zankou ${ABOVE}/*`,
+      `grep -r Zankou ${ABOVE}/nte-*`,
+      `rg Zankou ${ABOVE}/nte-a*/DataTable`,
+      `grep Zankou ${ABOVE}/*/DataTable/Reaction/*.json`,
+      // The folder's name as the words to look for leaves nothing out.
+      `rg nte-assets ${ABOVE}`,
+      "grep -rn 'nte-assets' ..",
     ],
     [
       `${NTE} tables --find "reaction element"`,
@@ -134,6 +142,9 @@ describe("searches over the game data", () => {
       `find ${ABOVE} -path ./nte-assets -prune -o -type f -print`,
       `find ${ABOVE} -maxdepth 2 -type d`,
       "find crates -type f",
+      `grep -r Zankou ${ABOVE}/kan*`,
+      `grep Zankou ${ABOVE}/*/README.md`,
+      "cd .. && git grep Zankou",
       "git log --oneline | grep -i nte-assets",
       "cargo test 2>&1 | grep -E 'FAILED|nte-assets'",
       `git commit -m 'Do not grep -r ${A}/*'`,
@@ -159,6 +170,8 @@ describe("searches over the game data", () => {
       `findstr /s Zankou ${W}\\*.json`,
       `Get-ChildItem -Path "${W}" -Recurse | Measure-Object`,
       `rg Zankou ${W}`,
+      "Get-ChildItem ..\\* -Recurse",
+      "Select-String -Path ..\\*\\*\\*\\*.json -Pattern x",
     ],
     [
       `${NTE} tables --text "support skill"`,
@@ -183,6 +196,15 @@ describe("searches over the game data", () => {
     expect(call("Glob", { pattern: "**/*.json", path: assets })).toBeString();
     expect(call("Glob", { pattern: "**/*", path: base })).toBeString();
     expect(call("Glob", { pattern: "**/*.json", path: base })).toBeString();
+    // The folder above, searched whole or through a wildcard.
+    expect(call("Grep", { pattern: "x", path: base })).toBeString();
+    expect(call("Grep", { pattern: "x", path: base, glob: "*.json" })).toBeString();
+    expect(call("Grep", { pattern: "x", path: ".." })).toBeString();
+    expect(call("Glob", { pattern: "nte-*/**/*.json", path: base })).toBeString();
+    expect(call("Glob", { pattern: "*/**/*.json", path: base })).toBeString();
+    expect(call("Glob", { pattern: "*/DataTable/**/*.json", path: base })).toBeString();
+    expect(call("Grep", { pattern: "x", path: base, glob: "*.rs" })).toBeNull();
+    expect(call("Glob", { pattern: "kan*/**/*.json", path: base })).toBeNull();
     expect(call("Grep", { pattern: "x", path: file })).toBeNull();
     expect(call("Grep", { pattern: "nte-assets/" })).toBeNull();
     expect(call("Grep", { pattern: "x", glob: "*.rs" })).toBeNull();
@@ -478,6 +500,46 @@ describe("found in review", () => {
     const map = path.join(root, ".claude/skills/game-data/map.md");
     expect(call("Edit", { file_path: map })).toBeNull();
     expect(call("Monitor", { command: `grep -r x ${A}` })).toBeString();
+  });
+  describe("commands do not change the game data either", () => {
+    const one = `${A}/DataTable/Reaction/DT_ReactionData.json`;
+    shell(
+      "Bash",
+      [
+        `rm -rf ${A}`,
+        `rm ${one}`,
+        `sed -i s/a/b/ ${one}`,
+        `echo x > ${one}`,
+        `echo x >> ${A}/notes.md`,
+        `mv ${one} ${one}.old`,
+        `cp README.md ${A}/README.md`,
+        `cd ${A} && rm README.md`,
+        `git -C ${A} reset --hard HEAD~1`,
+        `git -C ${A} clean -fdx`,
+        `cd ${A} && git checkout -- .`,
+      ],
+      [
+        `cp ${one} data/test/`,
+        `sed -n 1,5p ${one}`,
+        `git -C ${A} status --porcelain`,
+        `git -C ${A} fetch origin main`,
+        `git -C ${A} remote -v`,
+        "git reset --hard HEAD~1",
+        "rm -rf target/tmp",
+        "echo x > notes.md",
+      ],
+    );
+    shell(
+      "PowerShell",
+      [
+        `Remove-Item -Recurse -Force ${W}`,
+        `Set-Content ${W}\\README.md x`,
+        `'x' | Out-File ${W}\\notes.md`,
+        `Move-Item ${W}\\README.md ${W}\\R.md`,
+        `Copy-Item README.md -Destination ${W}`,
+      ],
+      [`Copy-Item ${W}\\README.md data\\test`, "Remove-Item -Recurse target\\tmp"],
+    );
     expect(call("Monitor", { ws: { url: "wss://example.com" } })).toBeNull();
   });
 });

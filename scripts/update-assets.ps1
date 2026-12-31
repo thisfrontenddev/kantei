@@ -6,8 +6,8 @@
   The game data is a clone of github.com/Waifus-Grace/NTE_Assets (game data
   and images extracted by the community). It is kept outside this
   repository, in one folder that the main checkout and every worktree
-  share: the one KANTEI_ASSETS names, else Projects\nte-assets in your home
-  folder. Run this after a game update:
+  share: the one KANTEI_ASSETS names (a full path), else Projects\nte-assets
+  in your home folder. Run this after a game update:
 
     1. it clones the folder when it is not there yet (about 7.5 GB to
        fetch, 12 GB on disk), else it fetches upstream's main branch and
@@ -150,10 +150,13 @@ if (-not $SkipFetch) {
             Invoke-Git @clone $Upstream $Assets
         }
         catch {
+            # git takes a failed clone away itself. A folder that stays was
+            # fetched and could not be checked out: the mirror would fail alike.
+            if ((Test-Path -LiteralPath $Assets) -and @(Get-ChildItem -LiteralPath $Assets -Force).Count -gt 0) {
+                throw "The game data was fetched into $Assets, but its files could not be written (a full disk, a path that is too long?). Mend the cause, then run: git -C `"$Assets`" restore --source=HEAD :/`n$_"
+            }
             if (-not $Mirror) { throw }
             "WARNING: upstream ($Upstream) could not be cloned. Cloning the mirror instead.`n$_"
-            # A clone that stopped halfway leaves its folder.
-            if (Test-Path -LiteralPath $Assets) { Remove-Item -LiteralPath $Assets -Recurse -Force }
             Invoke-Git @clone $Mirror $Assets
             # The same names as in a clone of upstream.
             Invoke-Git -C $Assets remote set-url origin $Upstream
@@ -187,7 +190,12 @@ if (-not $SkipFetch) {
             catch {
                 throw "The game data could not be moved forward from $($before.Substring(0, 7)) to $($after.Substring(0, 7)), and nothing was changed. Did upstream rewrite its history?`n$_"
             }
-            "Game data updated from $($before.Substring(0, 7)) to $($after.Substring(0, 7))."
+            if ((Invoke-Git -C $Assets rev-parse HEAD) -eq $after) {
+                "Game data updated from $($before.Substring(0, 7)) to $($after.Substring(0, 7))."
+            }
+            else {
+                "WARNING: the game data ($($before.Substring(0, 7))) has commits that upstream ($($after.Substring(0, 7))) does not have. Nothing was changed."
+            }
         }
     }
 
