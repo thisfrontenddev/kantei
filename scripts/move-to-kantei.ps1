@@ -65,7 +65,12 @@ function Stop-App($name) {
         Note "closed $name (process $($process.Id))"
     }
 }
-function Start-App($path, $folder) {
+function Start-App($path) {
+    # Kantei writes its own log, app.log in its data folder.
+    Start-Process -FilePath $path -ArgumentList '--background' -WorkingDirectory (Split-Path $path) -PassThru
+}
+function Start-OldApp($path, $folder) {
+    # NTE Companion wrote to its output: its log is made here.
     New-Item -ItemType Directory -Force $folder | Out-Null
     Start-Process -FilePath $path -ArgumentList '--background' -WorkingDirectory (Split-Path $path) `
         -RedirectStandardOutput (Join-Path $folder 'app.log') -RedirectStandardError (Join-Path $folder 'app-errors.log') -PassThru
@@ -83,7 +88,7 @@ try {
     if (-not (Select-String -Path $setupLog -Pattern '^done' -Quiet)) { throw "the update task: $(Get-Content $setupLog -Raw)" }
     Note 'created the task "Kantei update"'
 
-    $new = Start-App $app $data
+    $new = Start-App $app
     $needsData = Test-Path (Join-Path $oldData 'companion.sqlite')
     foreach ($try in 1..240) {
         if ($new.HasExited) { throw "Kantei stopped right after its start: see $data\app.log" }
@@ -130,7 +135,7 @@ try {
     if (-not $switched -and (Test-Path $oldApp)) {
         try {
             Stop-App 'kantei'
-            Start-App $oldApp $oldData | Out-Null
+            Start-OldApp $oldApp $oldData | Out-Null
             Note 'started NTE Companion again; nothing of it was removed'
         } catch { Note "could not start NTE Companion again: $($_.Exception.Message)" }
     }

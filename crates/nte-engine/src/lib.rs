@@ -107,10 +107,18 @@ const DATA_DIR_VARIABLE: &str = "KANTEI_DATA_DIR";
 /// `%APPDATA%\dev.kantei.desktop` on Windows, or the folder of the app's old
 /// name until [`take_over_old_data`] has copied it.
 pub fn default_data_dir() -> Option<PathBuf> {
-    if let Some(explicit) = std::env::var_os(DATA_DIR_VARIABLE) {
-        return Some(PathBuf::from(explicit));
-    }
-    data_base().map(|base| old_name::data_dir_in(&base))
+    explicit_data_dir().or_else(|| data_base().map(|base| old_name::data_dir_in(&base)))
+}
+
+/// The data folder under Kantei's own name, whether or not the data of the
+/// old name was copied into it yet: where the app's log goes from its first
+/// start. The copy leaves the log out, so the two never meet.
+pub fn own_data_dir() -> Option<PathBuf> {
+    explicit_data_dir().or_else(|| data_base().map(|base| base.join(APP_IDENTIFIER)))
+}
+
+fn explicit_data_dir() -> Option<PathBuf> {
+    std::env::var_os(DATA_DIR_VARIABLE).map(PathBuf::from)
 }
 
 /// The folder that holds the programs' data folders.

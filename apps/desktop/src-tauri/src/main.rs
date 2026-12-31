@@ -7,6 +7,7 @@
 // Hide the console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_log;
 mod autostart;
 mod commands;
 mod elevation;
@@ -138,9 +139,6 @@ fn main() {
         Ok(folder) => folder,
         Err(e) => refuse(&e, test_mode::EXIT_REFUSED),
     };
-    if test.is_none() {
-        tracing_subscriber::fmt().with_target(false).init();
-    }
     let lock = test.as_deref().map(test_mode::mutex_name);
     if !instance::claim(lock.as_deref(), patience) {
         if test.is_some() {
@@ -154,10 +152,14 @@ fn main() {
         return;
     }
 
-    if let Some(folder) = &test {
-        // Only now: the log of a test app that has the folder open is its own.
-        test_mode::log_to(folder);
-    }
+    // Only now: the log in a data folder is the one copy's that has the
+    // folder open. The installed app's goes to the folder under its own name
+    // from the first start, before the old name's data is copied into it.
+    let log_folder = match &test {
+        Some(folder) => Some(folder.clone()),
+        None => nte_engine::own_data_dir(),
+    };
+    app_log::start(log_folder.as_deref());
 
     // Before any window opens: the interface's storage is copied too. If it
     // fails the app goes on with the old folder and tries again next time.
