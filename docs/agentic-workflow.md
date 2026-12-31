@@ -251,6 +251,24 @@ before any unattended loop: the task was done once by hand; the agent has
 the same tools and signals as the human; each stage proves its work and
 can stop the line; repeated failures became tools or checks.
 
+A Claude Code port exists (`michael-denyer/pstack-claude`): it rewrites
+the Cursor names, adds a SessionStart routing hook and tightens the merge
+rules. What Kantei copies from pstack, and where:
+
+| pstack                                                            | Kantei                                                                |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `worker.md`, the first line of every kickoff                      | the card's Done when, Limits and `REVIEW.md`, given to each agent     |
+| a checkable finish predicate before the first iteration           | the card's Done when; `finish-ticket` stops only when each line holds |
+| `decisions.tsv`, one row per decision, audited by another model   | the card's comments now; a log file per run with the dispatcher (#47) |
+| "only a verdict from an agent that did not write the code counts" | the reviewers and the verifier of the skill `review`                  |
+| `watch-pr`: conflicts, then threads, then CI, with exit codes     | `watch_pull_request` of T3 Code; the Stop hook holds the turn         |
+| a fresh subagent per round, one worktree per writer, `patch-id`   | one thread per card, one worktree; two review rounds, then a card     |
+| budgets: two fix-forwards, three rounds, one flake rebuild        | `finish-ticket`: three CI rounds, one rerun for a flake, two reviews  |
+
+Not copied: the merge by the agent, `/loop` as the wake mechanism (T3
+Code wakes the thread on the PR event), the Cursor-only tools, and prose
+rules where a hook can refuse.
+
 ### 8.2 The factories compared
 
 | Who                         | Picks work from                        | Bound                         | Verifies by                          | Merge              | Numbers (self-reported)                   | The human still              |
