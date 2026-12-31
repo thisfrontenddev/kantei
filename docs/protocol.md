@@ -354,8 +354,15 @@ wire side is in [`monsters.rs`](../crates/nte-protocol/src/monsters.rs).
 - **A stage with several kinds of monsters** is read by max health: the
   stage's rows in the game data give each monster's, and the client's hit
   report gives the target's. In the tables, two rows of one stage and wave
-  share a max health only when they are one monster. Not seen in a capture
-  yet: the one "Beyond the Rails" run recorded had one kind per half.
+  share a max health only when they are one monster. The wire does not say
+  the wave, and in 7 of the 97 mixed stages (`Abyss_11_11_0`,
+  `Abyss_12_11_0`, `Abyss_2_5_0`, `Abyss_3_2_0`, `Abyss_3_4_1`,
+  `Abyss_5_6_1`, `Abyss_6_7_0`) the two waves give one max health to two
+  kinds: those stay by id. Not seen in a capture yet: the one "Beyond the
+  Rails" run recorded had one kind per half.
+- **A monster named late** (it struck before any hit report gave its max
+  health) was first written under its id. The fight's entries under that
+  id are rewritten with the name, so it stays one enemy.
 - **A summon** (the Nestbound Bird's cage) is named for its class, which the
   client sends with the summon: "Nestbound Bird summon". The game has no name
   of its own for it.

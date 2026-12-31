@@ -19,7 +19,9 @@
 //!    the Rails" stage its families with the max health of each. A stage
 //!    with several families is read by the max health the client's hit
 //!    reports give the target; until a report was seen, the target can be
-//!    any of them.
+//!    any of them. The wave is not known: in the few stages whose two
+//!    waves give one max health to two kinds of monsters, the target can
+//!    be either, and stays by id.
 //! 4. **The arena the player is in**, for a world boss: its spawner is in
 //!    no table, so a monster that nothing else names in the arena of
 //!    `WorldBoss_Boss33` is taken to be `boss_33`. An assumption that held
@@ -282,6 +284,32 @@ impl EnemyLabels {
         self.seen.clear();
     }
 
+    /// The label the unit went by before anything named it, when `name`
+    /// names it now for the first time: a monster of a mixed stage that
+    /// struck before any hit report gave its max health. The caller can
+    /// rewrite what it wrote under that label.
+    pub fn earlier_id(&self, unit: &Unit, name: Option<&str>) -> Option<String> {
+        let name = name?;
+        if self
+            .seen
+            .iter()
+            .any(|(known, seen)| known == name && seen == unit)
+        {
+            return None;
+        }
+        let id = unit_id(unit);
+        let number = self
+            .seen
+            .iter()
+            .filter(|(known, _)| *known == id)
+            .position(|(_, seen)| seen == unit)?;
+        Some(if number == 0 {
+            id
+        } else {
+            format!("{id} {}", number + 1)
+        })
+    }
+
     pub fn label(&mut self, unit: &Unit, name: Option<&str>) -> String {
         let name = name.map_or_else(|| unit_id(unit), str::to_owned);
         let same = |known: &&(String, Unit)| known.0 == name;
@@ -333,6 +361,26 @@ mod tests {
         assert_eq!(labels.label(&part, None), "b401555a summon");
         labels.clear();
         assert_eq!(labels.label(&unit(4), None), "b401555a");
+    }
+
+    #[test]
+    fn a_unit_named_after_its_id_tells_which_label_it_had() {
+        let mut labels = EnemyLabels::default();
+        let unit = |member| monster(STAGE, 0, member);
+        assert_eq!(labels.label(&unit(1), None), "00000001");
+        assert_eq!(labels.label(&unit(2), None), "00000001 2");
+        // Named now: the id label it had, once.
+        assert_eq!(
+            labels.earlier_id(&unit(2), Some("Decomposer")).as_deref(),
+            Some("00000001 2")
+        );
+        assert_eq!(labels.label(&unit(2), Some("Decomposer")), "Decomposer");
+        assert_eq!(labels.earlier_id(&unit(2), Some("Decomposer")), None);
+        // Not named, or never seen by its id: nothing to rewrite.
+        assert_eq!(labels.earlier_id(&unit(1), None), None);
+        assert_eq!(labels.earlier_id(&unit(3), Some("Decomposer")), None);
+        // The id's numbering stays as it was for the others.
+        assert_eq!(labels.label(&unit(3), None), "00000001 3");
     }
 
     fn monster(id: [u32; 4], group: i32, member: i32) -> Unit {
@@ -428,6 +476,11 @@ mod tests {
         // A max health no row of the stage has: any of them, so none.
         names.saw(&third, 500_000.0);
         assert_eq!(names.name(&third), None);
+        // Two waves of one stage give one max health to two kinds of
+        // monsters: the engine does not know the wave, so none.
+        names.stage_entered(STAGE, "Abyss_11_11_0".to_owned());
+        names.saw(&first, 845_932.0);
+        assert_eq!(names.name(&first), None);
         // A character's health is not kept.
         let character = Unit::Character {
             id: "1036".to_owned(),

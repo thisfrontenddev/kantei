@@ -38,7 +38,9 @@
 //! of monsters tells them apart by `HPMaxBase`, the max health of each row,
 //! which the client's hit reports carry. In the tables read, two rows of
 //! one stage and wave share a max health only when they are one family
-//! (`mon_35_Red_BP` and `mon_35_Blue_BP`). A part of a monster (the cocoon
+//! (`mon_35_Red_BP` and `mon_35_Blue_BP`); in seven stages the two waves
+//! give one max health to two families, and the wire does not say the
+//! wave. A part of a monster (the cocoon
 //! `Boss_33_Summon`) is in no table with its owner: its family is read from
 //! its own class name, the same way.
 //!

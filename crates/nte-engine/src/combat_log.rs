@@ -589,6 +589,9 @@ pub struct CombatLog {
     owners: HashMap<u32, String>,
     /// Everything that is not a character, in the order it first showed.
     others: EnemyLabels,
+    /// Labels of monsters that were named after entries were written
+    /// under their id, not yet rewritten: the old label and the new.
+    renamed: Vec<(String, String)>,
 }
 
 impl CombatLog {
@@ -604,6 +607,7 @@ impl CombatLog {
             interface_shown: true,
             owners: HashMap::new(),
             others: EnemyLabels::default(),
+            renamed: Vec::new(),
         }
     }
 
@@ -616,6 +620,7 @@ impl CombatLog {
         self.fights_taken = 0;
         self.owners.clear();
         self.others.clear();
+        self.renamed.clear();
     }
 
     fn character_name(&self, id: &str) -> String {
@@ -627,7 +632,41 @@ impl CombatLog {
     fn label(&mut self, unit: &Unit, name: Option<&str>) -> String {
         match unit {
             Unit::Character { id } => self.character_name(id),
-            other => self.others.label(other, name),
+            other => {
+                let earlier = self.others.earlier_id(other, name);
+                let label = self.others.label(other, name);
+                if let Some(earlier) = earlier {
+                    self.renamed.push((earlier, label.clone()));
+                }
+                label
+            }
+        }
+    }
+
+    /// A monster was named after the current fight wrote entries under
+    /// its id: write the name in them, so that it stays one enemy.
+    fn rename_in_fight(&mut self) {
+        if self.renamed.is_empty() {
+            return;
+        }
+        let renamed = std::mem::take(&mut self.renamed);
+        if let Some(fight) = self.fights.back_mut() {
+            for entry in &mut fight.entries {
+                let What::Hit {
+                    attacker,
+                    reported_by,
+                    target,
+                    ..
+                } = &mut entry.what
+                else {
+                    continue;
+                };
+                for label in [attacker, target].into_iter().chain(reported_by.as_mut()) {
+                    if let Some((_, new)) = renamed.iter().find(|(old, _)| old == label) {
+                        label.clone_from(new);
+                    }
+                }
+            }
         }
     }
 
@@ -749,6 +788,7 @@ impl CombatLog {
         let attacker = self.label(&hit.attacker, hit.attacker_name.as_deref());
         let target = self.label(&hit.target, hit.target_name.as_deref());
         let reported_by = hit.reported_by.as_ref().map(|unit| self.label(unit, None));
+        self.rename_in_fight();
         let entry = Entry {
             at_us,
             what: What::Hit {
@@ -807,6 +847,7 @@ impl CombatLog {
     pub fn hit_broke(&mut self, hit: &Hit) {
         let at_us = hit.reported_at_us.unwrap_or(hit.at_us);
         let hurt = self.label(&hit.target, hit.target_name.as_deref());
+        self.rename_in_fight();
         let Some(fight) = self.fights.back_mut() else {
             return;
         };
@@ -1451,6 +1492,56 @@ mod tests {
         let mut record = older(&log);
         record.count_rate_from_entries();
         assert_eq!(record, kept);
+    }
+
+    #[test]
+    fn a_monster_named_after_its_first_entries_stays_one_enemy() {
+        let mut log = CombatLog::new(Names::builtin());
+        log.fight_started(&fight(9 * SECOND, None), None);
+        // The monster strikes first: nothing names it yet.
+        log.hit(&hit(9 * SECOND + 100_000, monster(1), zankou(), 50, None));
+        let mut second = hit(9 * SECOND + 200_000, monster(2), zankou(), 60, None);
+        second.reported_by = Some(monster(1));
+        log.hit(&second);
+        assert_eq!(
+            kinds(&log.newest().unwrap()),
+            ["00000001 -> Zankou 50", "00000001 2 -> Zankou 60"]
+        );
+        // The player's hit carries its max health, and now it is named.
+        let mut named = hit(9 * SECOND + 300_000, zankou(), monster(1), 2_000, None);
+        named.target_name = Some("Decomposer".to_owned());
+        log.hit(&named);
+        let newest = log.newest().unwrap();
+        assert_eq!(
+            kinds(&newest),
+            [
+                "Decomposer -> Zankou 50",
+                "00000001 2 -> Zankou 60",
+                "Zankou -> Decomposer 2000"
+            ]
+        );
+        let reported: Vec<Option<String>> = newest
+            .entries
+            .iter()
+            .filter_map(|entry| match &entry.what {
+                What::Hit { reported_by, .. } => Some(reported_by.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(reported, [None, Some("Decomposer".to_owned()), None]);
+        // The other one keeps its number when it is named in turn.
+        let mut other = hit(9 * SECOND + 400_000, zankou(), monster(2), 10, None);
+        other.target_name = Some("Decomposer".to_owned());
+        log.hit(&other);
+        assert_eq!(
+            kinds(&log.newest().unwrap()),
+            [
+                "Decomposer -> Zankou 50",
+                "Decomposer 2 -> Zankou 60",
+                "Zankou -> Decomposer 2000",
+                "Zankou -> Decomposer 2 10"
+            ]
+        );
     }
 
     #[test]
