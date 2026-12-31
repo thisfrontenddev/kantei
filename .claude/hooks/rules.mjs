@@ -91,13 +91,42 @@ const TEST_CAPTURE = /^crates\/.*\/fixtures\/[^/]+\.pcap$/i;
 
 const DATA_TOOLS = new Set(["Read", "Edit", "Write", "NotebookEdit", "Grep"]);
 
+const MAIN = /^(main|master)$/;
+
 // Windows opens `claude.md` as the same file, so the case does not count.
 const CLAUDE_MD =
   "This file is a CLAUDE.md. Use the skill `write-claude-md` for this change, if you did not " +
   "do so in this session: it holds the rules for these files and the checks to do at the end.";
 
+// The ticket flow (CLAUDE.md): work happens on a branch `kantei-<number>-<name>`
+// in a worktree, a PR is opened, and only the user merges it.
+const ON_MAIN =
+  "This changes `main`. The main checkout stays on `main` and clean; the work of a card " +
+  "happens on a branch `kantei-<number>-<short-name>` in a worktree (CLAUDE.md, Ticket flow). " +
+  "Make that branch first: `git switch -c kantei-<number>-<short-name>`.";
+const PUSH_MAIN =
+  "This pushes to `main`. Nothing is pushed to `main` directly: open a PR from the card's " +
+  "branch, and the user merges it (CLAUDE.md, Ticket flow).";
+const FORCE_PUSH =
+  "This rewrites the history on the remote. After a rebase, push the card's branch with " +
+  "`--force-with-lease`. `main` is never force-pushed.";
+const NO_VERIFY =
+  "`--no-verify` skips the checks of git. Correct the cause instead, or tell the user " +
+  "what refuses the commit.";
+const MERGE =
+  "Only the user merges a PR (CLAUDE.md, Ticket flow, step 10). Move the card to review " +
+  "with the hand-off comment, then stop.";
+const PR_OPEN =
+  "A PR is not the end of a card. Next (skill `finish-ticket`): watch the PR and wait for " +
+  "CI; if CI fails, read the log, correct the cause and push. When CI passes, get a review " +
+  "from a second agent that did not write the code. Then move the card to review.";
+
 /** What to tell Claude about a call that goes through, or null. Refuses nothing. */
 export function remind(input) {
+  if (/^(Bash|PowerShell)$/.test(input.tool_name)) {
+    const command = String(input.tool_input?.command ?? "");
+    return /(^|[\s;&|(])gh\s+pr\s+create(\s|$)/.test(command) ? PR_OPEN : null;
+  }
   if (!/^(Edit|Write)$/.test(input.tool_name)) return null;
   const file = String(input.tool_input?.file_path ?? "");
   return /(^|[\\/])CLAUDE\.md$/i.test(file) ? CLAUDE_MD : null;
@@ -162,6 +191,9 @@ class Context {
     this.substituted = null;
     // The variable that waits for the value in brackets: `$x = (...)`.
     this.assigning = null;
+    // The branch a `git switch` or `git checkout` earlier in the command
+    // went to, by folder.
+    this.branches = new Map();
   }
 
   variable(name) {
@@ -302,6 +334,7 @@ class Context {
       this.defaultFolder(name, words, dataFolder) ??
       this.search(name, args, part.piped) ??
       this.git(name, args) ??
+      this.github(name, args) ??
       this.noteLint(words)
     );
   }
@@ -644,11 +677,17 @@ class Context {
     if (call.name === "add" && !call.args.some((word) => /^(-p|-i|--patch|-e)$/.test(word))) {
       this.added.push({ folder, args: call.args });
     }
-    if (call.name !== "commit") return null;
+    if (!/^(commit|push|merge|switch|checkout|branch|rebase|cherry-pick|revert)$/.test(call.name)) {
+      return null;
+    }
     if (call.args.some((word) => /^(--dry-run|--help|-h)$/.test(word))) return null;
 
     const top = run("git", ["rev-parse", "--show-toplevel"], folder).out.trim();
     if (!top || !existsSync(`${top}/scripts/update-assets.ps1`)) return null;
+
+    const flow = this.ticketFlow(call, top);
+    if (flow !== null) return flow;
+    if (call.name !== "commit") return null;
 
     const files = this.committed(call.args, folder);
     const refused = files.filter((file) => NEVER_COMMITTED.test(file) && !TEST_CAPTURE.test(file));
@@ -693,6 +732,89 @@ class Context {
       }
     }
     return [...new Set(files)];
+  }
+
+  // --- The ticket flow ------------------------------------------------------
+
+  /** The branch of a checkout, as the command has left it so far. */
+  branchOf(top) {
+    if (!this.branches.has(top)) {
+      this.branches.set(top, run("git", ["rev-parse", "--abbrev-ref", "HEAD"], top).out.trim());
+    }
+    return this.branches.get(top);
+  }
+
+  /** What a git command does to `main` or to the remote, against the ticket flow. */
+  ticketFlow(call, top) {
+    const { name, args } = call;
+    const dash = args.indexOf("--");
+    const options = dash < 0 ? args : args.slice(0, dash);
+    const bare = options.filter((word) => !/^-/.test(word));
+    if (/^(switch|checkout)$/.test(name)) {
+      // `-c`, `-C`, `-b`, `-B` make a branch; without them the branch is the
+      // first word. `checkout <branch> -- <file>` and `--detach` switch nothing.
+      const makes = options.findIndex((word) => /^-[cCbB]$/.test(word));
+      const target = makes >= 0 ? options[makes + 1] : bare[0];
+      const files = dash >= 0 || options.some((word) => /^(--detach|-d)$/.test(word));
+      if (target && !files) this.branches.set(top, target);
+      return null;
+    }
+    // Ends an operation; changes no branch.
+    if (options.some((word) => /^--(abort|continue|quit|skip)$/.test(word))) return null;
+    const noVerify = options.some(
+      (word) => word === "--no-verify" || (word === "-n" && name === "commit"),
+    );
+    if (noVerify && /^(commit|push|merge)$/.test(name)) return NO_VERIFY;
+    if (name === "push" && options.some((word) => /^(-n|--dry-run)$/.test(word))) return null;
+    const branch = this.branchOf(top);
+    const onMain = MAIN.test(branch);
+    if (name === "branch") {
+      const acts = options.some((word) =>
+        /^(-[a-zA-Z]*[fdDmM]|--force|--delete|--move)$/.test(word),
+      );
+      return acts && MAIN.test(bare[0] ?? "") ? ON_MAIN : null;
+    }
+    if (name === "push") {
+      // `HEAD` and `@` are the checkout's branch; a destination may be spelled in full.
+      const refs = bare.slice(1).map((ref) => {
+        const [source, destination] = ref.split(/:(.*)/s);
+        const named = (text) =>
+          /^(HEAD|@)$/.test(text) ? branch : text.replace(/^refs\/heads\//, "");
+        return { source: named(source), destination: named(destination ?? source) };
+      });
+      const forced = options.some((word) => /^-[a-zA-Z]*f[a-zA-Z]*$|^--force$/.test(word));
+      const deletes = options.some((word) => /^-[a-zA-Z]*d[a-zA-Z]*$|^--delete$/.test(word));
+      if (bare.slice(1).some((ref) => /^\+/.test(ref))) return FORCE_PUSH;
+      if (deletes) return refs.some((ref) => MAIN.test(ref.source)) ? ON_MAIN : null;
+      const all = options.some((word) => /^--(all|mirror|branches)$/.test(word));
+      const toMain =
+        refs.some((ref) => MAIN.test(ref.destination)) || (refs.length === 0 && onMain);
+      if (toMain || all) return PUSH_MAIN;
+      return forced ? FORCE_PUSH : null;
+    }
+    // commit, merge, rebase, cherry-pick, revert: they change the checkout's branch.
+    return onMain ? ON_MAIN : null;
+  }
+
+  /** `gh`: a merge of a PR is the user's. */
+  github(name, args) {
+    if (name !== "gh") return null;
+    // Global options come before the command: `gh --repo o/r pr merge`.
+    let at = 0;
+    while (at < args.length && args[at].startsWith("-"))
+      at += /^(-R|--repo)$/.test(args[at]) ? 2 : 1;
+    const [command, action, ...rest] = args.slice(at);
+    if (command === "pr" && action === "merge") return MERGE;
+    if (command === "api") {
+      const words = [action, ...rest].filter(Boolean);
+      const method =
+        valuesOf(words, /^(-X|--method)$/)[0] ??
+        words.find((word) => /^-X./.test(word))?.slice(2) ??
+        "";
+      const merges = words.some((word) => /\/pulls\/[^/\s]+\/merge(\?|$)/.test(word));
+      if (merges && /^put$/i.test(method)) return MERGE;
+    }
+    return null;
   }
 }
 

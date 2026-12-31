@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { flowState } from "./flow.mjs";
 import { biomeOf, check, remind } from "./rules.mjs";
 
 const HERE = import.meta.dir;
@@ -555,6 +556,8 @@ describe("commits", () => {
     git("init", "-q");
     git("config", "user.email", "test@example.invalid");
     git("config", "user.name", "Test");
+    // The work of a card happens on its branch; a commit on main is refused.
+    git("checkout", "-q", "-b", "kantei-1-test");
     put("src.txt", "one");
     put("fight.mkv");
     put("app.log");
@@ -608,6 +611,296 @@ describe("commits", () => {
     const broken = hook("format.mjs", { tool_name: "Edit", tool_input: { file_path: file } });
     expect(broken.status).toBe(2);
     expect(broken.stderr).toContain("could not format");
+  });
+});
+
+describe("the ticket flow", () => {
+  // A checkout of the project with `main` and a card's branch.
+  const flow = path.join(base, "flow");
+  mkdirSync(path.join(flow, "scripts"), { recursive: true });
+  writeFileSync(path.join(flow, "scripts/update-assets.ps1"), "");
+  const git = (...args) => {
+    const done = spawnSync("git", args, { cwd: flow, encoding: "utf8" });
+    if (done.status !== 0) throw new Error(done.stderr);
+  };
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "test@example.invalid");
+  git("config", "user.name", "Test");
+  git("add", ".");
+  git("commit", "-qm", "start");
+  const on = (branch, command, tool = "Bash") => {
+    git("checkout", "-q", branch);
+    return check({ tool_name: tool, tool_input: { command }, cwd: flow }, env);
+  };
+  git("branch", "kantei-7-buffs");
+  const card = "kantei-7-buffs";
+  const F = flow.replaceAll("\\", "/");
+
+  test("on main, nothing is committed or merged", () => {
+    for (const command of [
+      "git commit -m x",
+      "git commit -am x",
+      "git merge kantei-7-buffs",
+      "git rebase kantei-7-buffs",
+      "git cherry-pick abc123",
+      "git revert HEAD",
+      `cd / && git -C "${F}" commit -m x`,
+    ]) {
+      expect(on("main", command)).toContain("main");
+      expect(on("main", command, "PowerShell")).toContain("main");
+    }
+    expect(on("main", "git commit --dry-run -m x")).toBeNull();
+    expect(on("main", "git status && git log --oneline -3 && git fetch origin")).toBeNull();
+    expect(on("main", "git pull --ff-only")).toBeNull();
+    // The command makes the branch first.
+    expect(on("main", "git switch -c kantei-8-map && git commit -m x")).toBeNull();
+    expect(on("main", "git checkout -b kantei-8-map; git commit -m x", "PowerShell")).toBeNull();
+    expect(on("main", "git switch kantei-7-buffs && git commit -m x")).toBeNull();
+    expect(on(card, "git switch main && git commit -m x")).toContain("main");
+    expect(on(card, "git checkout -- src.txt && git commit -m x")).toBeNull();
+    expect(on(card, "git checkout main -- src.txt && git commit -m x")).toBeNull();
+    expect(on(card, "git checkout --detach main && git commit -m x")).toBeNull();
+    expect(on("main", "git checkout -- src.txt && git commit -m x")).toContain("main");
+    // The end of an operation changes no branch.
+    for (const command of ["git rebase --abort", "git merge --abort", "git cherry-pick --skip"]) {
+      expect(on("main", command)).toBeNull();
+    }
+  });
+
+  test("on the card's branch, the work goes on", () => {
+    for (const command of [
+      "git commit -m 'Buffs are read (kantei#7)'",
+      "git push -u origin kantei-7-buffs",
+      "git push",
+      "git push --force-with-lease",
+      "git push --force-with-lease origin kantei-7-buffs",
+      "git fetch origin && git rebase origin/main",
+      "git merge origin/main",
+      "git push origin --delete kantei-7-buffs",
+      "git push -u origin HEAD",
+      "git push -n origin kantei-7-buffs",
+      "git merge -n origin/main",
+      "git branch -D kantei-7-buffs",
+      "git branch -f kantei-7-buffs main",
+      "gh --repo o/r pr view 3",
+      "gh pr create --title 'Buffs (kantei#7)' --body-file pr.md",
+      "gh pr view 3 --json state",
+      "gh pr checks 3",
+      "gh api repos/o/r/pulls/3/merge",
+      "gh api repos/o/r/pulls/3/comments",
+      "gh run view 1 --log-failed",
+    ]) {
+      expect(on(card, command)).toBeNull();
+      expect(on(card, command, "PowerShell")).toBeNull();
+    }
+  });
+
+  test("main is never pushed to, forced or merged by an agent", () => {
+    const cases = [
+      ["git push origin main", "main"],
+      ["git push origin HEAD:main", "main"],
+      ["git push origin kantei-7-buffs:main", "main"],
+      ["git push -f origin main", "main"],
+      ["git push --force", "force-with-lease"],
+      ["git push -f", "force-with-lease"],
+      ["git push -fu origin kantei-7-buffs", "force-with-lease"],
+      ["git push origin +kantei-7-buffs", "force-with-lease"],
+      ["git push origin --delete main", "main"],
+      ["git push origin HEAD:refs/heads/main", "main"],
+      ["git push --all origin", "main"],
+      ["git push --mirror origin", "main"],
+      ["git branch -f main HEAD~3", "main"],
+      ["git branch -D main", "main"],
+      ["git branch -d main", "main"],
+      ["git branch -m main old-main", "main"],
+      ["git commit --no-verify -m x", "no-verify"],
+      ["git commit -n -m x", "no-verify"],
+      ["git push --no-verify", "no-verify"],
+      ["gh pr merge 3 --squash", "user merges"],
+      ["gh pr merge", "user merges"],
+      ["gh api -X PUT repos/o/r/pulls/3/merge", "user merges"],
+      ["gh api --method PUT repos/o/r/pulls/3/merge -f merge_method=squash", "user merges"],
+      ["gh api repos/o/r/pulls/3/merge --method=PUT", "user merges"],
+      ["gh api -XPUT repos/o/r/pulls/3/merge", "user merges"],
+      ["gh --repo o/r pr merge 3 --squash", "user merges"],
+      ["gh -R o/r pr merge 3", "user merges"],
+    ];
+    for (const [command, word] of cases) {
+      expect(on(card, command)).toContain(word);
+      expect(on(card, command, "PowerShell")).toContain(word);
+    }
+    // On main, a plain push is a push to main, and so is HEAD.
+    expect(on("main", "git push")).toContain("main");
+    expect(on("main", "git push -u origin HEAD")).toContain("main");
+    expect(on("main", "git push origin @")).toContain("main");
+    expect(on("main", "git push --dry-run")).toBeNull();
+  });
+
+  test("another project's checkout is not judged", () => {
+    const other = path.join(base, "other");
+    mkdirSync(other, { recursive: true });
+    const done = spawnSync("git", ["init", "-q", "-b", "main"], { cwd: other });
+    expect(done.status).toBe(0);
+    const call = (command) =>
+      check({ tool_name: "Bash", tool_input: { command }, cwd: other }, env);
+    expect(call("git commit -m x")).toBeNull();
+    expect(call("git push origin main")).toBeNull();
+    // `gh pr merge` needs no checkout: it is refused everywhere.
+    expect(call("gh pr merge 1")).toContain("user merges");
+  });
+
+  test("a PR opened gets the reminder to wait for CI", () => {
+    for (const tool_name of ["Bash", "PowerShell"]) {
+      const command = "gh pr create --title 'x' --body-file pr.md";
+      expect(remind({ tool_name, tool_input: { command } })).toContain("wait for CI");
+      const done = hook("guard.mjs", { tool_name, tool_input: { command }, cwd: flow });
+      const answer = JSON.parse(done.stdout).hookSpecificOutput;
+      expect(answer.additionalContext).toContain("finish-ticket");
+      expect(answer.permissionDecision).toBeUndefined();
+    }
+    for (const command of ["gh pr view 3", "gh pr list", "echo 'gh pr create'"]) {
+      expect(remind({ tool_name: "Bash", tool_input: { command } })).toBeNull();
+    }
+  });
+});
+
+describe("the flow hooks", () => {
+  // A checkout of the project on a card's branch, with a fake answer of `gh pr view`.
+  const flow = path.join(base, "flow2");
+  mkdirSync(path.join(flow, "scripts"), { recursive: true });
+  writeFileSync(path.join(flow, "scripts/update-assets.ps1"), "");
+  const git = (...args) => {
+    const done = spawnSync("git", args, { cwd: flow, encoding: "utf8" });
+    if (done.status !== 0) throw new Error(done.stderr);
+    return done.stdout.trim();
+  };
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "test@example.invalid");
+  git("config", "user.name", "Test");
+  git("add", ".");
+  git("commit", "-qm", "start");
+  // origin/main is this commit; the card's branch is one commit ahead.
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("checkout", "-q", "-b", "kantei-7-buffs");
+  writeFileSync(path.join(flow, "buffs.txt"), "x");
+  git("add", "buffs.txt");
+  git("commit", "-qm", "Buffs (kantei#7)");
+  const head = git("rev-parse", "HEAD");
+  const prFile = path.join(base, "pr.json");
+  const pr = (fields) =>
+    writeFileSync(
+      prFile,
+      JSON.stringify({
+        number: 3,
+        url: "https://github.com/o/r/pull/3",
+        state: "OPEN",
+        isDraft: false,
+        headRefOid: head,
+        statusCheckRollup: [],
+        ...fields,
+      }),
+    );
+  const checks = (...states) =>
+    states.map((state, at) => ({
+      name: `job${at}`,
+      status: state === "pending" ? "IN_PROGRESS" : "COMPLETED",
+      conclusion: state === "pending" ? "" : state.toUpperCase(),
+    }));
+  const run = (script, input, more = {}) =>
+    spawnSync("bun", [path.join(HERE, script)], {
+      input: JSON.stringify({ cwd: flow, session_id: "s1", scratchpad_dir: base, ...input }),
+      encoding: "utf8",
+      env: { ...process.env, ...env, KANTEI_HOOK_PR_JSON: prFile, ...more },
+    });
+  const context = (done) => JSON.parse(done.stdout).hookSpecificOutput.additionalContext;
+  const stop = (input = {}) => {
+    const done = run("stop.mjs", input);
+    expect(done.status).toBe(0);
+    return done.stdout ? JSON.parse(done.stdout) : null;
+  };
+
+  test("the state is read from git and from the PR", () => {
+    pr({ statusCheckRollup: checks("success", "pending") });
+    const state = flowState(flow, { KANTEI_HOOK_PR_JSON: prFile });
+    expect(state.branch).toBe("kantei-7-buffs");
+    expect(state.card).toBe("7");
+    expect([state.ahead, state.behind, state.dirty, state.onMain]).toEqual([1, 0, 0, false]);
+    expect(state.pr.ci).toBe("pending");
+    pr({ statusCheckRollup: checks("success", "failure") });
+    expect(flowState(flow, { KANTEI_HOOK_PR_JSON: prFile }).pr.failing).toEqual(["job1"]);
+    pr({ statusCheckRollup: checks("success", "skipped") });
+    expect(flowState(flow, { KANTEI_HOOK_PR_JSON: prFile }).pr.ci).toBe("success");
+    // No PR, and a `gh` that does not answer: the state has no PR and no CI.
+    expect(flowState(flow, { KANTEI_HOOK_PR_JSON: path.join(base, "none.json") }).pr).toBeNull();
+    // Another project is not described.
+    expect(flowState(path.join(base, "other"), {})).toBeNull();
+  });
+
+  test("the session starts with the state and the next step", () => {
+    pr({ statusCheckRollup: checks("pending") });
+    const text = context(run("session-start.mjs", { source: "startup" }));
+    expect(text).toContain("kantei#7");
+    expect(text).toContain("PR #3 open");
+    expect(text).toContain("CI runs");
+    expect(text).toContain("step 6");
+    pr({ statusCheckRollup: checks("failure") });
+    expect(context(run("session-start.mjs", { source: "compact" }))).toContain("step 7");
+    pr({ statusCheckRollup: checks("success") });
+    expect(context(run("session-start.mjs", { source: "resume" }))).toContain("steps 8 to 10");
+    pr({ state: "MERGED" });
+    expect(context(run("session-start.mjs", {}))).toContain("merged");
+    // On main: the note names start-ticket.
+    git("checkout", "-q", "main");
+    expect(context(run("session-start.mjs", {}))).toContain("start-ticket");
+    git("checkout", "-q", "kantei-7-buffs");
+  });
+
+  test("the turn goes on while CI is red or runs, one time per state", () => {
+    pr({ statusCheckRollup: checks("pending") });
+    const held = stop();
+    expect(held.decision).toBe("block");
+    expect(held.reason).toContain("watch_pull_request");
+    expect(held.reason).toContain("gh pr checks 3 --watch");
+    // The same state is not held again, and a continued turn never is.
+    expect(stop()).toBeNull();
+    expect(stop({ session_id: "s2", stop_hook_active: true })).toBeNull();
+    // A wait that runs in the background is enough.
+    expect(stop({ session_id: "s3", background_tasks: [{ id: "b1" }] })).toBeNull();
+    // A new state of the same commit is held once more.
+    pr({ statusCheckRollup: checks("failure", "success") });
+    const red = stop();
+    expect(red.reason).toContain("CI failed");
+    expect(red.reason).toContain("job0");
+    expect(stop()).toBeNull();
+    pr({ statusCheckRollup: checks("success", "success") });
+    expect(stop().reason).toContain("review 3 --unattended");
+    expect(stop()).toBeNull();
+  });
+
+  test("the turn ends when there is nothing to gate", () => {
+    for (const fields of [{ state: "MERGED" }, { state: "CLOSED" }]) {
+      pr(fields);
+      expect(stop({ session_id: "s4" })).toBeNull();
+    }
+    // No PR, or no card in the branch name, or main.
+    expect(
+      run("stop.mjs", { session_id: "s5" }, { KANTEI_HOOK_PR_JSON: path.join(base, "none.json") })
+        .stdout,
+    ).toBe("");
+    pr({ statusCheckRollup: checks("failure") });
+    git("checkout", "-q", "-b", "scratch");
+    expect(stop({ session_id: "s6" })).toBeNull();
+    git("checkout", "-q", "main");
+    expect(stop({ session_id: "s7" })).toBeNull();
+    git("checkout", "-q", "kantei-7-buffs");
+    // A hook that fails ends the turn.
+    for (const script of ["stop.mjs", "session-start.mjs"]) {
+      const done = spawnSync("bun", [path.join(HERE, script)], {
+        input: "not json",
+        encoding: "utf8",
+      });
+      expect([done.status, done.stdout]).toEqual([1, ""]);
+    }
   });
 });
 

@@ -4,26 +4,26 @@
 
 ## Ticket flow
 
-One card is one thread, one worktree and one PR.
+One card is one thread, one worktree and one PR. Four skills carry it; the
+SessionStart note says where a card's work stands and which step is next.
 
 1. Work starts from a card in todo of the Kanzo project `kantei`. Always pass
-   `project: "kantei"`.
-2. One thread takes one card and moves it to doing.
-3. The thread works in a T3 worktree made from `origin/main`, on a branch
+   `project: "kantei"`. Skill `start-ticket` takes the card, moves it to
+   doing, and puts the worktree (made from `origin/main`) on a branch
    `kantei-<number>-<short-name>`.
-4. Do only the work of that card. Make a new card for each other finding.
-5. Open a PR that names the card. Do not merge it.
-6. Wait for CI. If CI fails, read the log, correct the cause and push.
-7. Get a review from a second agent that did not write the code. Correct
-   its real findings and wait for CI again.
-8. Rebase on `origin/main` if it moved. Then wait for CI again.
-9. Then move the card to review. The comment gives: completed, checked (CI
-   link, review result), not checked, and what the user must look at.
-10. The user merges, asks for the install and moves the card to done.
+2. Do only the work of that card. A new card for each other finding: skill
+   `write-card`.
+3. Skill `finish-ticket` does the rest: `bun run check`, the PR that names
+   the card, the wait for CI without polling, the review by a second agent
+   (skill `review`, standard `REVIEW.md`), the corrections, the rebase on
+   `origin/main` if it moved, and the card to review with the hand-off
+   comment (completed, checked with the CI link and the review result, not
+   checked, what the user must look at).
+4. The user merges, asks for the install and moves the card to done. A PR is
+   never merged by an agent.
 
-- A card in review is ready for the last look of the user.
-- A thread that cannot continue sets the card to escalated and tells the user
-  what it needs.
+- A card in review is ready for the last look of the user. A thread that
+  cannot continue sets the card to escalated and says what it needs.
 - The main checkout stays on `main` and clean. Use it only for installs.
 - Each worktree builds in its own `target` folder. Do not share one Rust
   build folder between worktrees: the result is wrong programs. The first
@@ -51,8 +51,10 @@ One card is one thread, one worktree and one PR.
   Windows PowerShell 5.1, which has no `&&`.
 - Before you read the hits or the skill calls of a capture, read
   `.claude/agents/capture-reader.md`, or give the question to that agent.
-- The hooks in `.claude/hooks/` refuse some of these mistakes, but not all. If
-  a hook refuses a correct command, tell the user. Do not bypass the hook.
+- The hooks in `.claude/hooks/` refuse some of these mistakes, but not all:
+  a commit, merge or push on `main`, a force push, `--no-verify`, a
+  `gh pr merge`. If a hook refuses a correct command, tell the user. Do not
+  bypass the hook.
 
 ## Game data outside the repository
 
