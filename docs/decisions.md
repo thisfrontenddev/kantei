@@ -432,7 +432,7 @@ build. It is safe to run again.
   folder, so one worktree at a time opens the copy. The seeds are each
   worktree's own, in `data\seeds\<name>`, outside the link. A test app of a
   branch that changes the database upgrades the copy: refresh it before an
-  older branch opens it. Removing the worktree removes the link, not the
+  older branch opens it. Deleting the worktree deletes the link, not the
   copy. `bun run test:scripts` tests the link and the free port in a made-up
   repository.
 
