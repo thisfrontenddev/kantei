@@ -202,6 +202,15 @@ describe("searches over the game data", () => {
     expect(bash("ls -R /c/Users/player/Projects/nte-assets")).toBeString();
     expect(bash('find "$HOME/Projects/nte-assets" -type f')).toBeString();
     expect(bash("head -5 ~/Projects/nte-assets/README.md")).toBeNull();
+    const tool = (tool_name, tool_input) => check({ tool_name, tool_input, cwd: root }, usual);
+    const usualFolder = "C:\\Users\\player\\Projects\\nte-assets";
+    const file = `${usualFolder}\\DataTable\\Reaction\\DT_ReactionData.json`;
+    expect(tool("Read", { file_path: file })).toBeNull();
+    expect(tool("Grep", { pattern: "x", path: file })).toBeNull();
+    expect(tool("Grep", { pattern: "x", path: usualFolder })).toBeString();
+    expect(tool("Glob", { pattern: "**/*.json", path: usualFolder })).toBeString();
+    expect(tool("Edit", { file_path: file })).toBeString();
+    expect(tool("Write", { file_path: `${usualFolder}\\notes.md`, content: "" })).toBeString();
     // The made-up one is then a folder like any other.
     expect(bash(`grep -rn Zankou ${A}`)).toBeNull();
   });
@@ -566,7 +575,7 @@ describe("the scripts", () => {
     expect([done.status, done.stdout]).toEqual([0, ""]);
   });
   test("an edit of a CLAUDE.md gets a reminder and no decision", () => {
-    for (const file of ["CLAUDE.md", "repos/CLAUDE.md", "apps/desktop/CLAUDE.md"]) {
+    for (const file of ["CLAUDE.md", "crates/CLAUDE.md", "apps/desktop/CLAUDE.md"]) {
       for (const tool_name of ["Edit", "Write"]) {
         const done = hook("guard.mjs", {
           tool_name,
@@ -604,7 +613,7 @@ describe("the scripts", () => {
   test("a refused edit gets the refusal, not the reminder", () => {
     const done = hook("guard.mjs", {
       tool_name: "Write",
-      tool_input: { file_path: path.join(root, "repos/NTE_Assets/CLAUDE.md") },
+      tool_input: { file_path: path.join(assets, "CLAUDE.md") },
       cwd: root,
     });
     const answer = JSON.parse(done.stdout).hookSpecificOutput;

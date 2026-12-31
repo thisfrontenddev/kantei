@@ -11,9 +11,9 @@
 
     1. it clones the folder when it is not there yet (about 7.5 GB to
        fetch, 12 GB on disk), else it fetches upstream's main branch and
-       moves the clone forward to it;
-    2. it pushes the branch to the clone's remote `mirror`, the private
-       backup, when the clone has one;
+       moves the clone forward to it. When upstream cannot be reached, it
+       clones from the mirror instead, or keeps the folder as it is;
+    2. it pushes the branch to the mirror, the private backup;
     3. it runs `nte tables`, which rewrites the tables the app embeds
        (crates\nte-engine\data\*.json; source.json says which commit of the
        game data they were made from), and `nte tables --icons`, which
@@ -24,9 +24,8 @@
   The tables, the pictures and the map are left uncommitted for you to look
   at. Rebuild and install the app afterwards to use them.
 
-  The backup: make an empty private repository, then name it once in the
-  clone, or pass -Mirror once:
-    git -C <the folder> remote add mirror https://github.com/<you>/<name>.git
+  The mirror is a private repository: git must be signed in to GitHub as
+  somebody who can read and write it.
 
 .PARAMETER Nte
   A built nte.exe to generate the tables with. Without it the tool is
@@ -43,8 +42,8 @@
   The folder of the game data, when it is not the usual one.
 
 .PARAMETER Mirror
-  The address of the private backup. It is kept in the clone as the remote
-  `mirror`, so it is given once.
+  The address of the private backup. It is also where the folder is cloned
+  from when upstream is gone. -Mirror '' uses none.
 
 .PARAMETER Upstream
   Where the game data comes from.
@@ -57,7 +56,7 @@ param(
     [switch]$SkipFetch,
     [switch]$MapOnly,
     [string]$Assets,
-    [string]$Mirror,
+    [string]$Mirror = 'https://github.com/thisfrontenddev/nte-assets-mirror.git',
     [string]$Upstream = 'https://github.com/Waifus-Grace/NTE_Assets.git'
 )
 $ErrorActionPreference = 'Stop'
@@ -145,17 +144,39 @@ if (-not $SkipFetch) {
         }
         "Cloning the game data into $Assets (several GB, this takes a while)."
         # The files as upstream has them, byte for byte, also the long paths.
-        Invoke-Git clone --quiet -c core.autocrlf=false -c core.longpaths=true --branch main $Upstream $Assets
+        $clone = @('clone', '--quiet', '-c', 'core.autocrlf=false', '-c', 'core.longpaths=true', '--branch', 'main')
+        $from = 'upstream'
+        try {
+            Invoke-Git @clone $Upstream $Assets
+        }
+        catch {
+            if (-not $Mirror) { throw }
+            "WARNING: upstream ($Upstream) could not be cloned. Cloning the mirror instead.`n$_"
+            # A clone that stopped halfway leaves its folder.
+            if (Test-Path -LiteralPath $Assets) { Remove-Item -LiteralPath $Assets -Recurse -Force }
+            Invoke-Git @clone $Mirror $Assets
+            # The same names as in a clone of upstream.
+            Invoke-Git -C $Assets remote set-url origin $Upstream
+            $from = 'the mirror'
+        }
+        # Nothing is ever pushed to upstream.
+        Invoke-Git -C $Assets remote set-url --push origin no-pushing-to-upstream
         $after = Invoke-Git -C $Assets rev-parse HEAD
-        "Game data cloned at $($after.Substring(0, 7))."
+        "Game data cloned from $from at $($after.Substring(0, 7))."
     }
     else {
         if (Invoke-Git -C $Assets status --porcelain) {
             throw "The game data in $Assets has changes of its own, and nothing was fetched. It is never edited here: look at 'git -C `"$Assets`" status' and take them back."
         }
         $before = Invoke-Git -C $Assets rev-parse HEAD
-        Invoke-Git -C $Assets fetch --quiet --no-tags $Upstream main
-        $after = Invoke-Git -C $Assets rev-parse FETCH_HEAD
+        $after = $before
+        try {
+            Invoke-Git -C $Assets fetch --quiet --no-tags $Upstream main
+            $after = Invoke-Git -C $Assets rev-parse FETCH_HEAD
+        }
+        catch {
+            "WARNING: upstream ($Upstream) could not be reached. The game data stays at $($before.Substring(0, 7)).`n$_"
+        }
         if ($before -eq $after) {
             "The game data is up to date ($($after.Substring(0, 7)))."
         }
@@ -187,7 +208,7 @@ if (-not $SkipFetch) {
         }
     }
     else {
-        'No mirror: the clone has no remote named mirror (see -Mirror).'
+        'No mirror: nothing is backed up (see -Mirror).'
     }
 }
 elseif (-not (Test-Path -LiteralPath $Assets -PathType Container)) {

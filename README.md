@@ -1915,9 +1915,14 @@ sits outside the project and serves the main checkout and every worktree:
   names another. `scripts\update-assets.ps1` clones it when it is missing
   (about 7.5 GB to fetch, 12 GB on disk with its history).
 - **Backup.** A private mirror, `thisfrontenddev/nte-assets-mirror` on
-  GitHub, named in the clone as the remote `mirror`. The same script pushes
-  to it after each fetch. Should upstream disappear, clone the mirror
-  instead and go on.
+  GitHub; its address is the script's `-Mirror` default. The same script
+  pushes to it after each fetch. Should upstream disappear, the script
+  clones the mirror instead, and an existing clone goes on as it is.
+- **Claude's sessions** may read the folder without being asked
+  (`Read(~/Projects/nte-assets/**)` in `.claude/settings.json`). That rule
+  names the usual place only: a folder named with `KANTEI_ASSETS` asks.
+  The guard still refuses a search or a listing of the whole folder, and
+  any edit in it.
 - **Which version.** `crates/nte-engine/data/source.json` holds the commit
   of the game data the committed tables were made from.
 - **Builds and CI do not need it.** The tables and pictures made from it are
@@ -2037,7 +2042,9 @@ The script:
 
 1. fetches upstream's `main` and moves the shared clone forward to it (or
    clones it, the first time). A clone with changes of its own, or an
-   upstream whose history was rewritten, stops it with nothing changed;
+   upstream whose history was rewritten, stops it with nothing changed. An
+   upstream that cannot be reached is a warning: the first time the mirror
+   is cloned instead, later the folder stays as it is;
 2. pushes the branch to the private mirror. A push that fails is a warning:
    the next run pushes again;
 3. runs `nte tables`, which rewrites the generated files, and
@@ -2107,8 +2114,8 @@ Things to know:
   tables are excerpts of it.
 - **Long paths.** Some image paths are over 100 characters. The script
   clones with `core.longpaths`; keep the folder at a short path.
-- **A new machine.** Run the script: it clones upstream. Then name the
-  mirror once, `-Mirror https://github.com/thisfrontenddev/nte-assets-mirror.git`.
+- **A new machine.** Run the script: it clones the folder, and nothing else
+  is to set up. Git must be signed in to GitHub for the private mirror.
 - **It is no part of the code.** `nte tables` reads it and
   `scripts/update-assets.ps1` updates it.
   `.claude/skills/game-data/map.md` is a short map of its folders for
