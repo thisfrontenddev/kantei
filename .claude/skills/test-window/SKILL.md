@@ -22,7 +22,8 @@ app's folder. What you change in it changes only `data/test`.
 2. **The seeds:** `empty` (no database), `old` (what the first build left),
    `gaps` (missing values), `quiet` (no damage), `short`, `long`, `crowd` (over
    fifty enemies), `mixed`. After a change of the database or of what is
-   stored, open `empty`, `old`, `gaps` and the copy.
+   stored, open `empty`, `old`, `gaps` and the copy. In the browser,
+   `bun run web:dev` shows a seed at `/?seed=<name>`.
 3. **The first build** takes a few minutes: say so before starting.
 4. **Several worktrees.** The copy is one for all worktrees (a link to the
    main checkout's `data/test`), and one test app at a time can open it.

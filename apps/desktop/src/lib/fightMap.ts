@@ -1,6 +1,6 @@
 // The Line map of a stored fight: who was on the field, what they cast, and
 // which Esper Cycle reactions they set off. All of it is worked out from the
-// fight's record; the README's "Fights page" says how.
+// fight's record; "The Fights page" in docs/decisions.md says how.
 
 import type { FightEntry, FightHit, FightSummary } from "./types";
 
