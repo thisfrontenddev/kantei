@@ -40,8 +40,9 @@ pub const MASKED_FIELDS: [&str; 9] = [
 ];
 /// What a masked value becomes.
 pub const MASKED: &str = "<masked>";
-/// A word of this many hex digits or more reads as the bytes of a packet.
-const HEX_RUN: usize = 16;
+/// A word of this many hex digits or more reads as the bytes of a packet:
+/// 12 bytes. Shorter hex words are left alone: a folder name can hold one.
+const HEX_RUN: usize = 24;
 /// A word of this many decimal digits or more reads as an identifier.
 const DIGIT_RUN: usize = 10;
 /// A list of this many numbers or more reads as the bytes of a packet.
@@ -403,10 +404,10 @@ mod tests {
     #[test]
     fn masks_bytes_and_large_numbers() {
         assert_eq!(
-            mask("message 5a5a5a5a5a5a5a5a0102 did not parse\n"),
+            mask("message 5a5a5a5a5a5a5a5a01020304050607 did not parse\n"),
             "message <bytes> did not parse\n"
         );
-        assert_eq!(mask("DEADBEEFDEADBEEF"), "<bytes>");
+        assert_eq!(mask("DEADBEEFDEADBEEFDEADBEEF"), "<bytes>");
         assert_eq!(mask("seen for 1234567890 twice"), "seen for <number> twice");
         assert_eq!(
             mask("data [90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90] came"),
@@ -427,6 +428,7 @@ mod tests {
             "ERROR panicked at src\\main.rs:200:5: failed to start the application\n",
             "INFO bytes=2048 videos=3 old fight videos cleaned up\n",
             "ab=cd, [a, b] and []\n",
+            "INFO test app, data directory: C:\\worktrees\\kantei-49-installed-app-392026750bdfa065\\data\n",
         ] {
             assert_eq!(mask(line), line, "{line}");
         }
