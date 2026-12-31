@@ -192,6 +192,10 @@ class Context {
   constructor(cwd, env, powershell) {
     this.powershell = powershell;
     this.env = new Map(Object.entries(env).map(([name, value]) => [name.toLowerCase(), value]));
+    // The stand-in for `gh pr view` (the tests) comes from the hook's own
+    // process, never from an assignment in the command: a command could
+    // else feed the gate a made-up PR.
+    this.standIn = env.KANTEI_HOOK_PR_JSON ?? null;
     // Bash exports `_`; `$_` in a command is something else, not known here.
     this.env.delete("_");
     this.cwd = this.resolve(cwd, "c:/");
@@ -859,7 +863,7 @@ class Context {
       wanted.every((flag) => flags.includes(flag));
     if (!form) return `This is not the one allowed form of a merge. ${MERGE_RULE}`;
     const cwd = this.cwd === null ? process.cwd() : this.cwd;
-    const file = this.env.get("kantei_hook_pr_json");
+    const file = this.standIn;
     return mergeGate(pullRequestJson(cwd, number, MERGE_FIELDS, { file, repo }), number);
   }
 }
@@ -913,7 +917,16 @@ export function mergeGate(pr, number) {
   const headCommit = commits.find((commit) => commit.oid === head) ?? commits.at(-1);
   const headDate = Date.parse(headCommit?.committedDate ?? "");
   const posted = Date.parse(review.createdAt ?? "");
-  const read = /^\s*(?:[*_]*\s*)?Head:[*_\s]*`?([0-9a-f]{7,40})/im.exec(body)?.[1]?.toLowerCase();
+  const read = /^\s*(?:[*_]*\s*)?Head:[*_\s]*`?([0-9a-f]{7,40})(?![0-9a-f])/im
+    .exec(body)?.[1]
+    ?.toLowerCase();
+  if (!read && /(^|\s)Head:/i.test(body)) {
+    return (
+      `The \`Head:\` line of the review summary on ${where} could not be read: it needs the full ` +
+      "headRefOid at the start of its own line. Edit the summary, or review again: skill " +
+      `\`review ${number} --unattended\`.`
+    );
+  }
   if (read) {
     if (!head.toLowerCase().startsWith(read) && !read.startsWith(head.toLowerCase())) {
       return (

@@ -918,6 +918,15 @@ describe("the merge gate", () => {
     expect(
       gate({ comments: [summary("ready", "2026-12-31T03:59:00Z", `**Head:** \`${head}\``)] }),
     ).toBeNull();
+    // A `Head:` the gate cannot read is not "no Head line": refused, not dated.
+    for (const text of [`Head: ${older.slice(0, 6)}`, `Head: ${older}`]) {
+      expect(gate({ comments: [summary(`ready. ${text}`, "2026-12-31T04:12:00Z")] })).toContain(
+        "could not be read",
+      );
+    }
+    expect(
+      gate({ comments: [summary("ready", "2026-12-31T04:12:00Z", `Head: ${older.slice(0, 6)}`)] }),
+    ).toContain("could not be read");
     // The newest summary is the one that counts, also when it is worse.
     expect(
       gate({
@@ -961,6 +970,22 @@ describe("the merge gate", () => {
           tool,
         ),
       ).toContain("not ready");
+    }
+    // The stand-in comes from the hook's process, not from the command: an
+    // assignment in the command does not feed the gate a made-up PR.
+    writeFileSync(file, JSON.stringify(pr({})));
+    for (const [text, tool] of [
+      [`export KANTEI_HOOK_PR_JSON="${file}"; gh pr merge 3 --squash --delete-branch`, "Bash"],
+      [`KANTEI_HOOK_PR_JSON="${file}"; gh pr merge 3 --squash --delete-branch`, "Bash"],
+      [
+        `$env:KANTEI_HOOK_PR_JSON = "${file}"; gh pr merge 3 --squash --delete-branch`,
+        "PowerShell",
+      ],
+    ]) {
+      const { KANTEI_HOOK_PR_JSON: _unused, ...without } = env;
+      expect(
+        check({ tool_name: tool, tool_input: { command: text }, cwd: root }, without),
+      ).toContain("could not be read");
     }
     // A stand-in that does not answer: refused, not let through.
     rmSync(file, { force: true });

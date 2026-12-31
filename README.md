@@ -242,7 +242,8 @@ tool calls, in the main checkout and in every worktree:
   `enablePullRequestAutoMerge`, and the MCP merge tool go around this check:
   the guard refuses the first three, the fourth is never used (kantei#51).
   The guard does not know every way to merge: a new one is a hook change.
-  `KANTEI_HOOK_PR_JSON` names a file that stands in for the answer of
+  `KANTEI_HOOK_PR_JSON` in the environment of the hook (not an assignment in
+  the command) names a file that stands in for the answer of
   `gh pr view`, for the tests. `scripts\protect-main.ps1` applies the
   ruleset again at any time and shows the rules in effect; `-Show` only
   shows them.
