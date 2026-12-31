@@ -66,6 +66,11 @@ fn instance(id: &str) -> Option<&'static InstanceInfo> {
     instances().get(&id.to_ascii_lowercase())
 }
 
+/// Whether the table has the instance id, named in English or not.
+pub(crate) fn instance_known(id: &str) -> bool {
+    instance(id).is_some()
+}
+
 /// The name the game shows for an instance id, when the table has it.
 pub fn instance_name(id: &str) -> Option<&'static str> {
     instance(id)?.name.as_deref()

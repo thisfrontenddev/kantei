@@ -9,8 +9,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use nte_engine::{
-    diagnose, AutoCaptureStatus, CombatLogView, Diagnostics, Engine, FightDetail, FightList,
-    LiveOptions, OverlaySettings, PacketDetail, PollResult, PullReport, RecorderStatus,
+    diagnose, AutoCaptureStatus, CombatLogView, Diagnostics, DriftReport, Engine, FightDetail,
+    FightList, LiveOptions, OverlaySettings, PacketDetail, PollResult, PullReport, RecorderStatus,
     RereadReport, SessionRow, Status,
 };
 use serde::Serialize;
@@ -84,6 +84,11 @@ impl AppState {
             autostart: self.autostart(),
             recorder: self.engine.recorder_status(),
             overlay: self.engine.overlay_settings(),
+            drift: self
+                .engine
+                .drift_reports()
+                .map_err(|error| tracing::warn!("could not read the drift reports: {error}"))
+                .ok(),
         }
     }
 }
@@ -108,6 +113,10 @@ pub struct AppInfo {
     recorder: RecorderStatus,
     /// The overlay's settings.
     overlay: OverlaySettings,
+    /// Where the game's traffic did not match what Kantei knows, the
+    /// report seen last first. `None` when the database could not be read;
+    /// the log says why.
+    drift: Option<Vec<DriftReport>>,
 }
 
 #[tauri::command(async)]

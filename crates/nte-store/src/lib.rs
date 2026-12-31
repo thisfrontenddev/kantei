@@ -86,7 +86,32 @@ const MIGRATIONS: &[&str] = &[
      CREATE INDEX fight_saved ON fight (saved_at_us);",
     // 6: a locked fight keeps its video when old videos are cleaned up.
     "ALTER TABLE fight ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;",
+    // 7: traffic that did not match what the code expects (see
+    // nte-engine's `drift`), one row per kind and key for one build of
+    // Kantei and one version of the game data; `count` says how often.
+    // `sample` is text: the smallest piece needed to adapt, without
+    // account identifiers.
+    "CREATE TABLE drift_report (
+         id                INTEGER PRIMARY KEY,
+         kind              TEXT    NOT NULL,
+         key               TEXT    NOT NULL,
+         kantei_version    TEXT    NOT NULL,
+         game_data_version TEXT    NOT NULL,
+         game_version      TEXT,
+         expected          TEXT    NOT NULL,
+         came              TEXT    NOT NULL,
+         count             INTEGER NOT NULL,
+         first_seen_us     INTEGER NOT NULL,
+         last_seen_us      INTEGER NOT NULL,
+         session_id        INTEGER REFERENCES capture_session (id),
+         sample            TEXT    NOT NULL,
+         UNIQUE (kind, key, kantei_version, game_data_version)
+     ) STRICT;
+     CREATE INDEX drift_report_seen ON drift_report (last_seen_us);",
 ];
+
+/// Most drift reports kept. Beyond it, the ones seen longest ago go.
+pub const MAX_DRIFT_REPORTS: usize = 200;
 
 /// Separates item ids in the `pull.items` column.
 const ITEM_SEPARATOR: char = '\u{1f}';
@@ -181,6 +206,56 @@ impl FightRow {
 }
 
 const FIGHT_COLUMNS: &str = "id, started_at_us, session_id, reread_at_us, summary, locked";
+
+/// A drift report to store: traffic that did not match what the code
+/// expects. See nte-engine's `drift` for the fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewDrift {
+    pub kind: String,
+    pub key: String,
+    pub kantei_version: String,
+    pub game_data_version: String,
+    pub game_version: Option<String>,
+    pub expected: String,
+    pub came: String,
+    pub count: i64,
+    pub first_seen_us: i64,
+    pub last_seen_us: i64,
+    pub session_id: Option<i64>,
+    pub sample: String,
+}
+
+/// A stored drift report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriftRow {
+    pub id: i64,
+    pub report: NewDrift,
+}
+
+const DRIFT_COLUMNS: &str = "id, kind, key, kantei_version, game_data_version, game_version, \
+                             expected, came, count, first_seen_us, last_seen_us, session_id, sample";
+
+impl DriftRow {
+    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            report: NewDrift {
+                kind: row.get(1)?,
+                key: row.get(2)?,
+                kantei_version: row.get(3)?,
+                game_data_version: row.get(4)?,
+                game_version: row.get(5)?,
+                expected: row.get(6)?,
+                came: row.get(7)?,
+                count: row.get(8)?,
+                first_seen_us: row.get(9)?,
+                last_seen_us: row.get(10)?,
+                session_id: row.get(11)?,
+                sample: row.get(12)?,
+            },
+        })
+    }
+}
 
 /// A fight to store.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -609,6 +684,70 @@ impl Store {
         Ok(())
     }
 
+    /// Keep drift reports. One of a kind and key already stored for the
+    /// same build of Kantei and version of the game data is merged into
+    /// it: the count adds up, the latest `came` wins, the first sample
+    /// stays. Then the reports seen longest ago go, down to
+    /// [`MAX_DRIFT_REPORTS`].
+    pub fn record_drift(&self, reports: &[NewDrift]) -> Result<(), StoreError> {
+        if reports.is_empty() {
+            return Ok(());
+        }
+        let mut connection = self.lock();
+        let transaction = connection.transaction()?;
+        for report in reports {
+            transaction.execute(
+                "INSERT INTO drift_report (kind, key, kantei_version, game_data_version,
+                     game_version, expected, came, count, first_seen_us, last_seen_us,
+                     session_id, sample)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 ON CONFLICT (kind, key, kantei_version, game_data_version) DO UPDATE SET
+                     count = count + excluded.count,
+                     first_seen_us = min(first_seen_us, excluded.first_seen_us),
+                     last_seen_us = max(last_seen_us, excluded.last_seen_us),
+                     expected = excluded.expected,
+                     came = excluded.came,
+                     game_version = coalesce(excluded.game_version, game_version),
+                     session_id = coalesce(excluded.session_id, session_id),
+                     sample = CASE WHEN sample = '' THEN excluded.sample ELSE sample END",
+                params![
+                    report.kind,
+                    report.key,
+                    report.kantei_version,
+                    report.game_data_version,
+                    report.game_version,
+                    report.expected,
+                    report.came,
+                    report.count,
+                    report.first_seen_us,
+                    report.last_seen_us,
+                    report.session_id,
+                    report.sample,
+                ],
+            )?;
+        }
+        transaction.execute(
+            "DELETE FROM drift_report WHERE id IN (
+                 SELECT id FROM drift_report ORDER BY last_seen_us DESC, id DESC
+                 LIMIT -1 OFFSET ?1)",
+            params![MAX_DRIFT_REPORTS as i64],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Every drift report, the one seen last first.
+    pub fn drift_reports(&self) -> Result<Vec<DriftRow>, StoreError> {
+        let connection = self.lock();
+        let mut statement = connection.prepare(&format!(
+            "SELECT {DRIFT_COLUMNS} FROM drift_report ORDER BY last_seen_us DESC, id DESC"
+        ))?;
+        let rows = statement
+            .query_map([], DriftRow::from_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     /// Keep the board states given, each unless a later one is already
     /// stored for its kind of board.
     pub fn record_board_states(&self, states: &[BoardStateRow]) -> Result<(), StoreError> {
@@ -960,6 +1099,84 @@ mod tests {
         );
     }
 
+    fn drift(kind: &str, key: &str, at_us: i64, sample: &str) -> NewDrift {
+        NewDrift {
+            kind: kind.to_owned(),
+            key: key.to_owned(),
+            kantei_version: "0.1.0".to_owned(),
+            game_data_version: "1.6.6 (CN)".to_owned(),
+            game_version: None,
+            expected: "call 822".to_owned(),
+            came: format!("no call at {at_us}"),
+            count: 1,
+            first_seen_us: at_us,
+            last_seen_us: at_us,
+            session_id: None,
+            sample: sample.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_drift_report_seen_again_is_merged_not_repeated() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .record_drift(&[drift("fight_state_call", "822", 1000, "first sample")])
+            .unwrap();
+        let mut again = drift("fight_state_call", "822", 2000, "second sample");
+        again.count = 4;
+        again.game_version = Some("1.6.7".to_owned());
+        store
+            .record_drift(&[again, drift("effect_name", "7", 1500, "")])
+            .unwrap();
+        // Another build of Kantei starts its own row.
+        let mut other_build = drift("fight_state_call", "822", 500, "");
+        other_build.kantei_version = "0.2.0".to_owned();
+        store.record_drift(&[other_build]).unwrap();
+
+        let rows = store.drift_reports().unwrap();
+        let keys: Vec<(&str, &str, &str, i64)> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row.report.kind.as_str(),
+                    row.report.key.as_str(),
+                    row.report.kantei_version.as_str(),
+                    row.report.count,
+                )
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                ("fight_state_call", "822", "0.1.0", 5),
+                ("effect_name", "7", "0.1.0", 1),
+                ("fight_state_call", "822", "0.2.0", 1),
+            ]
+        );
+        let merged = &rows[0].report;
+        assert_eq!((merged.first_seen_us, merged.last_seen_us), (1000, 2000));
+        assert_eq!(merged.came, "no call at 2000");
+        assert_eq!(merged.sample, "first sample");
+        assert_eq!(merged.game_version.as_deref(), Some("1.6.7"));
+    }
+
+    #[test]
+    fn drift_reports_do_not_grow_without_limit() {
+        let store = Store::open_in_memory().unwrap();
+        let many: Vec<NewDrift> = (0..MAX_DRIFT_REPORTS as i64 + 20)
+            .map(|n| drift("effect_name", &n.to_string(), 1000 + n, ""))
+            .collect();
+        store.record_drift(&many).unwrap();
+        let rows = store.drift_reports().unwrap();
+        assert_eq!(rows.len(), MAX_DRIFT_REPORTS);
+        // The ones seen last stay.
+        assert_eq!(
+            rows[0].report.key,
+            (MAX_DRIFT_REPORTS as i64 + 19).to_string()
+        );
+        assert_eq!(rows.last().unwrap().report.key, "20");
+    }
+
     /// Rows as each schema version could hold them: entry `n` is written
     /// once migration `n + 1` has run, and fills what that one added. Like
     /// the migrations, an entry is never edited later.
@@ -981,6 +1198,9 @@ mod tests {
              (1, 1100, 1200, 1, 1300, 1400, '{\"index\":1}', '[1]'),
              (2, 1500, NULL, NULL, 1600, NULL, '{\"index\":2}', '[2]');",
         "UPDATE fight SET locked = 1 WHERE id = 2;",
+        "INSERT INTO drift_report VALUES
+             (1, 'fight_state_call', '822', '0.1.0', '1.6.6 (CN)', '1.6.7', 'call 822',
+              'no call', 3, 1100, 1200, 1, 't-0.40s call 823 bits 1 data 01');",
     ];
 
     /// A fingerprint of each migration's text. An edit to one that has shipped
@@ -993,6 +1213,7 @@ mod tests {
         0x5140_be0a_f83c_1aaa,
         0xa3ae_ed60_3d1b_388c,
         0x9cf2_f835_7bd8_2614,
+        0xfe7b_e5df_f97b_6ca1,
     ];
 
     /// FNV-1a: the standard library's hash may change between versions.

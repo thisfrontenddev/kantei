@@ -2,8 +2,9 @@ import { type ReactNode, useState } from "react";
 import { Button, Panel, Switch } from "../components/ui";
 import { autoCaptureLine, automationGap, autostartLine, recorderLine } from "../lib/automation";
 import { backend, isTauri } from "../lib/backend";
+import { driftSeenLine, driftState } from "../lib/drift";
 import { KEEP_DAYS, keepDaysName } from "../lib/fights";
-import { formatBytes, formatCount } from "../lib/format";
+import { formatBytes, formatCount, formatDateTime } from "../lib/format";
 import { HUD_STYLE_NAMES, HUD_STYLES, type HudStyle, loadStyle, saveStyle } from "../lib/hudStyle";
 import {
   KEY_LAYOUT_NAMES,
@@ -14,6 +15,9 @@ import {
 } from "../lib/keyLayout";
 import { loadLayout, movedCount, resetLayout } from "../lib/widgets";
 import { useStore } from "../state/store";
+
+/** Most drift reports the page lists; `nte drift` prints them all. */
+const SHOWN_REPORTS = 20;
 
 function Setting({
   title,
@@ -100,7 +104,7 @@ export function SettingsPage() {
   };
 
   if (!info) return null;
-  const { autoCapture, autostart, recorder } = info;
+  const { autoCapture, autostart, recorder, drift } = info;
   const elevated = info.diagnostics.elevated;
   const gap = automationGap(autoCapture, autostart);
 
@@ -304,6 +308,54 @@ export function SettingsPage() {
             </select>
           }
         />
+      </Panel>
+      <Panel
+        title="Game traffic"
+        className="shrink-0"
+        actions={<span className="text-xs text-dim">{driftState(drift)}</span>}
+      >
+        <p className="px-3 py-3 text-xs text-dim">
+          The app checks the shape of most of what it reads from the game. When the traffic does not
+          match, the app still reads what it can and keeps a report here, so that a change is not
+          missed. Reports stay on this machine; a sample holds the numbers and sizes of calls, or up
+          to 48 bytes of one message from its known part on.
+        </p>
+        {drift === null ? (
+          <p className="border-t border-line px-3 py-3 text-xs text-ink">
+            Could not read the reports. The log says why.
+          </p>
+        ) : drift.length === 0 ? (
+          <p className="border-t border-line px-3 py-3 text-xs text-ink">
+            The traffic matched what this build reads.
+          </p>
+        ) : (
+          drift.slice(0, SHOWN_REPORTS).map((report) => (
+            <div key={report.id} className="border-t border-line px-3 py-3">
+              <p className="text-xs font-medium text-ink">
+                {report.title}{" "}
+                <span className="font-normal text-dim">
+                  {report.key} · last {formatDateTime(report.lastSeenUs)}
+                  {report.current ? "" : " · from an earlier build"}
+                </span>
+              </p>
+              <p className="mt-1 max-w-2xl text-xs text-dim">
+                <span className="text-ink">Expected:</span> {report.expected}
+              </p>
+              <p className="mt-1 max-w-2xl text-xs text-dim">
+                <span className="text-ink">Came:</span> {report.came}
+              </p>
+              <p className="mt-1.5 max-w-2xl text-xs text-ink">{driftSeenLine(report)}</p>
+              <pre className="mt-1.5 max-w-2xl overflow-x-auto rounded-lg bg-raised px-2 py-1.5 font-mono text-[11px] leading-snug text-dim">
+                {report.sample}
+              </pre>
+            </div>
+          ))
+        )}
+        {drift !== null && drift.length > SHOWN_REPORTS && (
+          <p className="border-t border-line px-3 py-2 text-xs text-dim">
+            {drift.length - SHOWN_REPORTS} older reports are not shown.
+          </p>
+        )}
       </Panel>
       <p className="shrink-0 px-1 text-[11px] text-dim">
         The app only listens: it never sends anything to the game or its servers. Captures and the

@@ -19,6 +19,7 @@ use nte_store::{SessionRow, Store, StoreError};
 use crate::auto::{Action, Auto, AutoCaptureStatus, Look};
 use crate::clock;
 use crate::combat_log::{CombatLog, CombatLogView};
+use crate::drift::DriftReport;
 use crate::fights::{self, Cleaned, FightDetail, FightList, RereadReport};
 use crate::location;
 use crate::model::{Mode, PacketDetail, PollResult, Status};
@@ -468,6 +469,40 @@ impl Engine {
         state::lock(&self.shared).status()
     }
 
+    /// The stored drift reports, the one seen last first: where the game's
+    /// traffic did not match what Kantei knows. See [`crate::drift`].
+    pub fn drift_reports(&self) -> Result<Vec<DriftReport>, EngineError> {
+        Ok(self
+            .store
+            .drift_reports()?
+            .into_iter()
+            .map(DriftReport::from)
+            .collect())
+    }
+
+    /// Store drift reports read from a capture file, as a live capture
+    /// stores its own.
+    pub fn keep_drift(&self, reports: &[DriftReport]) -> Result<(), EngineError> {
+        let rows: Vec<nte_store::NewDrift> = reports
+            .iter()
+            .map(|report| nte_store::NewDrift {
+                kind: report.kind.clone(),
+                key: report.key.clone(),
+                kantei_version: report.kantei_version.clone(),
+                game_data_version: report.game_data_version.clone(),
+                game_version: report.game_version.clone(),
+                expected: report.expected.clone(),
+                came: report.came.clone(),
+                count: report.count,
+                first_seen_us: report.first_seen_us,
+                last_seen_us: report.last_seen_us,
+                session_id: report.session_id,
+                sample: report.sample.clone(),
+            })
+            .collect();
+        Ok(self.store.record_drift(&rows)?)
+    }
+
     /// Start capturing from the network. Needs administrator rights.
     #[cfg(windows)]
     pub fn start_live(&self, options: LiveOptions) -> Result<Status, EngineError> {
@@ -528,12 +563,19 @@ impl Engine {
                         self.config.process_names.clone(),
                     )),
                 );
+                let names = Names::load(&self.config.data_dir).unwrap_or_else(|error| {
+                    tracing::warn!(%error, "names.json of the data folder not read: built-in names");
+                    Names::builtin()
+                });
+                let check_framing = filter.is_some();
                 let readers = crate::worker::Readers {
                     store,
                     session_id,
                     recorder,
                     carried,
                     log: Arc::clone(&self.combat_log),
+                    names,
+                    check_framing,
                 };
                 move || crate::worker::run(capture, writer, shared, stop, filter, readers)
             });
@@ -1074,7 +1116,7 @@ mod tests {
         let dir = TempDir::new("pcap");
         let engine = engine(&dir);
         let path = dir.0.join("sample.pcap");
-        let written = sample::write_pcap(&path).unwrap();
+        let written = sample::write_pcap(&path, &[]).unwrap();
 
         engine.load_sample().unwrap();
         let from_memory = engine.poll(None, usize::MAX).packets;
@@ -1174,7 +1216,7 @@ mod tests {
         let with_pulls = dir.0.join("pulls.pcap");
         write_pull_capture(&with_pulls);
         let without = dir.0.join("sample.pcap");
-        sample::write_pcap(&without).unwrap();
+        sample::write_pcap(&without, &[]).unwrap();
         let path = |p: &Path| p.to_string_lossy().into_owned();
         let old = engine.store.create_session(1, &path(&with_pulls)).unwrap();
         engine.store.finish_session(old, 2, 3, 300).unwrap();

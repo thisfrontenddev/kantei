@@ -25,9 +25,10 @@
 
 use std::collections::BTreeMap;
 
-use nte_protocol::boards::{decode_board_states, BoardState};
+use nte_protocol::boards::{decode_board_states, BoardState, BOARD_STRUCT};
 use nte_protocol::known::{self, KnownMessage};
-use nte_protocol::pulls::{decode_pull_page, PullPage, PullRecord};
+use nte_protocol::pulls::{decode_pull_page, PullPage, PullRecord, RECORD_STRUCT};
+use nte_protocol::scan::find_fstring;
 use nte_store::{BoardStateRow, PullBoard, PullRow, Store, StoreError};
 
 /// Entries on a full history page.
@@ -51,14 +52,67 @@ pub(crate) enum HistoryEvent {
     Boards(Vec<BoardState>),
 }
 
+/// A pull-history message that was found but did not decode: the traffic
+/// no longer has the shape the decoder knows. For [`crate::drift`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PullProblem {
+    pub ts_us: i64,
+    /// `true` for a history page, `false` for the board state.
+    pub page: bool,
+    /// The kind of failure, as the decoder names it.
+    pub name: &'static str,
+    /// The failure in words.
+    pub error: String,
+    /// The payload from its struct name on, up to [`PROBLEM_SAMPLE_BYTES`]
+    /// bytes. The bytes before the name are not documented and are kept
+    /// out, in case one of them identifies the account.
+    pub sample: Vec<u8>,
+}
+
+/// Bytes of a payload kept with a [`PullProblem`]: the struct name and the
+/// start of the first record.
+const PROBLEM_SAMPLE_BYTES: usize = 48;
+/// Problems kept while nobody takes them.
+const MAX_PROBLEMS: usize = 64;
+
 /// Picks pull-history messages out of a stream of UDP payloads.
 #[derive(Debug, Default)]
 pub(crate) struct HistoryWatcher {
     /// Board and time of the latest count request still waiting for its reply.
     asked: Option<(u32, i64)>,
+    /// Messages found that did not decode, since they were last taken.
+    problems: Vec<PullProblem>,
 }
 
 impl HistoryWatcher {
+    /// The messages found since the last call that did not decode.
+    pub fn take_problems(&mut self) -> Vec<PullProblem> {
+        std::mem::take(&mut self.problems)
+    }
+
+    fn problem(
+        &mut self,
+        ts_us: i64,
+        page: bool,
+        name: &'static str,
+        error: String,
+        payload: &[u8],
+    ) {
+        if self.problems.len() >= MAX_PROBLEMS {
+            self.problems.remove(0);
+        }
+        let anchor = if page { RECORD_STRUCT } else { BOARD_STRUCT };
+        let from = find_fstring(payload, anchor).map_or(0, |bit| bit / 8);
+        let to = payload.len().min(from + PROBLEM_SAMPLE_BYTES);
+        self.problems.push(PullProblem {
+            ts_us,
+            page,
+            name,
+            error,
+            sample: payload[from..to].to_vec(),
+        });
+    }
+
     pub fn offer(&mut self, ts_us: i64, payload: &[u8]) -> Option<HistoryEvent> {
         match known::recognize(payload) {
             Some(KnownMessage::PullCountRequest { selector }) => {
@@ -79,8 +133,18 @@ impl HistoryWatcher {
             Some(_) => None,
             None if payload.len() < MIN_PAGE_PAYLOAD => None,
             None => match decode_pull_page(payload) {
-                Some(page) => page.ok().map(HistoryEvent::Page),
-                None => decode_board_states(payload)?.ok().map(HistoryEvent::Boards),
+                Some(Ok(page)) => Some(HistoryEvent::Page(page)),
+                Some(Err(error)) => {
+                    self.problem(ts_us, true, error.name(), error.to_string(), payload);
+                    None
+                }
+                None => match decode_board_states(payload)? {
+                    Ok(boards) => Some(HistoryEvent::Boards(boards)),
+                    Err(error) => {
+                        self.problem(ts_us, false, error.name(), error.to_string(), payload);
+                        None
+                    }
+                },
             },
         }
     }

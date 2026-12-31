@@ -149,8 +149,27 @@ enum Command {
     },
     /// List recorded capture sessions.
     Sessions,
-    /// Write synthetic traffic to a pcap file, for trying the tools without the game.
-    Sample { out: PathBuf },
+    /// Write synthetic traffic to a pcap file, for trying the tools without
+    /// the game: 30 seconds with one fight in the middle.
+    Sample {
+        out: PathBuf,
+        /// Write a call under another number, as a game update moves one:
+        /// `822=823` moves the fight state call, `74=75` the skill call.
+        /// Then `nte drift <out>` reports the move.
+        #[arg(long, value_name = "FROM=TO", value_parser = parse_move)]
+        move_call: Vec<nte_engine::sample::Move>,
+    },
+    /// Print the drift reports: where the game's traffic did not match what
+    /// Kantei knows. From the data folder's database, or read anew from one
+    /// capture file.
+    Drift {
+        /// Read this capture file instead of the stored reports.
+        file: Option<PathBuf>,
+        /// With a file: also store its reports in the data folder, so the
+        /// app shows them.
+        #[arg(long, requires = "file")]
+        keep: bool,
+    },
     /// For developers: rebuild the built-in name tables from the game's
     /// data files. Run it from the repository root after updating the
     /// game data (scripts/update-assets.ps1), then rebuild the app.
@@ -298,13 +317,102 @@ fn main() -> Result<()> {
             check,
             ..
         } => tables(&game_data(assets)?, &out, &language, check),
-        Command::Sample { out } => {
-            let count = nte_engine::sample::write_pcap(&out)
+        Command::Sample { out, move_call } => {
+            let count = nte_engine::sample::write_pcap(&out, &move_call)
                 .with_context(|| format!("could not write {}", out.display()))?;
             println!("Wrote {count} synthetic packets to {}", out.display());
+            for (from, to) in &move_call {
+                println!("Call {from} is written as {to}.");
+            }
             Ok(())
         }
+        Command::Drift { file, keep } => drift(cli.data_dir, file.as_deref(), keep),
     }
+}
+
+/// `FROM=TO`, two call numbers.
+fn parse_move(text: &str) -> Result<nte_engine::sample::Move, String> {
+    let (from, to) = text
+        .split_once('=')
+        .ok_or_else(|| format!("expected FROM=TO, got {text}"))?;
+    let number = |part: &str| {
+        part.trim()
+            .parse::<u32>()
+            .map_err(|_| format!("{part} is not a call number"))
+    };
+    Ok((number(from)?, number(to)?))
+}
+
+/// The drift reports of the data folder, or of one capture file.
+fn drift(data_dir: Option<PathBuf>, file: Option<&Path>, keep: bool) -> Result<()> {
+    let reports = match file {
+        Some(file) => {
+            let data_dir = resolve_data_dir(data_dir)?;
+            let names = Names::load(&data_dir)?;
+            let reports = nte_engine::read_drift(file, names)
+                .with_context(|| format!("could not read {}", file.display()))?;
+            if keep {
+                let engine = open_engine(Some(data_dir))?;
+                engine.keep_drift(&reports)?;
+                println!(
+                    "Kept {} reports in {}",
+                    reports.len(),
+                    engine.data_dir().display()
+                );
+            }
+            println!("{}: {} drift reports", file.display(), reports.len());
+            reports
+        }
+        None => {
+            let engine = open_engine(data_dir)?;
+            let reports = engine.drift_reports()?;
+            println!(
+                "{}: {} drift reports",
+                engine.data_dir().display(),
+                reports.len()
+            );
+            reports
+        }
+    };
+    if reports.is_empty() {
+        println!("The traffic matched what Kantei knows.");
+        return Ok(());
+    }
+    for report in &reports {
+        println!();
+        println!("{} ({}, key {})", report.title, report.kind, report.key);
+        println!("  kantei      : {}", report.kantei_version);
+        println!("  game data   : {}", report.game_data_version);
+        println!(
+            "  game client : {}",
+            report
+                .game_version
+                .as_deref()
+                .unwrap_or("not in the traffic")
+        );
+        println!("  expected    : {}", report.expected);
+        println!("  came        : {}", report.came);
+        println!(
+            "  seen        : {} {}, {} to {}",
+            report.count,
+            if report.count == 1 { "time" } else { "times" },
+            utc_clock(report.first_seen_us),
+            utc_clock(report.last_seen_us)
+        );
+        if let Some(session) = report.session_id {
+            println!("  capture     : #{session}");
+        }
+        println!("  sample      :");
+        for line in report.sample.lines() {
+            println!("    {line}");
+        }
+    }
+    println!();
+    println!(
+        "Reports stay on this machine. A sample holds the numbers and sizes of calls, or up to \
+         48 bytes of one message from its known part on."
+    );
+    Ok(())
 }
 
 fn resolve_data_dir(explicit: Option<PathBuf>) -> Result<PathBuf> {
