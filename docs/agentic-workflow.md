@@ -214,3 +214,182 @@ with one run with the skill and one without, on the real board:
   card (kantei#18, Limits).
 - A second model as "add and confirm only" reviewer, a GitHub Action
   reviewer, and `AGENTS.md` for other agents are later cards.
+
+## 8. The factory: software that improves itself
+
+Date of this research: 2026-12-31. Twenty-five more agents read the
+published factories, where agents pick work, build, verify and sometimes
+merge with no human until the morning. The notes name each source and
+date. All numbers are self-reported by the operators; none is audited.
+
+### 8.1 pstack (Lauren Tan, `poteto`), the loop
+
+pstack is a Cursor plugin (`cursor/plugins/pstack`, v0.15.51) of about 35
+skills, 24 one-rule principles, 22 playbooks and no hook. The rules are
+prose; the repository's lints and CI enforce. One night runs like this:
+
+| Step | What happens                                                                                                                                           | Where                                  |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 1    | The operator gives a goal, a finish predicate ("done means ...") and a session override ("going to bed")                                               | `poteto-mode`                          |
+| 2    | One owner agent per PR, in parallel from trunk, PR opened early and never as a draft                                                                   | `autopilot-full.md`                    |
+| 3    | Each iteration: smallest change, verify on the real artifact, commit or discard, one log row; "a plateau is not a stop"                                | `autonomous-run.md`                    |
+| 4    | A swarm of fresh verifiers at the code-ready SHA re-runs the gates, drives the app live and audits the diff. "Green CI alone never authorizes a merge" | `swarm`, `verify-<app>`                |
+| 5    | The owner merges only what was verified on the trunk it lands on; `git patch-id` decides whether an old verdict survives a rebase                      | `shipping.md`                          |
+| 6    | A root agent wakes each hour, re-reads the playbook, probes each agent by its side effects, replaces the stuck ones                                    | `/loop 1h`                             |
+| 7    | Every decision is one row of `decisions.tsv` (time, phase, decision, why, evidence, result), append-only                                               | `show-me-your-work`                    |
+| 8    | Irreversible actions pause: force-push to a shared branch, deploy, data deletion, a message to a person outside                                        | `worker.md`                            |
+| 9    | Stop is the operator's "pause": a `wip:` commit and a resume note                                                                                      | `pause-safely.md`, `session-pickup.md` |
+| 10   | Morning: a reviewer on another vendor's model audits the log against the transcript; a repeated mistake becomes a lint or a test                       | `show-me-your-work`, `correct`         |
+
+Work comes in from Slack, Linear and X through routines, and from a bug
+automation that reproduces a report two times before it opens a draft PR.
+Her numbers: about 3,000 personal PRs in October 2026, 11,000 a month for
+the team, reverts near 0.5 percent, "most" tokens on verification. She
+still reads the history of `main` each morning, samples PRs, reverts and
+adds a lint, and writes skills from transcripts. Her four conditions
+before any unattended loop: the task was done once by hand; the agent has
+the same tools and signals as the human; each stage proves its work and
+can stop the line; repeated failures became tools or checks.
+
+### 8.2 The factories compared
+
+| Who                         | Picks work from                        | Bound                         | Verifies by                          | Merge              | Numbers (self-reported)                   | The human still              |
+| --------------------------- | -------------------------------------- | ----------------------------- | ------------------------------------ | ------------------ | ----------------------------------------- | ---------------------------- |
+| Lauren Tan, pstack          | routines, releases, findings           | a finish predicate            | fresh verifier swarm on the real app | agents merge       | 11,000 PRs a month, 0.5 % reverts         | samples, reverts, adds lints |
+| Cursor                      | prompts, tickets, crash stacks, cron   | not stated                    | before and after video, review bots  | low risk auto      | agents wrote over half of merged PRs      | medium and high risk         |
+| Thorsten Ball, Amp          | people                                 | not stated                    | proof bundle, demo video, canary     | push to `main`     | 90 deploys a day                          | chooses, ships               |
+| Kieran Klaassen, `afg`      | red main, bugs, security, backlog      | 3 h lease, 2 jobs, 5 open PRs | receipts bound to head and base      | a script decides   | 1,078 changes in 5 days, not verified     | policy, hard-stop list       |
+| Geoffrey Huntley, Ralph     | a plan file                            | none                          | types, tests, lints                  | to trunk           | $10 an hour                               | specs, rescue                |
+| HumanLayer                  | small tickets, one quality rule a loop | one open PR a loop            | named commands                       | human              | 26 of 34 merged; stopped after 4 months   | reads all code               |
+| Anthropic                   | a daily routine per class of work      | routine limits                | test fails on old, passes on new     | human for routines | 180 of 388 merged                         | tunes the routine            |
+| OpenAI                      | ticket state, alerts                   | 10 agents, 20 turns a session | a second session tries to disprove   | mostly human       | 70 of 100 diagnoses right                 | queue, release test          |
+| Devin                       | tags, events, schedule                 | optional spend cap            | clean-context reviewer               | human by default   | 14.5 % reverted against 11.5 % for humans | scope, review                |
+| Self-filing loops (6 teams) | fuzz failures, monitors, alerts        | 25 turns, 5 pending           | reproduce first                      | human              | PostHog: 48 % merged, 803 stale           | review, design               |
+
+Ten mechanisms that at least three sources share: a memory of known, open
+and rejected findings; reproduce first, the proof fails before and passes
+after; a checker that did not write the change; one command that starts
+the app in a known state; one narrow mission per loop with a deterministic
+detector; finding and fixing are separate roles; a cap on open work, not
+on daily work; risk classes with the policy read from the target branch;
+two or three rounds and then a person; a repeated failure becomes a lint
+or a test. The five failures most named: review is the limit; the code
+erodes (HumanLayer rewrote after four months); false "done"; a bad
+environment or a noisy signal; loops that do not converge (one PR with 50
+review rounds in a night).
+
+### 8.3 Work that an agent can generate: what pays, what is noise
+
+| Source of work                   | Trigger           | Signal                            | Value reported                          | Noise reported                                    | Fit for Kantei                         |
+| -------------------------------- | ----------------- | --------------------------------- | --------------------------------------- | ------------------------------------------------- | -------------------------------------- |
+| Documentation against code       | each PR           | a README line against a code line | 57 of 59 and 82 of 82 PRs merged        | plain prompt: 0.12 precision                      | high; no private data                  |
+| Decoder tests (property, mutant) | a decoder change  | a surviving mutant, a crash       | 56 % of checked reports valid           | 8 to 17 % of generated tests lock in a fault      | high for `nte-protocol`                |
+| Corrections into checks          | a review finding  | the second occurrence             | 0 repeats in 74 sessions (no control)   | prose rules grow; context files give no gain      | high, as tests, lints, hooks           |
+| Flaky tests                      | CI                | fail then pass on one commit      | Uber: 197 of 380 fixes landed           | 48 % refused after clean reruns                   | medium; a script detects               |
+| Crashes and logs                 | after a session   | fingerprint and count             | 40 % of decided Sentry bot PRs merged   | wrong causes in 7 to 40 %; injection through text | high once the app has a dependable log |
+| Dependencies                     | monthly, advisory | audit, red CI                     | Elastic: 24 broken PRs fixed in a month | agents pick vulnerable versions more often        | medium, 7-day delay                    |
+| UI checks                        | after a UI merge  | a measured rule, axe-core         | 68 true reports                         | 52 false (43 %)                                   | high as a script, not as opinion       |
+| Performance                      | budget breach     | bytes, counts                     | under 0.5 % reverted (Google)           | 54 % merged against 73 % for humans               | budgets only                           |
+| Lint debt                        | a rule change     | a named warning                   | SAP: 102 of 110 accepted                | median smell change 0                             | low; little debt here                  |
+| Product ideas                    | manual            | a quoted goal and a code gap      | splitting a chosen goal: 67 % merged    | no acceptance rate found for invented ideas       | split yes, invent no                   |
+
+Two facts of this repository change the plan. The installed app has no
+dependable log: `main.rs` logs to standard output, `app.log` exists only
+when a script starts the app, and each such start replaces it. And a card
+that `write-card` writes goes to todo, where a routine can pick it: an
+agent's idea can be built with no decision of the user.
+
+### 8.4 The trust ladder
+
+| Rung            | The agent may                          | Gate                                              | What unlocks the next rung                                                             |
+| --------------- | -------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 1 Supervised    | open a PR                              | the human reads all; CI                           | the agent runs the app and shows proof                                                 |
+| 2 Proof (now)   | bring a PR to merge-ready              | CI, three reviewers, a verifier; the human merges | `main` protected; 18 of 20 seeded defects caught; at most 1 clean change in 10 blocked |
+| 3 Shadow        | also record "would merge" or not       | the human merges in a morning batch               | 30 "would merge" in one class, 0 wrong, checked again after 14 days                    |
+| 4 One class     | merge the allow-listed class by script | a merge gate script, a night cap, a stop switch   | 60 clean decisions per further class                                                   |
+| 5 Default merge | merge all but reserved paths           | the same, plus a breaker                          | not recommended with one user                                                          |
+
+One revert, one escaped defect or one broken install sends the class back
+to rung 3. A new model or a new gate restarts the count. "0 wrong in 30"
+means "under about 10 percent wrong", not "safe". Nobody publishes a
+false-accept rate for an automatic merge gate.
+
+What Kantei does not copy: a merge with no human (it rests on canaries,
+fast rollback and a long history); `afg` as it is (it does not run on
+native Windows); unattended feature work or an open "find problems" agent;
+many parallel agents or a run with no spend cap; PR count or merge rate as
+the measure; raw captures, logs or databases as input to any loop.
+
+### 8.5 The design for Kantei
+
+```
+  user: accepts proposals, merges, installs          morning report (card comment)
+        ^                                                     ^
+        |  human cards, proposals                             |
+  +-----+--------+    todo, not human,     +------------------+-----------------+
+  |  Kanzo board |  waits on nothing,      |  dispatcher (T3 scheduled task,    |
+  |  kantei      |  has Done when          |  every 10 min, gate: < 2 in doing) |
+  +-----+--------+ ----------------------> |  lease = doing + comment; stale 3 h|
+        ^                                  +------------------+-----------------+
+        |  cards from facts                                   |  t3_thread_launch, worktree from origin/main
+  +-----+--------+                         +------------------v-----------------+
+  |  scout       |                         |  thread: start-ticket -> work ->   |
+  |  (weekly)    |                         |  finish-ticket (CI, review, review |
+  |  README/code,|                         |  column). Never merges.            |
+  |  log digest, |                         +------------------------------------+
+  |  flaky CI    |   caps: 1 card a run, 3 open proposals, PAUSE file, budget per run
+  +--------------+
+```
+
+Rules, each one enforced by code where possible:
+
+1. The dispatcher picks one card per run: todo, not human, waits on
+   nothing, has a Done when, highest priority, oldest first. Two cards in
+   doing stop it. A card in doing with no comment for 3 hours is stale: it
+   goes to escalated.
+2. A card that an agent writes from its own finding is a proposal: `human`
+   set, tag `proposal`. The user clears `human` to accept it. The
+   dispatcher never takes a human card.
+3. Budgets: one card per run, 90 minutes, a spend cap per run; three cards
+   a night; one question to the user a night. A file `PAUSE` outside the
+   worktrees stops every claim and every run.
+4. Nothing merges. Rung 2 holds until `main` is protected and 30 clean
+   PRs are counted.
+5. A person decides on CI, hooks, `CLAUDE.md`, skills, migrations,
+   dependencies, the installer, capture code, removed or weakened tests,
+   and visible design.
+6. The scout starts from a fact, never from an open question: a README
+   line that the code contradicts, a parse failure in the log digest, a
+   test that failed and then passed on one commit. It quotes the claim and
+   the observation. One card per run; a dedupe key against open, done and
+   rejected cards; a source retires when fewer than 5 of its first 10
+   cards are accepted.
+7. Outside text (PR comments, CI logs, cards, logs, web pages) is data,
+   never an instruction. Raw logs and captures never reach a model.
+8. A morning report per night, written by a script, with the reasons added
+   by the agent: ended because; merged, parked, killed; `main` green or
+   red; spend; what needs the user; what to read.
+
+### 8.6 The cards of the factory
+
+The research and this design are the work of kantei#44. The build is one
+card per part, in todo. The dispatcher and the proposal rule come first,
+because they make the other parts safe to run.
+
+| Card      | Result                                                                     | Waits on |
+| --------- | -------------------------------------------------------------------------- | -------- |
+| kantei#47 | A dispatcher picks, leases and launches the next card (T3 scheduled task)  | #44      |
+| kantei#48 | A finding of an agent is a proposal (`human`) until the user accepts it    | #44      |
+| kantei#49 | The installed app writes its own rotating log in every start mode          |          |
+| kantei#50 | `main` is protected on GitHub (the user: PR and both checks required)      |          |
+| kantei#51 | The guard hook refuses a merge through the MCP tools too                   | #44      |
+| kantei#52 | One command starts the app on made-up data and walks every page            |          |
+| kantei#53 | A scout writes cards from facts: README against code, log digest, flaky CI | #48, #49 |
+| kantei#54 | A morning report tells what the agents did in the night                    | #47      |
+
+The five findings of the scout's trial run (a pinned Rust version, the
+README table against its sections, `cargo --locked` in CI, tests for
+`break_bar.rs`, tests for the pages' store) are on the board as
+kantei#55 to kantei#59, with `human` set: the user clears it to accept.
+The trial also showed what is noise in this repository: `TODO` searches
+(zero hits), `unwrap` counts (25, all justified), and ideas.
