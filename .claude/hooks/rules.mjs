@@ -497,9 +497,17 @@ class Context {
     if (tauri >= 0 && words[tauri + 1] === "dev" && /^(bunx?|npx|cargo|tauri)$/.test(name)) {
       return DEFAULT_FOLDER;
     }
-    return name === "bun" && this.scriptOf(words.slice(1)).includes("tauri dev")
-      ? DEFAULT_FOLDER
-      : null;
+    // `bun run dev` runs scripts/dev.ts, which starts the app; so does
+    // `bun scripts/dev.ts`. With `--test-data <folder>` the app opens that
+    // folder in its test mode, and refuses the installed one by itself.
+    if (name !== "bun") return null;
+    const script = this.scriptOf(words.slice(1));
+    const startsApp =
+      script.includes("tauri dev") ||
+      DEV_SCRIPT.test(script) ||
+      words.some((word) => DEV_SCRIPT.test(word));
+    if (!startsApp || words.includes("--test-data")) return null;
+    return DEFAULT_FOLDER;
   }
 
   /** Which of the two programs `cargo run` starts, and with which words. */
@@ -1012,6 +1020,9 @@ function nestedCommand(name, args) {
   }
   return null;
 }
+
+/** The script behind `bun run dev`: it starts the desktop app. */
+const DEV_SCRIPT = /(^|[\s\\/])scripts[\\/]dev\.ts$/;
 
 /** Whether this `nte` call opens the database (crates/nte-cli/src/main.rs). */
 function needsDatabase(args) {

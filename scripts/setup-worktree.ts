@@ -1,7 +1,7 @@
 // Set up a worktree so that a thread can start its work at once. T3 Code runs
 // it when it makes a worktree ("run on worktree create", in the project's
 // scripts); the skill `start-ticket` runs it when something is missing. It is
-// safe to run again: each step does nothing when its result is there.
+// safe to run again.
 //
 //   bun scripts/setup-worktree.ts            everything
 //   bun scripts/setup-worktree.ts --no-rust  without the Rust build

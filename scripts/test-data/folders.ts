@@ -18,6 +18,13 @@ export const ROOT = resolve(import.meta.dir, "../..");
 export const TEST_DATA = join(ROOT, "data", "test");
 
 /**
+ * Where the made-up seeds are written, `data/seeds/<name>`: a folder of this
+ * checkout, never shared, so that two worktrees' test apps do not touch each
+ * other's seed.
+ */
+export const SEEDS = join(ROOT, "data", "seeds");
+
+/**
  * The main checkout of the repository that `root` is in: the folder that
  * holds git's common dir. For a worktree that is another folder; for the main
  * checkout it is `root` itself. Null outside git.

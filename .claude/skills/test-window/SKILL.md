@@ -25,9 +25,10 @@ app's folder. What you change in it changes only `data/test`.
    stored, open `empty`, `old`, `gaps` and the copy.
 3. **The first build** takes a few minutes: say so before starting.
 4. **Several worktrees.** The copy is one for all worktrees (a link to the
-   main checkout's `data/test`), and one test app at a time can open it;
-   the seeds are free. When another test app has the port, `-Port` takes
-   the next free one: read it from the script's last line for `look.ts`.
+   main checkout's `data/test`), and one test app at a time can open it.
+   The seeds are each worktree's own (`data/seeds/<name>`). When another
+   test app has the port, `-Port` takes the next free one: read it from
+   the script's last line for `look.ts`.
 
 ## Do not disturb the game
 

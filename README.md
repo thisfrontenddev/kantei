@@ -221,7 +221,7 @@ at the same time without touching each other:
   project's "run on worktree create" script): `bun install`, the link to the
   copy of the real data (below), `bun run web:build`, then
   `cargo build --workspace --all-targets`. Run it by hand in a worktree made
-  another way. Each step does nothing when its result is there.
+  another way; it is safe to run again.
 - **Build folder.** Each worktree builds in its own `target`. Never share
   one between worktrees (`CARGO_TARGET_DIR`): on 2026-12-30, with cargo
   1.101, a shared folder gave one worktree the other one's program. Measured
@@ -240,10 +240,11 @@ at the same time without touching each other:
   says which.
 - **The copy of the real data.** One copy serves all worktrees: `data\test`
   in a worktree is a junction to the main checkout's `data\test`, made by
-  the setup script, by `refresh-test-data.ps1` and by the seeds when it is
-  missing. A worktree with a `data\test` folder of its own keeps it. The
-  test app holds a lock per folder, so one worktree at a time opens the
-  copy; the seeds are folders of their own. A test app of a branch that
+  the setup script and by `refresh-test-data.ps1` when it is missing. A
+  worktree with a `data\test` folder of its own keeps it. The test app
+  holds a lock per folder, so one worktree at a time opens the copy. The
+  seeds are not shared: each worktree writes them to its own
+  `data\seeds\<name>`, outside the link. A test app of a branch that
   changes the database upgrades the copy: refresh it before an older branch
   opens it. Removing the worktree removes the link, not the copy (checked
   with `rm -rf`, `Remove-Item -Recurse`, Node's `rmSync` and
@@ -252,7 +253,7 @@ at the same time without touching each other:
   1421, both answered), then `bun run check` in both at the same time while
   the previews stayed open (both passed, in 101 s and 102 s, and both
   previews still answered after). With 1420 and 1421 taken,
-  `bun run dev -- --test-data data/test/seeds/short` put the page on 1422
+  `bun run dev -- --test-data data/seeds/short` put the page on 1422
   and the app's WebView loaded `http://localhost:1422/`.
   `bun run test:scripts` tests the link and the free port in a made-up
   repository.

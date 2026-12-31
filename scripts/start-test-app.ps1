@@ -16,7 +16,8 @@
 .PARAMETER Seed
   Open made-up data instead of the copy of the real data: empty (no
   database), old (the first build's), gaps (missing values), quiet (no
-  damage), short, long, crowd (many enemies) or mixed. Written anew each time.
+  damage), short, long, crowd (many enemies) or mixed. Written anew each time
+  to data\seeds\<name> of this checkout.
 
 .PARAMETER NoBuild
   Start the program as it was last built.
@@ -75,7 +76,7 @@ if (-not (Test-Path $app)) { throw "No built app at $app. Leave out -NoBuild." }
 if ($Seed) {
     & bun (Join-Path $PSScriptRoot 'test-data\seeds.ts') --seed $Seed | Out-Null
     if ($LASTEXITCODE) { exit 1 }
-    $data = Join-Path $data "seeds\$Seed"
+    $data = Join-Path $root "data\seeds\$Seed"
 }
 elseif (-not (Test-Path (Join-Path $data 'companion.sqlite'))) {
     & (Join-Path $PSScriptRoot 'refresh-test-data.ps1')
