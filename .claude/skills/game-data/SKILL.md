@@ -32,7 +32,8 @@ cargo run -q -p nte-cli -- kit <character>
 (pictures, `DataTable_4N`, `Text`, a language's own file):
 
 1. Read [map.md](map.md), the map of the folders.
-2. List one folder, without its subfolders, to find the file.
+2. List one folder, without its subfolders, to find the file. The Read,
+   Grep and Glob tools need no permission there; a shell command can ask.
 3. Open that one file. For a big one, read a part or search in that file
    alone.
 

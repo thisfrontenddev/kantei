@@ -1033,8 +1033,6 @@ fn survey(
     Ok(())
 }
 
-/// Stops when the game data is not in the shape the generator reads.
-/// Called before anything is written, for the tables and the pictures alike.
 /// The folder of the game data: the one named, else the shared clone.
 fn game_data(named: Option<PathBuf>) -> Result<PathBuf> {
     let folder = named.unwrap_or_else(nte_gamedata::default_assets);
@@ -1049,6 +1047,8 @@ fn game_data(named: Option<PathBuf>) -> Result<PathBuf> {
     Ok(folder)
 }
 
+/// Stops when the game data is not in the shape the generator reads.
+/// Called before anything is written, for the tables and the pictures alike.
 fn check_shape(assets: &Path, language: &str) -> Result<()> {
     nte_gamedata::shape::check(assets, language).with_context(|| {
         format!(

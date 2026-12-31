@@ -191,10 +191,10 @@ cargo run -p nte-cli -- pulls <file.pcap>     # the pages of one capture file on
 `.claude/settings.json` starts two small scripts (with Bun) around Claude's
 tool calls, in the main checkout and in every worktree:
 
-| Script       | When              | What it does                                                                                                                                                                                   |
-| ------------ | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `guard.mjs`  | before a tool     | refuses broad searches over the game data's folder, edits in it, and any way into the installed app's data except its `app.log`; at a `git commit`, refuses data files and runs the lint first |
-| `format.mjs` | after a file edit | formats the file with biome and sorts its imports                                                                                                                                              |
+| Script       | When              | What it does                                                                                                                                                                                     |
+| ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `guard.mjs`  | before a tool     | refuses broad searches over the game data's folder, changes to it, and any way into the installed app's data except its `app.log`; at a `git commit`, refuses data files and runs the lint first |
+| `format.mjs` | after a file edit | formats the file with biome and sorts its imports                                                                                                                                                |
 
 - `nte` and the desktop app use the installed data when no folder is given, so
   `nte log`, `pulls`, `sessions`, `inspect`, `capture`, `record-fights` and
@@ -1910,7 +1910,7 @@ project [Waifus-Grace/NTE_Assets](https://github.com/Waifus-Grace/NTE_Assets)
 extracts after each patch. It is not in this repository. One clone of it
 sits outside the project and serves the main checkout and every worktree:
 
-- **Where.** The folder `KANTEI_ASSETS` names, else `Projects\nte-assets` in
+- **Where.** The folder `KANTEI_ASSETS` names (a full path), else `Projects\nte-assets` in
   your home folder. `nte tables` reads it by default; `--assets <folder>`
   names another. `scripts\update-assets.ps1` clones it when it is missing
   (about 7.5 GB to fetch, 12 GB on disk with its history).
@@ -1921,8 +1921,10 @@ sits outside the project and serves the main checkout and every worktree:
 - **Claude's sessions** may read the folder without being asked
   (`Read(~/Projects/nte-assets/**)` in `.claude/settings.json`). That rule
   names the usual place only: a folder named with `KANTEI_ASSETS` asks.
-  The guard still refuses a search or a listing of the whole folder, and
-  any edit in it.
+  The rule is for the Read, Grep and Glob tools; a shell command can still
+  ask. The guard still refuses a search or a listing of the whole folder,
+  and the common ways to change it (the edit tools, `rm`, `mv`, a redirect,
+  `git reset` and the like).
 - **Which version.** `crates/nte-engine/data/source.json` holds the commit
   of the game data the committed tables were made from.
 - **Builds and CI do not need it.** The tables and pictures made from it are
