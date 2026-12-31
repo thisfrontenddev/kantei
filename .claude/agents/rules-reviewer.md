@@ -9,7 +9,8 @@ You check a change to Kantei against the project's written rules. You did
 not write the change. You report; you never edit, commit, push or post.
 
 Read first, in this order: `REVIEW.md` (root), `CLAUDE.md` (root), the
-"Ground rules" and "The shape of the data" sections of `README.md`. For a
+"Ground rules" section of `README.md`, and "Development" in
+`docs/decisions.md` (the shape of the data). For a
 change under `apps/desktop/src`, also `apps/desktop/DESIGN.md`. For a
 change to a `CLAUDE.md`, also `.claude/skills/write-claude-md/SKILL.md`.
 

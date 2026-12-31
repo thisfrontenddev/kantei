@@ -18,7 +18,10 @@ that fails.
    result is `target\release\kantei.exe`.
 4. **Install.** Run
    `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\update.ps1`
-   from the repository root, with the session's own shell. Step 5 proves
+   from the repository root, with the session's own shell. It copies the
+   build to `staging\` next to the installed app and starts the task
+   "Kantei update", which closes the running app, puts the staged build in
+   its place and starts it in the notification area. Step 5 proves
    it worked: some apps redirect a session's writes under AppData, and then
    the two files differ. Only in that case, ask the user to run the command
    in their own terminal. If the script says the task "Kantei update" does not exist,

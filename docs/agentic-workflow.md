@@ -5,8 +5,9 @@ workflows of the Claude Code team, of Theo Browne (T3 Code), of Lauren Tan
 (`poteto`), Peter Steinberger and other known developers, the community
 frameworks, the code review tools, and the hook patterns. This document
 gives the comparison, the choices made for Kantei, and the measured tests.
-`CLAUDE.md` holds the rules; `README.md` ("Working with agents") the map of
-the parts.
+`CLAUDE.md` holds the rules. Section 5 below is the map of the parts: the
+skills in `.claude/skills`, the agents in `.claude/agents`, the hooks in
+`.claude/hooks`, `REVIEW.md` and the PR template in `.github`.
 
 ## 1. What the known developers do
 

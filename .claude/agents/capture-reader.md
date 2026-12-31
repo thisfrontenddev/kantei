@@ -51,6 +51,22 @@ How the game is played, as its player describes it (default bindings):
   next to the skill calls and hits, on the capture's clock: use it to tell
   which input led to which call. On the copy, pass `--data-dir data/test`.
 
+## A worked example
+
+One fight's record, read with Zankou's kit (`nte kit Zankou`):
+
+| Input           | Call                                | Hits                                       | Kit                                                                                                                      |
+| --------------- | ----------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| LMB held 0.96 s | `Melee1`, then `Branch1` at +0.34 s | 2 under `Melee1`, then 2,207, 2,279, 2,279 | "Hold Basic Attack ... to trigger Flickering Shadow", ratio `{0}% *3 + {1}%`: three near-equal hits                      |
+| E, 0.13 s       | `PowerSkill1`, 0.03 s after         | 3,864, 3,985, 3,985, 3,985, then 175,784   | Sanguine Dash, ratio `{0}% *4 + {1}%`: four near-equal hits. The 175,784 is Break damage, not in the ratio text          |
+| LMB held 1.43 s | `MagicMeleePre`, then `branch2`     | 7 under `branch2`                          | Illusion Form after the skill. Two small hits (505, 831) are Heartwrench ticks filed under the running section           |
+
+So a held left click reads as one long key press followed by a `Branch`
+call, and the skill key as a `PowerSkill` call right after the press. The
+wire's `branch2` is spelled `MagicBranch` in the kit's effect names: the
+match between the two is by reading, not exact. Break damage lands when a
+hit empties the enemy's Break bar, and is listed as "Break damage".
+
 ## How to work
 
 Work from the repository root. In Bash, first run
