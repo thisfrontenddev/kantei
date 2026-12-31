@@ -49,7 +49,7 @@ const tools = {
   update_task(board, { id, status, comment, escalated }) {
     const c = board.cards.find((k) => k.number === num(id));
     if (status) c.status = status;
-    if (escalated) c.status = "escalated";
+    if (escalated) c.escalated = true; // a flag: the card stays in its column
     if (comment) c.comments.push({ author: "claude-code", at: board.now, text: comment });
     c.updated = board.now;
     return `Updated ${id}`;
@@ -70,6 +70,7 @@ const server = Bun.serve({
     if (body.method === "initialize") result = { protocolVersion: "2025-03-26", capabilities: {} };
     if (body.method === "tools/call") {
       const board = read();
+      if (board.fail) return new Response("gone", { status: 503 });
       board.calls.push(body.params);
       const text = tools[body.params.name](board, body.params.arguments);
       write(board);

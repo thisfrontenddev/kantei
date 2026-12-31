@@ -24,7 +24,9 @@ SessionStart note says where a card's work stands and which step is next.
 
 - A card in review is ready for the last look of the user. A thread that
   cannot continue sets the card to escalated and says what it needs.
-- The main checkout stays on `main` and clean. Use it only for installs.
+- The main checkout stays on `main` and clean. Use it only for installs and
+  for the thread "Dispatcher" (skill `dispatch`), which reads the board there
+  and pulls `main` forward.
 - Each worktree builds in its own `target` folder. Do not share one Rust
   build folder between worktrees: the result is wrong programs. The first
   build takes several minutes.

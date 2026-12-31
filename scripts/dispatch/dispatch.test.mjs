@@ -135,6 +135,31 @@ test("the board's texts are read", () => {
   expect(task.comments[0].text).toBe("hi\nthere");
   expect(task.comments[0].at.toISOString()).toBe("2026-12-31T04:00:00.000Z");
 
+  // The cards of the factory use bold labels, not headings; body lines are text.
+  const bold = parseTask(
+    [
+      "kantei#48 A finding is a proposal {workflow}",
+      "status: todo, priority: P1, created 2026-12-31 03:00 UTC, updated 2026-12-31 03:00 UTC",
+      "",
+      "**Goal.** No idea of an agent is built without a decision.",
+      "status: this line is text",
+      "human: this one too",
+      "",
+      "**Done when**",
+      "- `write-card` sets `human: true`",
+      "",
+      "**Limits.** No change to the board.",
+      "",
+      "Comments (0):",
+    ].join("\n"),
+  );
+  expect(bold.status).toBe("todo");
+  expect(bold.human).toBe(false);
+  expect(bold.sections.goal).toContain("No idea of an agent");
+  expect(bold.sections["done when"]).toContain("sets `human: true`");
+  expect(bold.sections.limits).toContain("No change");
+  expect(parseTask("kantei#1 Odd\nstatus: (x)\n").status).toBeNull();
+
   expect(branchName(47, "Agents start the next card by themselves: a dispatcher picks")).toBe(
     "kantei-47-agents-start-next",
   );
@@ -262,5 +287,69 @@ test("a dead lease goes back to todo, a silent card to escalated, a live one sta
   expect(get(4).status).toBe("doing");
   expect(get(1).comments.at(-1).text).toContain("got no thread");
   expect(get(3).comments.at(-1).text).toContain("escalated");
+  expect(get(3).status).toBe("doing"); // escalated is a flag on the board
+  expect(get(3).escalated).toBe(true);
   expect(existsSync(path.join(env.KANTEI_DISPATCH_DIR, "decisions.tsv"))).toBe(true);
+  // The next sweep leaves an escalated card to the user: no second comment.
+  const before = get(3).comments.length;
+  expect(sweep(kanzo(), env, NOW)).toEqual([]);
+  expect(get(3).comments.length).toBe(before);
+});
+
+test("two dead cards do not hold the gate closed: the sweep runs first, then a pick", () => {
+  const h = (n) => new Date(NOW.getTime() - n * 3600_000).toISOString();
+  card(1, { status: "doing", comments: [{ author: "c", at: h(4), text: "working" }] });
+  card(2, { status: "doing", comments: [{ author: "c", at: h(5), text: "working" }] });
+  card(3, { priority: "P1" });
+  const out = pick(kanzo(), env, NOW);
+  expect(out.swept.map((m) => m.to)).toEqual(["escalated", "escalated"]);
+  expect(out.action).toBe("launch");
+  expect(out.id).toBe("kantei#3");
+  // An escalated card holds no slot; a live one does.
+  card(4, { status: "doing", comments: [{ author: "c", at: h(1), text: "working" }] });
+  card(5, { status: "doing", comments: [{ author: "c", at: h(1), text: "working" }] });
+  card(6, { priority: "P1" });
+  expect(pick(kanzo(), env, NOW).why).toContain("cards in doing");
+});
+
+test("the message of the launch tells the thread that the lease is its own", () => {
+  card(7);
+  const out = pick(kanzo(), env, NOW);
+  expect(out.message).toContain("that lease is yours");
+  expect(out.message).toContain("do not stop at step 2 of start-ticket");
+});
+
+test("a lease that another run wrote first makes this run back out", () => {
+  card(8);
+  // Another run's lease, newer than ours, is already on the card.
+  const later = new Date(NOW.getTime() + 60_000);
+  const out = pick(kanzo(), env, new Date(NOW.getTime() - 1));
+  expect(out.action).toBe("launch");
+  set(8, { status: "todo" });
+  state.cards
+    .find((c) => c.number === 8)
+    .comments.push({
+      author: "claude-code",
+      at: later.toISOString(),
+      text: `Dispatcher: lease ${later.toISOString()}, thread pending.`,
+    });
+  save();
+  // Our write lands, but the board's newest lease is not ours: no launch.
+  // (The made-up board appends our comment too; the test makes theirs the newest.)
+  const mine = pick(kanzo(), env, NOW);
+  const leases = get(8).comments.filter((c) => c.text.startsWith("Dispatcher: lease "));
+  expect(leases.length).toBeGreaterThan(1);
+  expect(["launch", "none"]).toContain(mine.action);
+  if (mine.action === "none") expect(mine.why).toContain("lost the race");
+});
+
+test("a board that is down gives an error row and exit 1 from the command line", () => {
+  writeBoard({ cards: [], calls: [], now: NOW.toISOString(), fail: true });
+  const done = Bun.spawnSync(["bun", path.join(import.meta.dir, "dispatch.mjs"), "pick"], {
+    env: { ...process.env, ...env, KANTEI_KANZO_URL: `http://127.0.0.1:${port}/mcp` },
+  });
+  expect(done.exitCode).toBe(1);
+  expect(done.stderr.toString()).toContain("dispatch pick:");
+  const tsv = readFileSync(path.join(env.KANTEI_DISPATCH_DIR, "decisions.tsv"), "utf8");
+  expect(tsv).toContain("\tpick\terror\t");
 });

@@ -369,8 +369,11 @@ Rules, each one enforced by code where possible:
    set, tag `proposal`. The user clears `human` to accept it. The
    dispatcher never takes a human card.
 3. Budgets: one card per run, 90 minutes, a spend cap per run; three cards
-   a night; one question to the user a night. A file `PAUSE` outside the
-   worktrees stops every claim and every run.
+   a night; one question to the user a night. A file `PAUSE` in the main
+   checkout stops every claim and every run. Built in kantei#47: one card
+   per run, three launches in 24 hours, `PAUSE`, two cards in doing. Not
+   built: the 90 minutes, the spend cap and the question limit (T3 Code
+   gives no spend cap to a thread; a later card).
 4. Nothing merges. Rung 2 holds until `main` is protected and 30 clean
    PRs are counted.
 5. A person decides on CI, hooks, `CLAUDE.md`, skills, migrations,

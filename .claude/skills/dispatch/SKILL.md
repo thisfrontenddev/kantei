@@ -6,9 +6,12 @@ description: One run of the dispatcher of the Kanzo board kantei. Picks the next
 # Dispatch
 
 One run takes about one minute and starts at most one thread. Every limit
-is in `scripts/dispatch/dispatch.mjs`, not here: 2 cards in doing, 3
-launches in 24 hours, a file `PAUSE` at the root of the checkout, a lease
-with no thread after 15 minutes, a doing card with no comment for 3 hours.
+is in `scripts/dispatch/dispatch.mjs`, not here: 2 cards in doing (a card
+the dispatcher escalated holds no slot), 3 launches in 24 hours, a file
+`PAUSE` at the root of the main checkout (found from any worktree), a
+lease with no thread after 15 minutes, a doing card with no comment for 3
+hours (escalated one time, then left to the user). The order of a run is
+PAUSE, then the sweep of dead leases, then the gate, then the pick.
 
 1. **Pick.** Run `bun scripts/dispatch/dispatch.mjs pick`. It checks the
    limits, sweeps dead leases (a pending lease goes back to todo, a silent
@@ -24,7 +27,10 @@ with no thread after 15 minutes, a doing card with no comment for 3 hours.
 4. **Confirm.** With the thread's `link`:
    `bun scripts/dispatch/dispatch.mjs confirm <id> <link>`. If the launch
    failed: `bun scripts/dispatch/dispatch.mjs release <id> <why>`, and
-   reply with the error in one line.
+   reply with the error in one line. If `confirm` fails after a launch, run
+   it again; if it fails again, reply with the card, the thread link and the
+   error: the user adds the comment, and the next sweep must not release
+   the card (it does so after 15 minutes without a thread comment).
 5. **Reply** in two lines: the card and the thread link, or the reason for
    no run. Nothing else: the next run starts in 10 minutes.
 

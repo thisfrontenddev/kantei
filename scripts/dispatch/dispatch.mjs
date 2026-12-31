@@ -81,8 +81,10 @@ export function parseTask(text) {
   let section = null;
   let inComments = false;
   for (const line of lines.slice(1)) {
-    if (!inComments && /^status: /.test(line)) {
-      task.status = /^status: (\w+)/.exec(line)[1];
+    // The head fields come before the first section; a body line that starts
+    // with `status:` or `human:` is text.
+    if (!inComments && section === null && /^status: /.test(line)) {
+      task.status = /^status: (\w+)/.exec(line)?.[1] ?? null;
       task.priority = /priority: (P\d)/.exec(line)?.[1] ?? null;
       const waits = /\(waits on ([^)]*)\)/.exec(line);
       if (waits) task.waitsOn = waits[1].split(/,\s*/).map((w) => w.replace(/^#/, ""));
@@ -91,11 +93,11 @@ export function parseTask(text) {
       if (/human: /.test(line)) task.human = true;
       continue;
     }
-    if (!inComments && /^human: /.test(line)) {
+    if (!inComments && section === null && /^human: /.test(line)) {
       task.human = true;
       continue;
     }
-    if (!inComments && /^url: /.test(line)) {
+    if (!inComments && section === null && /^url: /.test(line)) {
       task.url = line.slice(5).trim();
       continue;
     }
@@ -109,10 +111,12 @@ export function parseTask(text) {
       else if (task.comments.length > 0) task.comments.at(-1).text += `\n${line}`;
       continue;
     }
-    const h = /^## (.*)$/.exec(line);
+    // `## Done when`, or a bold label at the start of a line: `**Done when**`,
+    // `**Goal.** text` (the cards of the factory use the bold form).
+    const h = /^#{1,3} (.*)$/.exec(line) ?? /^\*\*([^*]+?)[.:]?\*\*:?\s*(.*)$/.exec(line);
     if (h) {
       section = h[1].trim().toLowerCase();
-      task.sections[section] = "";
+      task.sections[section] = h[2] ? `${h[2]}\n` : "";
       continue;
     }
     if (section) task.sections[section] += `${line}\n`;
@@ -171,16 +175,32 @@ export function recentLaunches(env = process.env, now = new Date()) {
 
 export function pauseFile(env = process.env, cwd = process.cwd()) {
   if (env.KANTEI_DISPATCH_ROOT) return path.join(env.KANTEI_DISPATCH_ROOT, "PAUSE");
+  // The common git dir is `<main checkout>/.git` from every worktree.
+  const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    cwd,
+    encoding: "utf8",
+  });
+  if (common.status === 0 && common.stdout.trim()) {
+    return path.join(path.dirname(common.stdout.trim()), "PAUSE");
+  }
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" });
   return path.join(top.status === 0 ? top.stdout.trim() : cwd, "PAUSE");
 }
 
 // --- The decisions ------------------------------------------------------------
 
-const doingCards = (k) =>
-  parseList(k.tool("list_tasks", { project: PROJECT, status: "doing" })).filter(
-    (c) => c.status === "doing",
-  );
+const ESCALATED = /^Dispatcher: escalated/;
+
+/** The cards in doing, each with its task and whether the dispatcher already escalated it. */
+function doingCards(k) {
+  return parseList(k.tool("list_tasks", { project: PROJECT, status: "doing" }))
+    .filter((c) => c.status === "doing")
+    .map((card) => {
+      const task = parseTask(k.tool("get_task", { id: card.id }));
+      const last = task.comments.at(-1) ?? null;
+      return { ...card, task, last, escalated: last ? ESCALATED.test(last.text) : false };
+    });
+}
 
 /** Whether a run may start. Each reason is one of the limits above. */
 export function gate(k, env = process.env, now = new Date()) {
@@ -193,7 +213,8 @@ export function gate(k, env = process.env, now = new Date()) {
       why: `${launches} launches in the last 24 hours (limit ${LIMITS.launchesPerDay})`,
     };
   }
-  const doing = doingCards(k);
+  // A card the dispatcher escalated waits for the user; its thread is dead and holds no slot.
+  const doing = doingCards(k).filter((c) => !c.escalated);
   if (doing.length >= LIMITS.doing) {
     return {
       ok: false,
@@ -207,8 +228,8 @@ export function gate(k, env = process.env, now = new Date()) {
 export function sweep(k, env = process.env, now = new Date()) {
   const moved = [];
   for (const card of doingCards(k)) {
-    const task = parseTask(k.tool("get_task", { id: card.id }));
-    const last = task.comments.at(-1);
+    if (card.escalated) continue; // already with the user
+    const { task, last } = card;
     const lastAt = last?.at ?? (task.updated ? utc(task.updated) : null);
     if (!lastAt) continue;
     const ageMin = (now.getTime() - lastAt.getTime()) / 60000;
@@ -269,12 +290,19 @@ export function choose(k) {
 }
 
 export function pick(k, env = process.env, now = new Date()) {
+  const pause = pauseFile(env);
+  if (existsSync(pause)) {
+    const why = `PAUSE exists at ${pause}`;
+    log("pick", "none", why, "gate", "no run", env, now);
+    return { action: "none", why };
+  }
+  // Dead leases first: two dead cards must not hold the gate closed for ever.
+  const swept = sweep(k, env, now);
   const g = gate(k, env, now);
   if (!g.ok) {
     log("pick", "none", g.why, "gate", "no run", env, now);
-    return { action: "none", why: g.why };
+    return { action: "none", why: g.why, swept };
   }
-  const swept = sweep(k, env, now);
   const { task, skipped } = choose(k);
   if (!task) {
     const why = `no card to take${skipped.length > 0 ? ` (${skipped.join("; ")})` : ""}`;
@@ -284,6 +312,14 @@ export function pick(k, env = process.env, now = new Date()) {
   const branch = branchName(task.number, task.title);
   const lease = `Dispatcher: lease ${now.toISOString()}, thread pending. Branch \`${branch}\`, worktree from origin/main.`;
   k.tool("update_task", { id: task.id, status: "doing", comment: lease });
+  // Two runs at the same time: the newest lease comment wins; the other run backs out.
+  const after = parseTask(k.tool("get_task", { id: task.id }));
+  const leases = after.comments.filter((c) => /^Dispatcher: lease /.test(c.text));
+  if (leases.length > 0 && !leases.at(-1).text.includes(now.toISOString())) {
+    const why = `lost the race for ${task.id}: another run leased it`;
+    log("pick", "none", why, task.id, "no run", env, now);
+    return { action: "none", why, swept };
+  }
   log("pick", "launch", `priority ${task.priority ?? "none"}, oldest`, task.id, branch, env, now);
   return {
     action: "launch",
@@ -294,15 +330,22 @@ export function pick(k, env = process.env, now = new Date()) {
     threadTitle: `${task.id} ${task.title}`.slice(0, 120),
     message:
       `Card ${task.id}: ${task.title}. Run the skill \`start-ticket\` for ${task.id}, do the work of the card, ` +
-      "then the skill `finish-ticket`. This thread is unattended: ask the user nothing. When blocked, set the card " +
-      "to escalated with what you need, and stop. Never merge.",
+      "then the skill `finish-ticket`. The dispatcher already moved the card to doing with its lease comment: " +
+      "that lease is yours, not another thread's, so do not stop at step 2 of start-ticket; add your own comment " +
+      "that names this thread and the worktree. This thread is unattended: ask the user nothing. When blocked, " +
+      "set the card to escalated with what you need, and stop. Never merge.",
     skipped,
     swept,
   };
 }
 
 export function confirm(k, id, link, env = process.env, now = new Date()) {
-  k.tool("add_comment", { id, body: `Dispatcher: thread ${link} started ${now.toISOString()}.` });
+  const body = `Dispatcher: thread ${link} started ${now.toISOString()}.`;
+  try {
+    k.tool("add_comment", { id, body });
+  } catch {
+    k.tool("add_comment", { id, body }); // one more try; a second failure is the caller's
+  }
   log("confirm", "started", "thread launched", id, link, env, now);
 }
 
@@ -315,8 +358,20 @@ export function release(k, id, why, env = process.env, now = new Date()) {
 
 if (import.meta.main) {
   const [verb, ...args] = process.argv.slice(2);
-  const k = new Kanzo();
   const out = (v) => console.log(JSON.stringify(v, null, 2));
+  try {
+    const k = new Kanzo();
+    run(k, verb, args, out);
+  } catch (error) {
+    // The run happened and failed: one row says so, and the caller sees exit 1.
+    const message = error?.message ?? String(error);
+    log(verb ?? "none", "error", message, args[0] ?? "", "exit 1");
+    console.error(`dispatch ${verb}: ${message}`);
+    process.exit(1);
+  }
+}
+
+function run(k, verb, args, out) {
   switch (verb) {
     case "gate": {
       const g = gate(k);
