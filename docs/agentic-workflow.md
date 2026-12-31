@@ -394,16 +394,16 @@ The research and this design are the work of kantei#44. The build is one
 card per part, in todo. The dispatcher and the proposal rule come first,
 because they make the other parts safe to run.
 
-| Card      | Result                                                                     | Waits on |
-| --------- | -------------------------------------------------------------------------- | -------- |
-| kantei#47 | A dispatcher picks, leases and launches the next card (T3 scheduled task)  | #44      |
-| kantei#48 | A finding of an agent is a proposal (`human`) until the user accepts it    | #44      |
-| kantei#49 | The installed app writes its own rotating log in every start mode          |          |
-| kantei#50 | `main` is protected on GitHub (the user: PR and both checks required)      |          |
-| kantei#51 | The guard hook refuses a merge through the MCP tools too                   | #44      |
-| kantei#52 | One command starts the app on made-up data and walks every page            |          |
-| kantei#53 | A scout writes cards from facts: README against code, log digest, flaky CI | #48, #49 |
-| kantei#54 | A morning report tells what the agents did in the night                    | #47      |
+| Card      | Result                                                                                               | Waits on |
+| --------- | ---------------------------------------------------------------------------------------------------- | -------- |
+| kantei#47 | A dispatcher picks, leases and launches the next card (T3 scheduled task); built as skill `dispatch` | #44      |
+| kantei#48 | A finding of an agent is a proposal (`human`) until the user accepts it                              | #44      |
+| kantei#49 | The installed app writes its own rotating log in every start mode                                    |          |
+| kantei#50 | `main` is protected on GitHub (the user: PR and both checks required)                                |          |
+| kantei#51 | The guard hook refuses a merge through the MCP tools too                                             | #44      |
+| kantei#52 | One command starts the app on made-up data and walks every page                                      |          |
+| kantei#53 | A scout writes cards from facts: README against code, log digest, flaky CI                           | #48, #49 |
+| kantei#54 | A morning report tells what the agents did in the night                                              | #47      |
 
 The five findings of the scout's trial run (a pinned Rust version, the
 README table against its sections, `cargo --locked` in CI, tests for
