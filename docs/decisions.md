@@ -413,9 +413,9 @@ build. It is safe to run again.
 
 - **Each worktree builds in its own `target`.** A shared build folder
   (`CARGO_TARGET_DIR`) gave one worktree the other one's program. `sccache`
-  was tried and not kept: with a warm cache it saved a few seconds of a
-  one-minute build, because binaries, proc macros and incremental crates are
-  never cached.
+  was tried and not kept. With a warm cache it saved a few seconds of a
+  one-minute build: binaries, proc macros and incremental crates are never
+  cached.
 - **Ports.** The page takes the first free port from 1420
   ([`ports.ts`](../scripts/ports.ts)), and Vite prints the address.
   `bun run dev` ([`dev.ts`](../scripts/dev.ts)) tells Tauri the same port,
