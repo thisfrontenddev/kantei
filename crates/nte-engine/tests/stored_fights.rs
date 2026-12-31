@@ -219,19 +219,21 @@ fn what_an_old_fight_lacks_is_not_made_up() {
 
 /// The clock of damage per second is not a fact of the fight but a reading
 /// of its timeline: an old fight gets it when the app first lists it. With
-/// its first lines lost, the whole fight counts, and the end stays unknown.
+/// its first lines lost, the clock runs from the fight's start; its end is
+/// still the last hit, with the hide after it (the interface's return at
+/// 11 s, 1 s after the hit) kept apart.
 #[test]
 fn an_old_fight_gets_the_clock_of_its_rate_from_its_timeline() {
     let (summary, _) = opened("clock", &first());
     assert_eq!(summary["firstHitUs"], 10_000_000);
     assert_eq!(summary["pausedBeforeHitUs"], 0);
-    assert_eq!(summary["lastHitUs"], Value::Null);
-    assert_eq!(summary["pausedAfterHitUs"], 0);
+    assert_eq!(summary["lastHitUs"], 10_000_000);
+    assert_eq!(summary["pausedAfterHitUs"], 1_000_000);
     // A start that was kept stays; only the end is added.
     let (summary, _) = opened("end", &with_the_first_hit());
     assert_eq!(summary["firstHitUs"], 10_200_000);
     assert_eq!(summary["pausedBeforeHitUs"], 200_000);
-    assert_eq!(summary["lastHitUs"], Value::Null);
+    assert_eq!(summary["lastHitUs"], 10_000_000);
 }
 
 #[test]

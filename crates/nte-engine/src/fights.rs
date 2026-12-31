@@ -263,8 +263,8 @@ struct RateBounds {
     /// game had hidden its interface by then.
     first_hit_us: i64,
     paused_before_hit_us: i64,
-    /// Their last hit, and the hidden time after it. `None` when the first
-    /// hits are lost: the rate then runs to the fight's end.
+    /// Their last hit, and the hidden time after it. `None` when the
+    /// timeline holds no such hit: the rate then runs to the fight's end.
     last_hit_us: Option<i64>,
     paused_after_hit_us: i64,
 }
@@ -272,18 +272,24 @@ struct RateBounds {
 /// The bounds of the rate's clock in a record's timeline. `None` without a
 /// hit by one of the player's characters.
 fn rate_bounds(fight: &FightLog) -> Option<RateBounds> {
+    // The live count's own reading of a timeline, so the two cannot differ.
+    // It declines a timeline with its front dropped, as the first hit may
+    // be among the lost entries; the end of the timeline is whole, so the
+    // last hit and the hides after it are read all the same.
+    let mut counted = FightLog {
+        dropped: 0,
+        ..fight.clone()
+    };
+    counted.count_rate_from_entries();
     if fight.dropped > 0 && fight.hits > 0 {
-        // The first hits are lost: count the whole fight.
+        // The first hits are lost: count from the fight's start.
         return Some(RateBounds {
             first_hit_us: fight.started_at_us,
             paused_before_hit_us: 0,
-            last_hit_us: None,
-            paused_after_hit_us: 0,
+            last_hit_us: counted.last_hit_us,
+            paused_after_hit_us: counted.paused_after_hit_us,
         });
     }
-    // The live count's own reading of a timeline, so the two cannot differ.
-    let mut counted = fight.clone();
-    counted.count_rate_from_entries();
     Some(RateBounds {
         first_hit_us: counted.first_hit_us?,
         paused_before_hit_us: counted.paused_before_hit_us,
@@ -326,9 +332,11 @@ fn texts(fight: &FightLog) -> Result<(String, String), serde_json::Error> {
 
 /// Give the stored fights from before the end of the rate's clock was kept
 /// (`lastHitUs`) the bounds of that clock, from their timeline. Only what
-/// the summary lacks is filled in: the rest of it stays as it was stored. A
-/// record that cannot be read is left alone; the list counts it. Done once:
-/// a summary that has the field, `null` included, is not read again.
+/// the summary lacks is filled in: the rest of it stays as it was stored.
+/// Done once: a summary that has the field, `null` included, is not read
+/// again. A summary that cannot be read is left alone, and the list counts
+/// it. A timeline that cannot be read is left alone too, with a line in the
+/// log: the list shows such a fight with its old rate.
 pub(crate) fn complete_rates(store: &Store) -> Result<u32, EngineError> {
     let mut completed = 0;
     for row in store.fights(usize::MAX)? {
@@ -341,8 +349,16 @@ pub(crate) fn complete_rates(store: &Store) -> Result<u32, EngineError> {
         let Some((_, entries)) = store.fight(row.id)? else {
             continue;
         };
-        let Ok(fight) = record(&row.summary, &entries) else {
-            continue;
+        let fight = match record(&row.summary, &entries) {
+            Ok(fight) => fight,
+            Err(error) => {
+                tracing::warn!(
+                    id = row.id,
+                    "the rate of a stored fight keeps running to its end: {}",
+                    unreadable(&error)
+                );
+                continue;
+            }
         };
         let bounds = rate_bounds(&fight);
         if summary.get("firstHitUs").is_none_or(Value::is_null) {
@@ -1335,16 +1351,28 @@ mod tests {
             bounds(|log| log["entries"] = Vec::<Value>::new().into()),
             None
         );
-        // The front of a very long fight is lost: the whole fight counts.
+        // The front of a very long fight is lost: the clock runs from the
+        // fight's start. Its end is still read, since the end of the
+        // timeline is whole.
         let cut = bounds(|log| log["dropped"] = 3.into());
         assert_eq!(
             cut,
             Some(RateBounds {
                 first_hit_us: 10 * SECOND,
                 paused_before_hit_us: 0,
-                last_hit_us: None,
+                last_hit_us: Some(13 * SECOND),
                 paused_after_hit_us: 0,
             })
+        );
+        // And the hides after the last hit with it: moved to 11 s, the hide
+        // of 12 to 13 s comes after it.
+        let cut_early = bounds(|log| {
+            log["dropped"] = 3.into();
+            log["entries"][6]["atUs"] = (NOON + 11 * SECOND).into();
+        });
+        assert_eq!(
+            cut_early.map(|bounds| (bounds.last_hit_us, bounds.paused_after_hit_us)),
+            Some((Some(11 * SECOND), SECOND))
         );
     }
 
@@ -1398,6 +1426,31 @@ mod tests {
             directory.engine().fights(10, Some(&list.revision)).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn a_fight_whose_timeline_cannot_be_read_keeps_its_old_rate() {
+        let directory = TempDir::new("complete-bad");
+        let mut summary = old_log();
+        summary.as_object_mut().unwrap().remove("entries");
+        summary["startedAtUs"] = (NOON + 86_400 * SECOND).into();
+        let [first, bad, last] =
+            with_a_bad_one(&directory, &summary.to_string(), r#"[{"kind":"dance"}]"#);
+        let engine = directory.engine();
+        let list = engine.fights(10, None).unwrap().unwrap();
+        assert_eq!((list.fights.len(), list.unreadable), (3, 0));
+        // The others got the end of their clock; this one is as it was.
+        let fight = |id| list.fights.iter().find(|fight| fight.id == id).unwrap();
+        assert_eq!(fight(first).fight.last_hit_us, Some(NOON + 13 * SECOND));
+        // Its hits come before its start, two days later: counted from it.
+        assert_eq!(
+            fight(last).fight.last_hit_us,
+            Some(NOON + 2 * 86_400 * SECOND)
+        );
+        assert_eq!(fight(bad).fight.last_hit_us, None);
+        let (row, entries) = directory.store().fight(bad).unwrap().unwrap();
+        assert_eq!(row.summary, summary.to_string());
+        assert_eq!(entries, r#"[{"kind":"dance"}]"#);
     }
 
     #[test]
