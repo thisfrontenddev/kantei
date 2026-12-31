@@ -1,6 +1,7 @@
 {
   "name": "kantei",
   "private": true,
+  "type": "module",
   "workspaces": [
     "apps/*"
   ],

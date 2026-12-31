@@ -31,7 +31,9 @@ say that date when you report something about real data.
 - In a session of the Claude desktop app, `%APPDATA%` can be a private, old
   copy. If the newest fight is older than the user's last one, run the script
   in the user's Terminal panel instead.
-- Each worktree has its own `data/test`.
+- All worktrees share one copy: `data/test` in a worktree is a link to the
+  main checkout's `data/test`, made when it is missing. A refresh from any
+  worktree refreshes it for all. One test app at a time can have it open.
 
 Automatic tests and committed files never use this copy: they use made-up data
 (`SEEDS` in `apps/desktop/src/lib/mockFights.ts`).

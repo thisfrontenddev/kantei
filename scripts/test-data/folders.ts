@@ -11,7 +11,10 @@ export const DATABASE = "companion.sqlite";
 /** The root of this checkout. */
 export const ROOT = resolve(import.meta.dir, "../..");
 
-/** `data/test` of this checkout; git ignores all of `data`. In a worktree it leads to the main checkout's (see `shareTestData`). */
+/**
+ * `data/test` of this checkout; git ignores all of `data`. In a worktree it
+ * leads to the main checkout's (see `shareTestData`).
+ */
 export const TEST_DATA = join(ROOT, "data", "test");
 
 /**

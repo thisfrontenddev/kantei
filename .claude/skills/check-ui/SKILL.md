@@ -9,7 +9,8 @@ Read `apps/desktop/DESIGN.md` first: it holds the colors, the fonts, the
 32px margin and the rules below in full.
 
 1. **Start the preview:** the `web-preview` entry of `.claude/launch.json`
-   (`bun run web:dev`, port 1420). All data there is made up. The address
+   (`bun run web:dev`). Vite prints the address: port 1420, or the next free
+   one when another worktree has it. All data there is made up. The address
    chooses the set of fights: `/?seed=empty`, `quiet` (no damage), `short`,
    `long`, `crowd` (over fifty enemies), `gaps` (missing values); without it,
    one of each kind.

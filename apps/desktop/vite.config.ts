@@ -1,7 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
-import { devPort } from "../../scripts/ports";
+import { devPort } from "../../scripts/ports.ts";
 
 export default defineConfig(async () => ({
   plugins: [react(), tailwindcss()],

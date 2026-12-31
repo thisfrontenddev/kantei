@@ -1,15 +1,23 @@
 // `bun run dev`: the desktop app with hot reload, on a port of its own, so
 // that several worktrees can run at the same time. The page takes the first
 // free port from 1420 (scripts/ports.ts) and Tauri is told the same one.
+// What follows `--` goes to the app: `bun run dev -- --test-data <folder>`.
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 import { devPort } from "./ports";
 
 const ROOT = resolve(import.meta.dir, "..");
 
 const port = await devPort();
+// `bun run dev -- <args>` gives this script the arguments. Tauri gives what
+// follows one `--` to cargo, and what follows a second one to the app, which
+// it starts in apps/desktop/src-tauri: a path to a folder or file that is
+// written from here is made absolute, so that it still leads there.
+const forApp = process.argv
+  .slice(2)
+  .map((arg) => (!isAbsolute(arg) && !arg.startsWith("-") && existsSync(arg) ? resolve(arg) : arg));
 // Tauri merges this file into tauri.conf.json. A file, not a JSON argument:
 // quotation marks do not survive every shell on Windows.
 const config = join(ROOT, "target", "dev-url.json");
@@ -19,7 +27,16 @@ console.log(`The page is on http://localhost:${port}`);
 
 const done = spawnSync(
   "bun",
-  ["run", "--cwd", join(ROOT, "apps/desktop"), "tauri", "dev", "--config", config],
+  [
+    "run",
+    "--cwd",
+    join(ROOT, "apps/desktop"),
+    "tauri",
+    "dev",
+    "--config",
+    config,
+    ...(forApp.length > 0 ? ["--", "--", ...forApp] : []),
+  ],
   {
     cwd: ROOT,
     stdio: "inherit",
