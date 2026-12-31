@@ -17,7 +17,8 @@
 //! taken from the stored record: the key presses, and when the game hid its
 //! interface. A hit's Critical, Break bar, element and effect data stay
 //! when the new reading lacks them. A reading that finds fewer hits than
-//! are stored, or less of that data, is turned down (see [`merge`]).
+//! are stored, or none for a stored hit with that data, is turned down
+//! (see [`merge`]).
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -971,25 +972,27 @@ impl Known {
         }
     }
 
-    /// Which of the kinds of data the hit has, in the order of [`KINDS`].
-    fn counts(&self) -> [u32; 4] {
+    /// The first kind of data the hit has, as a reason names it; `None`
+    /// when it has none.
+    fn kind(&self) -> Option<&'static str> {
         [
-            u32::from(self.critical.is_some()),
-            u32::from(self.break_bar.is_some()),
-            u32::from(self.element.is_some()),
-            u32::from(self.effect.is_some()),
+            (self.critical.is_some(), "Critical"),
+            (self.break_bar.is_some(), "Break bar"),
+            (self.element.is_some(), "element"),
+            (self.effect.is_some(), "effect"),
         ]
+        .into_iter()
+        .find_map(|(has, kind)| has.then_some(kind))
     }
 }
-
-/// The kinds of data a stored hit can have, as the reasons name them.
-const KINDS: [&str; 4] = ["Critical", "Break bar", "element", "effect"];
 
 /// Give the hits of `new` the Critical, Break bar, element and effect data
 /// that the same hits of `old` have and the new reading did not give. A hit
 /// is the same when it was reported at the same time with the same damage:
-/// names can change between readings. Returns how many hits took something.
-fn keep_known(old: &FightLog, new: &mut FightLog) -> u32 {
+/// names can change between readings. Returns how many hits took something,
+/// or the reason the reading is turned down: a stored hit with such data
+/// that the new reading has no hit for.
+fn keep_known(old: &FightLog, new: &mut FightLog) -> Result<u32, String> {
     let mut stored: HashMap<(i64, i64), Vec<Known>> = HashMap::new();
     for entry in &old.entries {
         if let What::Hit { damage, .. } = &entry.what {
@@ -1001,6 +1004,22 @@ fn keep_known(old: &FightLog, new: &mut FightLog) -> u32 {
             }
         }
     }
+    // What a hit took from the Break bar goes to the last hit of its answer.
+    // A reading that gives the same loss to another hit must not get it
+    // twice: a bar the new reading already has is not restored.
+    let bars: Vec<BreakBar> = new
+        .entries
+        .iter()
+        .filter_map(|entry| match &entry.what {
+            What::Hit { break_bar, .. } => *break_bar,
+            _ => None,
+        })
+        .collect();
+    let same_loss = |bar: &BreakBar| {
+        bars.iter().any(|known| {
+            known.left == bar.left && known.max == bar.max && known.emptied == bar.emptied
+        })
+    };
     let mut kept = 0;
     for entry in &mut new.entries {
         let What::Hit {
@@ -1032,7 +1051,7 @@ fn keep_known(old: &FightLog, new: &mut FightLog) -> u32 {
             *element = same.element;
             took = true;
         }
-        if break_bar.is_none() && same.break_bar.is_some() {
+        if break_bar.is_none() && same.break_bar.is_some_and(|bar| !same_loss(&bar)) {
             *break_bar = same.break_bar;
             took = true;
         }
@@ -1046,21 +1065,24 @@ fn keep_known(old: &FightLog, new: &mut FightLog) -> u32 {
         }
         kept += u32::from(took);
     }
-    kept
-}
-
-/// How many hits of a record have each kind of data, in the order of
-/// [`KINDS`].
-fn known_counts(fight: &FightLog) -> [u32; 4] {
-    let mut counts = [0; 4];
-    for entry in &fight.entries {
-        if let Some(known) = Known::of(&entry.what) {
-            for (count, one) in counts.iter_mut().zip(known.counts()) {
-                *count += one;
-            }
-        }
+    // A stored hit that no hit of the new reading answers to would lose
+    // its data with the record.
+    let mut unmatched: Vec<(i64, &'static str)> = stored
+        .iter()
+        .flat_map(|((at_us, _), known)| {
+            known
+                .iter()
+                .filter_map(|known| Some((*at_us, known.kind()?)))
+        })
+        .collect();
+    unmatched.sort_unstable();
+    match unmatched.first() {
+        Some((at_us, kind)) => Err(format!(
+            "the capture now gives no hit for the stored one at {:.3} s with {kind} data",
+            (at_us - old.started_at_us) as f64 / 1e6
+        )),
+        None => Ok(kept),
     }
-    counts
 }
 
 /// Complete a new reading of a fight with what only the live run knows.
@@ -1069,9 +1091,9 @@ fn known_counts(fight: &FightLog) -> [u32; 4] {
 /// some are, is turned down: the decoders follow the current game version,
 /// and a capture of an older one may no longer be read in full. For the
 /// same reason the Critical, Break bar, element and effect data of a stored
-/// hit stay when the new reading of that hit lacks them ([`keep_known`]),
-/// and a reading that still has less of that data is turned down. Returns
-/// the record and how many hits kept stored data.
+/// hit stay when the new reading of that hit lacks them, and a reading with
+/// no hit for a stored one that has such data is turned down
+/// ([`keep_known`]). Returns the record and how many hits kept stored data.
 fn merge(old: &FightLog, mut new: FightLog) -> Result<(FightLog, u32), String> {
     let is_hit = |what: &What| matches!(what, What::Hit { .. });
     let is_skill = |what: &What| matches!(what, What::Skill { .. });
@@ -1084,18 +1106,7 @@ fn merge(old: &FightLog, mut new: FightLog) -> Result<(FightLog, u32), String> {
     if count(old, is_skill) > 0 && count(&new, is_skill) == 0 {
         return Err("the capture now gives no skill calls where some are stored".to_owned());
     }
-    let kept = keep_known(old, &mut new);
-    for ((had, found), kind) in known_counts(old)
-        .into_iter()
-        .zip(known_counts(&new))
-        .zip(KINDS)
-    {
-        if found < had {
-            return Err(format!(
-                "the capture now gives {found} hits with {kind} data where {had} are stored"
-            ));
-        }
-    }
+    let kept = keep_known(old, &mut new)?;
     for entry in &old.entries {
         if let What::Input { .. } = entry.what {
             new.insert(entry.clone());
@@ -2035,6 +2046,73 @@ mod tests {
     }
 
     #[test]
+    fn a_break_bar_loss_the_reading_gives_another_hit_is_not_restored() {
+        let bar = BreakBar {
+            taken: Some(10.0),
+            hits: 1,
+            left: 60.0,
+            max: Some(70.0),
+            emptied: false,
+        };
+        let hit = |at_us: i64, damage: i64, break_bar: Option<BreakBar>| Entry {
+            at_us,
+            what: What::Hit {
+                attacker: "Zankou".to_owned(),
+                reported_by: None,
+                target: "enemy 1".to_owned(),
+                damage,
+                effect: None,
+                ability: None,
+                element: None,
+                dealt_by: None,
+                after: None,
+                defeated: false,
+                by_player: true,
+                critical: Some(true),
+                break_bar,
+            },
+        };
+        let log = |entries: Vec<Entry>| FightLog {
+            index: 1,
+            started_at_us: NOON,
+            ended_at_us: Some(NOON + SECOND),
+            place: None,
+            hits: 2,
+            damage: 300,
+            dealt: Vec::new(),
+            paused_us: 0,
+            paused_since_us: None,
+            video: None,
+            first_hit_us: None,
+            last_hit_us: None,
+            paused_before_hit_us: 0,
+            paused_after_hit_us: 0,
+            hides: Vec::new(),
+            entries,
+            dropped: 0,
+        };
+        // Stored, the loss went to the first hit; the reading gives it to
+        // the second.
+        let old = log(vec![hit(NOON, 100, Some(bar)), hit(NOON + 1, 200, None)]);
+        let mut new = log(vec![hit(NOON, 100, None), hit(NOON + 1, 200, Some(bar))]);
+        assert_eq!(keep_known(&old, &mut new), Ok(0));
+        let bars: Vec<Option<BreakBar>> = new
+            .entries
+            .iter()
+            .map(|entry| match &entry.what {
+                What::Hit { break_bar, .. } => *break_bar,
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bars, [None, Some(bar)]);
+
+        // Another loss, with other values, is restored.
+        let other = BreakBar { left: 20.0, ..bar };
+        let mut new = log(vec![hit(NOON, 100, None), hit(NOON + 1, 200, Some(other))]);
+        assert_eq!(keep_known(&old, &mut new), Ok(1));
+    }
+
+    #[test]
     fn a_fight_read_again_never_loses_the_data_its_hits_have() {
         let directory = TempDir::new("keeps-data");
         let store = directory.store();
@@ -2134,11 +2212,22 @@ mod tests {
     }
 
     #[test]
-    fn a_reading_with_less_data_for_another_hit_is_turned_down() {
+    fn a_reading_with_no_hit_for_a_stored_one_with_data_is_turned_down() {
         let directory = TempDir::new("less-data");
         let store = directory.store();
         let pcap = directory.0.join("session.pcap");
-        session().write(&pcap);
+        // The capture gives more hits than are stored, and one of the new
+        // ones has a calculation: as many hits with Critical data as before.
+        let mut capture = session();
+        capture.hit_with(
+            NOON + 12 * SECOND,
+            1,
+            800,
+            Some(BRANCH),
+            false,
+            Some((2.0, 3)),
+        );
+        capture.write(&pcap);
         store.create_session(NOON, &pcap.to_string_lossy()).unwrap();
         // The stored second hit has other damage than the capture gives:
         // its Critical data cannot be carried over.
@@ -2153,7 +2242,7 @@ mod tests {
         assert_eq!(report.read, []);
         assert_eq!(
             report.failed[0].reason,
-            "the capture now gives 1 hits with Critical data where 2 are stored"
+            "the capture now gives no hit for the stored one at 3.000 s with Critical data"
         );
         assert_eq!(engine.fights(1, None).unwrap().unwrap(), before);
     }

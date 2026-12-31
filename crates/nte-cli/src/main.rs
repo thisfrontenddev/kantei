@@ -2077,6 +2077,7 @@ fn fight_log(
         for one in &report.read {
             let kept = match one.kept {
                 0 => String::new(),
+                1 => ", 1 hit kept stored data".to_owned(),
                 kept => format!(", {kept} hits kept stored data"),
             };
             println!(

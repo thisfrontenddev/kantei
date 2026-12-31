@@ -522,7 +522,7 @@ export function FightPicker() {
               {rereading ? "Reading captures…" : "Read all again from captures"}
             </button>
             {reread?.id === null && (
-              <p role="status" className="min-w-0 truncate">
+              <p role="status" className="min-w-0">
                 {rereadAllText(reread.report)}
               </p>
             )}

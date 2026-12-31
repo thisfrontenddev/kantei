@@ -1509,8 +1509,11 @@ already stored can be read again from the captures they were seen in: "Read
 again" for one, "Read all again from captures" under the list,
 or `nte log --reread`. Hits, skill calls, names and totals are worked out
 anew. Key presses and the times the game hid its interface are kept: only
-the live run knew those. A fight stays as it was when its capture is gone,
-or when the new reading finds fewer hits than are stored.
+the live run knew those. A hit keeps its stored Critical, Break bar, element
+and effect data when the new reading does not give them, and the result says
+how many hits did. A fight stays as it was when its capture is gone, when the
+new reading finds fewer hits than are stored, or when it has no hit for a
+stored one with such data.
 
 #### Checked
 
