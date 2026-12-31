@@ -15,8 +15,10 @@
 //! traffic, and its hits and skill calls go into a new [`CombatLog`] between
 //! the fight's stored start and end. Two things only the live run knows are
 //! taken from the stored record: the key presses, and when the game hid its
-//! interface. A reading that finds fewer hits than are stored is turned
-//! down (see [`merge`]).
+//! interface. A hit's Critical, Break bar, element and effect data stay
+//! when the new reading lacks them. A reading that finds fewer hits than
+//! are stored, or none for a stored hit with that data, is turned down
+//! (see [`merge`]).
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -30,6 +32,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::break_bar::BreakBar;
 use crate::calls::read_udp;
 use crate::clock;
 use crate::combat::{Fight, FightStart};
@@ -237,6 +240,9 @@ pub struct Reread {
     pub hits_after: u32,
     pub damage_before: i64,
     pub damage_after: i64,
+    /// Hits whose Critical, Break bar, element or effect data the new
+    /// reading did not give: they kept the stored data.
+    pub kept: u32,
 }
 
 /// A fight that could not be read again; its record is as it was.
@@ -932,12 +938,163 @@ fn count(fight: &FightLog, kind: fn(&What) -> bool) -> usize {
         .count()
 }
 
+/// What a stored hit knows that a new reading of it may not: read by the
+/// decoders of the time, which could know what the current ones do not.
+struct Known {
+    critical: Option<bool>,
+    element: Option<u32>,
+    break_bar: Option<BreakBar>,
+    effect: Option<String>,
+    ability: Option<String>,
+    dealt_by: Option<String>,
+}
+
+impl Known {
+    fn of(what: &What) -> Option<Self> {
+        match what {
+            What::Hit {
+                critical,
+                element,
+                break_bar,
+                effect,
+                ability,
+                dealt_by,
+                ..
+            } => Some(Self {
+                critical: *critical,
+                element: *element,
+                break_bar: *break_bar,
+                effect: effect.clone(),
+                ability: ability.clone(),
+                dealt_by: dealt_by.clone(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The first kind of data the hit has, as a reason names it; `None`
+    /// when it has none.
+    fn kind(&self) -> Option<&'static str> {
+        [
+            (self.critical.is_some(), "Critical"),
+            (self.break_bar.is_some(), "Break bar"),
+            (self.element.is_some(), "element"),
+            (self.effect.is_some(), "effect"),
+        ]
+        .into_iter()
+        .find_map(|(has, kind)| has.then_some(kind))
+    }
+}
+
+/// Give the hits of `new` the Critical, Break bar, element and effect data
+/// that the same hits of `old` have and the new reading did not give. A hit
+/// is the same when it was reported at the same time with the same damage:
+/// names can change between readings. Returns how many hits took something,
+/// or the reason the reading is turned down: a stored hit with such data
+/// that the new reading has no hit for.
+fn keep_known(old: &FightLog, new: &mut FightLog) -> Result<u32, String> {
+    let mut stored: HashMap<(i64, i64), Vec<Known>> = HashMap::new();
+    for entry in &old.entries {
+        if let What::Hit { damage, .. } = &entry.what {
+            if let Some(known) = Known::of(&entry.what) {
+                stored
+                    .entry((entry.at_us, *damage))
+                    .or_default()
+                    .push(known);
+            }
+        }
+    }
+    // What a hit took from the Break bar goes to the last hit of its answer.
+    // A reading that gives the same loss to another hit must not get it
+    // twice: a bar the new reading already has is not restored.
+    let bars: Vec<BreakBar> = new
+        .entries
+        .iter()
+        .filter_map(|entry| match &entry.what {
+            What::Hit { break_bar, .. } => *break_bar,
+            _ => None,
+        })
+        .collect();
+    let same_loss = |bar: &BreakBar| {
+        bars.iter().any(|known| {
+            known.left == bar.left && known.max == bar.max && known.emptied == bar.emptied
+        })
+    };
+    let mut kept = 0;
+    for entry in &mut new.entries {
+        let What::Hit {
+            damage,
+            critical,
+            element,
+            break_bar,
+            effect,
+            ability,
+            dealt_by,
+            ..
+        } = &mut entry.what
+        else {
+            continue;
+        };
+        let Some(same) = stored
+            .get_mut(&(entry.at_us, *damage))
+            .filter(|known| !known.is_empty())
+            .map(|known| known.remove(0))
+        else {
+            continue;
+        };
+        let mut took = false;
+        if critical.is_none() && same.critical.is_some() {
+            *critical = same.critical;
+            took = true;
+        }
+        if element.is_none() && same.element.is_some() {
+            *element = same.element;
+            took = true;
+        }
+        if break_bar.is_none() && same.break_bar.is_some_and(|bar| !same_loss(&bar)) {
+            *break_bar = same.break_bar;
+            took = true;
+        }
+        // The ability is the effect's, and the damage is called by the
+        // effect before the section: both go with it.
+        if effect.is_none() && same.effect.is_some() {
+            *effect = same.effect;
+            *ability = same.ability.or_else(|| ability.take());
+            *dealt_by = same.dealt_by.or_else(|| dealt_by.take());
+            took = true;
+        }
+        kept += u32::from(took);
+    }
+    // A stored hit that no hit of the new reading answers to would lose
+    // its data with the record.
+    let mut unmatched: Vec<(i64, &'static str)> = stored
+        .iter()
+        .flat_map(|((at_us, _), known)| {
+            known
+                .iter()
+                .filter_map(|known| Some((*at_us, known.kind()?)))
+        })
+        .collect();
+    unmatched.sort_unstable();
+    match unmatched.first() {
+        Some((at_us, kind)) => Err(format!(
+            "the capture now gives no hit for the stored one at {:.3} s with {kind} data",
+            (at_us - old.started_at_us) as f64 / 1e6
+        )),
+        None => Ok(kept),
+    }
+}
+
 /// Complete a new reading of a fight with what only the live run knows.
 ///
 /// A reading that finds fewer hits than are stored, or no skill call where
 /// some are, is turned down: the decoders follow the current game version,
-/// and a capture of an older one may no longer be read in full.
-fn merge(old: &FightLog, mut new: FightLog) -> Result<FightLog, String> {
+/// and a capture of an older one may no longer be read in full. For the
+/// same reason the Critical, Break bar, element and effect data of a stored
+/// hit stay when the new reading of that hit lacks them, and a reading with
+/// no hit for a stored one that has such data is turned down
+/// ([`keep_known`]). Returns the record and how many hits kept stored data.
+fn merge(old: &FightLog, mut new: FightLog) -> Result<(FightLog, u32), String> {
     let is_hit = |what: &What| matches!(what, What::Hit { .. });
     let is_skill = |what: &What| matches!(what, What::Skill { .. });
     let (had, found) = (count(old, is_hit), count(&new, is_hit));
@@ -949,6 +1106,7 @@ fn merge(old: &FightLog, mut new: FightLog) -> Result<FightLog, String> {
     if count(old, is_skill) > 0 && count(&new, is_skill) == 0 {
         return Err("the capture now gives no skill calls where some are stored".to_owned());
     }
+    let kept = keep_known(old, &mut new)?;
     for entry in &old.entries {
         if let What::Input { .. } = entry.what {
             new.insert(entry.clone());
@@ -958,7 +1116,7 @@ fn merge(old: &FightLog, mut new: FightLog) -> Result<FightLog, String> {
     new.ended_at_us = old.ended_at_us;
     new.place = new.place.or_else(|| old.place.clone());
     new.video.clone_from(&old.video);
-    Ok(new)
+    Ok((new, kept))
 }
 
 /// Read stored fights again from their captures: the one named, or all.
@@ -1014,7 +1172,7 @@ pub(crate) fn reread(
                 .map_err(|error| format!("its capture could not be read: {error}")),
             None => Err("the capture it was seen in is not known".to_owned()),
         };
-        let results: Vec<Result<FightLog, String>> = match &reading {
+        let results: Vec<Result<(FightLog, u32), String>> = match &reading {
             Err(reason) => olds.iter().map(|_| Err(reason.clone())).collect(),
             Ok(reading) => {
                 let fights: Vec<&FightLog> = olds.iter().map(|old| &old.fight).collect();
@@ -1035,7 +1193,7 @@ pub(crate) fn reread(
         for (old, result) in olds.iter().zip(results) {
             let started_at_us = old.fight.started_at_us;
             match result {
-                Ok(new) => {
+                Ok((new, kept)) => {
                     let (summary, entries) = texts(&new).map_err(json_error)?;
                     store.replace_fight(old.id, session, &summary, &entries, clock::now_us())?;
                     report.read.push(Reread {
@@ -1045,6 +1203,7 @@ pub(crate) fn reread(
                         hits_after: new.hits,
                         damage_before: old.fight.damage,
                         damage_after: new.damage,
+                        kept,
                     });
                 }
                 Err(reason) => report.failed.push(NotReread {
@@ -1153,18 +1312,32 @@ mod tests {
         }
 
         /// Zankou hits a monster, reported at `at_us` and answered 50 ms
-        /// later.
+        /// later. The report names the effect, and has no calculation.
         fn hit(&mut self, at_us: i64, member: i32, damage: i32, effect: u32, defeated: bool) {
+            self.hit_with(at_us, member, damage, Some(effect), defeated, None);
+        }
+
+        /// A hit whose report says what the test wants: the effect or none,
+        /// and a calculation with its critical factor and element, or none.
+        fn hit_with(
+            &mut self,
+            at_us: i64,
+            member: i32,
+            damage: i32,
+            effect: Option<u32>,
+            defeated: bool,
+            calculation: Option<(f32, u32)>,
+        ) {
             self.request += 1;
             let (report, bits) = synth_report(&HitReport {
                 request: self.request,
-                effects: vec![effect],
+                effects: effect.into_iter().collect(),
                 claims: vec![Claim {
                     damage: damage as f32,
                     health_before: 9_000.0,
                     max_health: 9_000.0,
-                    critical_factor: None,
-                    element: None,
+                    critical_factor: calculation.map(|(factor, _)| factor),
+                    element: calculation.map(|(_, element)| element),
                 }],
             });
             let block = synth_call_block(256, &[(101, &report, bits)]);
@@ -1833,5 +2006,244 @@ mod tests {
         assert!(report.failed[1]
             .reason
             .starts_with("its capture could not be read"));
+    }
+
+    /// The first fight as a build that read the calculations stored it: the
+    /// two hits with their Critical, element, effect and Break bar data.
+    fn rich_log() -> Value {
+        let mut log = old_log();
+        let bar = |left: f32, emptied: bool| {
+            serde_json::json!({ "taken": 10.0, "hits": 1, "left": left, "max": 70.0,
+                                "emptied": emptied })
+        };
+        let hits = [
+            (2, true, 3, bar(60.0, false)),
+            (6, false, 3, bar(0.0, true)),
+        ];
+        for (index, critical, element, bar) in hits {
+            let entry = &mut log["entries"][index];
+            entry["critical"] = critical.into();
+            entry["element"] = element.into();
+            entry["effect"] = "GE_Player_Zankou_Branch1_Damage".into();
+            entry["ability"] = "GA_Zankou_Melee".into();
+            entry["dealtBy"] = "Flickering Shadow".into();
+            entry["breakBar"] = bar;
+        }
+        log
+    }
+
+    /// The hit entries of a stored fight, as JSON, oldest first.
+    fn hit_entries(engine: &Engine, id: i64) -> Vec<Value> {
+        let detail = engine.fight(id).unwrap();
+        serde_json::to_value(&detail.entries)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["kind"] == "hit")
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn a_break_bar_loss_the_reading_gives_another_hit_is_not_restored() {
+        let bar = BreakBar {
+            taken: Some(10.0),
+            hits: 1,
+            left: 60.0,
+            max: Some(70.0),
+            emptied: false,
+        };
+        let hit = |at_us: i64, damage: i64, break_bar: Option<BreakBar>| Entry {
+            at_us,
+            what: What::Hit {
+                attacker: "Zankou".to_owned(),
+                reported_by: None,
+                target: "enemy 1".to_owned(),
+                damage,
+                effect: None,
+                ability: None,
+                element: None,
+                dealt_by: None,
+                after: None,
+                defeated: false,
+                by_player: true,
+                critical: Some(true),
+                break_bar,
+            },
+        };
+        let log = |entries: Vec<Entry>| FightLog {
+            index: 1,
+            started_at_us: NOON,
+            ended_at_us: Some(NOON + SECOND),
+            place: None,
+            hits: 2,
+            damage: 300,
+            dealt: Vec::new(),
+            paused_us: 0,
+            paused_since_us: None,
+            video: None,
+            first_hit_us: None,
+            last_hit_us: None,
+            paused_before_hit_us: 0,
+            paused_after_hit_us: 0,
+            hides: Vec::new(),
+            entries,
+            dropped: 0,
+        };
+        // Stored, the loss went to the first hit; the reading gives it to
+        // the second.
+        let old = log(vec![hit(NOON, 100, Some(bar)), hit(NOON + 1, 200, None)]);
+        let mut new = log(vec![hit(NOON, 100, None), hit(NOON + 1, 200, Some(bar))]);
+        assert_eq!(keep_known(&old, &mut new), Ok(0));
+        let bars: Vec<Option<BreakBar>> = new
+            .entries
+            .iter()
+            .map(|entry| match &entry.what {
+                What::Hit { break_bar, .. } => *break_bar,
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bars, [None, Some(bar)]);
+
+        // Another loss, with other values, is restored.
+        let other = BreakBar { left: 20.0, ..bar };
+        let mut new = log(vec![hit(NOON, 100, None), hit(NOON + 1, 200, Some(other))]);
+        assert_eq!(keep_known(&old, &mut new), Ok(1));
+    }
+
+    #[test]
+    fn a_fight_read_again_never_loses_the_data_its_hits_have() {
+        let directory = TempDir::new("keeps-data");
+        let store = directory.store();
+        // The capture, read by the decoders of today, gives the same hits
+        // without a calculation, and the second one without its effect.
+        let pcap = directory.0.join("session.pcap");
+        let mut capture = Capture::new();
+        capture.hit(NOON + 2 * SECOND, 5, 40, BRANCH, false);
+        capture.skill(NOON + 9 * SECOND, "Branch1");
+        capture.hit(NOON + 10 * SECOND, 1, 2_000, BRANCH, false);
+        capture.hit(NOON + 11 * SECOND, 2, 700, BRANCH, true);
+        capture.hit_with(NOON + 13 * SECOND, 1, 3_000, None, false, None);
+        capture.write(&pcap);
+        store.create_session(NOON, &pcap.to_string_lossy()).unwrap();
+        write_log(&directory, "fight-20261227-120010.log.json", &rich_log());
+
+        let engine = directory.engine();
+        let id = engine.fights(1, None).unwrap().unwrap().fights[0].id;
+        let report = engine.reread_fights(Some(id)).unwrap();
+        assert_eq!(report.failed, []);
+        assert_eq!(
+            (report.read[0].hits_before, report.read[0].hits_after),
+            (2, 3)
+        );
+        assert_eq!(report.read[0].kept, 2);
+
+        let hits = hit_entries(&engine, id);
+        assert_eq!(hits.len(), 3);
+        let first = &hits[0];
+        assert_eq!(first["damage"], 2_000);
+        assert_eq!(first["critical"], true);
+        assert_eq!(first["element"], 3);
+        assert_eq!(first["effect"], "GE_Player_Zankou_Branch1_Damage");
+        assert_eq!(first["breakBar"]["left"], 60.0);
+        // The hit the capture does not know is the first reading's, without
+        // its Critical or Break bar data.
+        assert_eq!(hits[1]["damage"], 700);
+        assert!(hits[1].get("critical").is_none());
+        assert!(hits[1].get("breakBar").is_none());
+        let third = &hits[2];
+        assert_eq!(third["damage"], 3_000);
+        assert_eq!(third["critical"], false);
+        assert_eq!(third["element"], 3);
+        assert_eq!(third["effect"], "GE_Player_Zankou_Branch1_Damage");
+        assert_eq!(third["ability"], "GA_Zankou_Melee");
+        assert_eq!(third["dealtBy"], "Flickering Shadow");
+        assert_eq!(third["breakBar"]["emptied"], true);
+
+        // Once more: the capture still gives less, the record stays the same.
+        let report = engine.reread_fights(Some(id)).unwrap();
+        assert_eq!(report.read[0].kept, 2);
+        assert_eq!(hit_entries(&engine, id), hits);
+    }
+
+    #[test]
+    fn reading_again_adds_the_data_a_record_lacks() {
+        let directory = TempDir::new("adds-data");
+        let store = directory.store();
+        let pcap = directory.0.join("session.pcap");
+        let mut capture = Capture::new();
+        capture.skill(NOON + 9 * SECOND, "Branch1");
+        capture.hit_with(
+            NOON + 10 * SECOND,
+            1,
+            2_000,
+            Some(BRANCH),
+            false,
+            Some((2.0, 3)),
+        );
+        capture.hit_with(
+            NOON + 13 * SECOND,
+            1,
+            3_000,
+            Some(BRANCH),
+            false,
+            Some((1.0, 3)),
+        );
+        capture.write(&pcap);
+        store.create_session(NOON, &pcap.to_string_lossy()).unwrap();
+        write_log(&directory, "fight-20261227-120010.log.json", &old_log());
+
+        let engine = directory.engine();
+        let id = engine.fights(1, None).unwrap().unwrap().fights[0].id;
+        let report = engine.reread_fights(Some(id)).unwrap();
+        assert_eq!(report.failed, []);
+        assert_eq!(report.read[0].kept, 0);
+        let hits = hit_entries(&engine, id);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(
+            (&hits[0]["critical"], &hits[0]["element"]),
+            (&true.into(), &3.into())
+        );
+        assert_eq!(
+            (&hits[1]["critical"], &hits[1]["element"]),
+            (&false.into(), &3.into())
+        );
+    }
+
+    #[test]
+    fn a_reading_with_no_hit_for_a_stored_one_with_data_is_turned_down() {
+        let directory = TempDir::new("less-data");
+        let store = directory.store();
+        let pcap = directory.0.join("session.pcap");
+        // The capture gives more hits than are stored, and one of the new
+        // ones has a calculation: as many hits with Critical data as before.
+        let mut capture = session();
+        capture.hit_with(
+            NOON + 12 * SECOND,
+            1,
+            800,
+            Some(BRANCH),
+            false,
+            Some((2.0, 3)),
+        );
+        capture.write(&pcap);
+        store.create_session(NOON, &pcap.to_string_lossy()).unwrap();
+        // The stored second hit has other damage than the capture gives:
+        // its Critical data cannot be carried over.
+        let mut log = rich_log();
+        log["entries"][6]["damage"] = 3_001.into();
+        write_log(&directory, "fight-20261227-120010.log.json", &log);
+
+        let engine = directory.engine();
+        let before = engine.fights(1, None).unwrap().unwrap();
+        let id = before.fights[0].id;
+        let report = engine.reread_fights(Some(id)).unwrap();
+        assert_eq!(report.read, []);
+        assert_eq!(
+            report.failed[0].reason,
+            "the capture now gives no hit for the stored one at 3.000 s with Critical data"
+        );
+        assert_eq!(engine.fights(1, None).unwrap().unwrap(), before);
     }
 }
