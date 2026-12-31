@@ -51,10 +51,10 @@ SessionStart note says where a card's work stands and which step is next.
   Windows PowerShell 5.1, which has no `&&`.
 - Before you read the hits or the skill calls of a capture, read
   `.claude/agents/capture-reader.md`, or give the question to that agent.
-- The hooks in `.claude/hooks/` refuse some of these mistakes, but not all:
-  a commit, merge or push on `main`, a force push, `--no-verify`, a
-  `gh pr merge`. If a hook refuses a correct command, tell the user. Do not
-  bypass the hook.
+- The hooks in `.claude/hooks/` refuse these mistakes: a commit, merge or
+  push on `main`, a force push, `--no-verify`, a `gh pr merge`. They do not
+  refuse every mistake. If a hook refuses a correct command, tell the user.
+  Do not bypass the hook.
 
 ## Game data outside the repository
 

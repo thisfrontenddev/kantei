@@ -756,13 +756,17 @@ class Context {
       const makes = options.findIndex((word) => /^-[cCbB]$/.test(word));
       const target = makes >= 0 ? options[makes + 1] : bare[0];
       const files = dash >= 0 || options.some((word) => /^(--detach|-d)$/.test(word));
-      if (target && !files) this.branches.set(top, target);
+      // `checkout <file>` restores a file: only a name that is a branch switches.
+      const branch = makes >= 0 || name === "switch" || isBranch(target, top);
+      if (target && !files && branch) this.branches.set(top, target);
       return null;
     }
     // Ends an operation; changes no branch.
     if (options.some((word) => /^--(abort|continue|quit|skip)$/.test(word))) return null;
+    // `-n` is `--no-verify` for a commit only, alone or bundled (`-anm`).
     const noVerify = options.some(
-      (word) => word === "--no-verify" || (word === "-n" && name === "commit"),
+      (word) =>
+        word === "--no-verify" || (name === "commit" && /^-[a-zA-Z]*n[a-zA-Z]*$/.test(word)),
     );
     if (noVerify && /^(commit|push|merge)$/.test(name)) return NO_VERIFY;
     if (name === "push" && options.some((word) => /^(-n|--dry-run)$/.test(word))) return null;
@@ -792,6 +796,8 @@ class Context {
       if (toMain || all) return PUSH_MAIN;
       return forced ? FORCE_PUSH : null;
     }
+    // A fast-forward of `main` after the user's merge is how an install starts.
+    if (name === "merge" && options.includes("--ff-only")) return null;
     // commit, merge, rebase, cherry-pick, revert: they change the checkout's branch.
     return onMain ? ON_MAIN : null;
   }
@@ -819,6 +825,16 @@ class Context {
 }
 
 // --- Helpers ----------------------------------------------------------------
+
+/** Whether `name` is a local branch or a remote-tracking branch of the checkout. */
+function isBranch(name, top) {
+  if (!name || /^-/.test(name)) return false;
+  if (run("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], top).code === 0) {
+    return true;
+  }
+  const remotes = run("git", ["for-each-ref", "--format=%(refname)", "refs/remotes"], top).out;
+  return remotes.split(/\r?\n/).some((ref) => ref.endsWith(`/${name}`));
+}
 
 function programName(word) {
   return word

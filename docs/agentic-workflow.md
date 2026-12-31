@@ -136,7 +136,8 @@ Method: one seeded change with known defects, reviewed by four methods,
 each in a fresh process or a fresh subagent, on the same day, with the same
 model and the same allowed tools (read, search, `git diff`, `vitest` on one
 file; no cargo, no edits). The scratch worktrees were made from
-`origin/main` under the scratchpad folder and were not pushed.
+`origin/main` under the scratchpad folder and were not pushed. The command
+of each run and its final answer are in a comment on PR #3.
 
 The seeded change (7 files, 42 lines added, 9 removed), presented as the
 card "Durations and offsets read better on the Fights page", with a PR text
@@ -203,8 +204,9 @@ with one run with the skill and one without, on the real board:
 ## 7. What is not tested, and the next cards
 
 - The whole `finish-ticket` on a real card ran one time: on the card of
-  this document (kantei#44), whose PR this flow produced. Its CI wait,
-  review round and hand-off are in the card's comments.
+  this document (kantei#44), PR #3. The review summary is the comment with
+  `<!-- kantei-review -->` on that PR; the hand-off is the last comment of
+  the card.
 - `stop.mjs` and `session-start.mjs` were tested with a fake answer of
   `gh pr view` (`KANTEI_HOOK_PR_JSON`) and one headless run. Their first
   real session is the next card that uses the flow.

@@ -21,9 +21,11 @@ For each finding, in order:
    - `confirmed`: the code does what the finding says, and the failure can
      happen with an input or a state the program can receive. Name that
      input.
-   - `rejected`: the code does not do that, the input cannot happen, a
-     check up the call path prevents it, or the bug existed before the
-     change (then say `pre-existing`). Name the `file:line` that rejects it.
+   - `rejected`: the code does not do that, the input cannot happen, or a
+     check up the call path prevents it. Name the `file:line` that rejects
+     it.
+   - `pre-existing`: the bug is real, and `origin/main` has it too. Name
+     the `file:line` on `origin/main` (`git show origin/main:<file>`).
    - `plausible`: you could not decide from the code alone. Say what would
      decide it (a test to run, a value to read).
 3. Severity: keep it, or lower it, with one reason. Never raise it, except
@@ -46,7 +48,7 @@ file or one crate's tests when it decides a `plausible` finding.
 One line per finding, in the original order:
 
 ```
-N. <confirmed|rejected|plausible> <severity kept or lowered> <file:line that decides it>: <one sentence>
+N. <confirmed|rejected|plausible|pre-existing> <severity kept or lowered> <file:line that decides it>: <one sentence>
 ```
 
-Then one line: `Confirmed: X, plausible: Y, rejected: Z, merged: <pairs>`.
+Then one line: `Confirmed: X, plausible: Y, rejected: Z, pre-existing: W, merged: <pairs>`.

@@ -23,8 +23,8 @@ number, read the PR text last (`gh pr view <n> --json title,body`).
 2. **Tests that fail without the change.** For each new or changed test,
    read what it asserts. Then pick the one or two that carry the card and
    check that they depend on the changed code: `Grep` the function under
-   test. If the diff is under 300 lines, `git stash` is forbidden; instead,
-   read the test and the code side by side and say whether the test would
+   test. Never use `git stash`: the stash stack is shared by all worktrees.
+   Read the test and the code side by side and say whether the test would
    pass with the old code.
 3. **Tests that prove nothing.** Asserts only that nothing threw; asserts
    the mock's own value; a snapshot regenerated wholesale; a test of the
@@ -59,6 +59,7 @@ Done when:
 Findings (worst first, 6 at most):
 N. <severity: blocker|should|nit> <file:line>
    Claim: <one sentence>
+   Failure: <input, state or Done when line> -> <what is wrong or not met>
    Proof: <file:line> <what it shows>
    Fix: <imperative>
 Checked: <what you read and ran>

@@ -55,8 +55,9 @@ no `--method POST|PATCH|DELETE`, no edit.
 1. Merge the lists. Two findings with one cause are one. Drop what CI
    refuses (format, lint, types) and what an open thread already holds.
 2. Give the merged list to `finding-verifier`. Keep `confirmed`. Keep
-   `plausible` only as blocker or should, with what would confirm it. Drop
-   `rejected`; keep its one-line reason for the summary.
+   `plausible` only as blocker or should, with what would confirm it. Move
+   `pre-existing` to the pre-existing list. Drop `rejected`; keep its
+   one-line reason for the summary.
 3. Order: blocker, should, then nits only with `--nits`. Pre-existing bugs
    go in their own list, two at most.
 

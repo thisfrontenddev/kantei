@@ -56,8 +56,9 @@ Worst first, 8 at most. Each one:
 
 ```
 N. <severity: blocker|should|nit> <file:line>
-   Rule: "<quoted rule>" (<file>)
-   Breaks it: <what the change does>
+   Claim: "<quoted rule>" (<file>) is broken
+   Failure: <what the change does> -> <what goes wrong, or what a reader does wrong>
+   Proof: <file:line> <the line of the change that breaks the rule>
    Fix: <imperative, exact place>
 ```
 

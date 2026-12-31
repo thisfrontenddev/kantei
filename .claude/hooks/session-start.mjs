@@ -24,11 +24,14 @@ try {
   process.exitCode = 1;
 }
 
-/** The step of finish-ticket that the state points at, or null. */
+/** The step that the state points at: a step of finish-ticket, or the next card. */
 export function nextStep(state) {
   if (!state || state.onMain || !state.card) return null;
   const pr = state.pr;
-  if (!pr || pr.state === "MERGED" || pr.state === "CLOSED") return null;
+  if (!pr) return "Next: the work of the card, then skill `finish-ticket` from step 1.";
+  if (pr.state === "MERGED" || pr.state === "CLOSED") {
+    return "Next: this card is the user's now. The next card starts with skill `start-ticket`.";
+  }
   if (pr.ci === "failure")
     return "Next: read the failing log, correct the cause, push (skill `finish-ticket`, step 7).";
   if (pr.ci === "pending" || pr.ci === "none") {

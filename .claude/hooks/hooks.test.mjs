@@ -661,6 +661,13 @@ describe("the ticket flow", () => {
     expect(on(card, "git checkout main -- src.txt && git commit -m x")).toBeNull();
     expect(on(card, "git checkout --detach main && git commit -m x")).toBeNull();
     expect(on("main", "git checkout -- src.txt && git commit -m x")).toContain("main");
+    // A file name after `checkout` restores the file; it is no branch.
+    expect(on("main", "git checkout src.txt && git commit -m x")).toContain("main");
+    expect(on("main", "git checkout scripts && git commit -m x")).toContain("main");
+    expect(on("main", "git checkout kantei-7-buffs && git commit -m x")).toBeNull();
+    // After the user's merge, `main` only moves forward.
+    expect(on("main", "git merge --ff-only origin/main")).toBeNull();
+    expect(on("main", "git merge --ff-only kantei-7-buffs")).toBeNull();
     // The end of an operation changes no branch.
     for (const command of ["git rebase --abort", "git merge --abort", "git cherry-pick --skip"]) {
       expect(on("main", command)).toBeNull();
@@ -715,6 +722,8 @@ describe("the ticket flow", () => {
       ["git branch -m main old-main", "main"],
       ["git commit --no-verify -m x", "no-verify"],
       ["git commit -n -m x", "no-verify"],
+      ["git commit -anm x", "no-verify"],
+      ["git commit -na -m x", "no-verify"],
       ["git push --no-verify", "no-verify"],
       ["gh pr merge 3 --squash", "user merges"],
       ["gh pr merge", "user merges"],
@@ -849,6 +858,11 @@ describe("the flow hooks", () => {
     expect(context(run("session-start.mjs", { source: "resume" }))).toContain("steps 8 to 10");
     pr({ state: "MERGED" });
     expect(context(run("session-start.mjs", {}))).toContain("merged");
+    expect(context(run("session-start.mjs", {}))).toContain("start-ticket");
+    // No PR yet: the work, then finish-ticket from its first step.
+    expect(
+      context(run("session-start.mjs", {}, { KANTEI_HOOK_PR_JSON: path.join(base, "no-pr.json") })),
+    ).toContain("step 1");
     // On main: the note names start-ticket.
     git("checkout", "-q", "main");
     expect(context(run("session-start.mjs", {}))).toContain("start-ticket");
