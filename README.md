@@ -91,7 +91,7 @@ apps/desktop
   src-tauri      Tauri 2 shell: thin commands over nte-engine
   src            React 19 + TypeScript + Tailwind 4 interface
 scripts          install and update helpers
-.claude          Claude Code: skills, and hooks that stop common mistakes
+.claude          Claude Code: skills, agents, and hooks that stop common mistakes
 ```
 
 Everything that matters lives in the Rust crates and is testable without a
@@ -186,15 +186,35 @@ cargo run -p nte-cli -- pulls --limit 0 --csv exports/pulls.csv
 cargo run -p nte-cli -- pulls <file.pcap>     # the pages of one capture file only
 ```
 
+### Working with agents
+
+`.claude/` holds what Claude Code needs to take a card from the board to a
+PR that waits for the user's last look, without the user. `CLAUDE.md` gives
+the ticket flow; [docs/agentic-workflow.md](docs/agentic-workflow.md) gives
+the research behind it, the comparison of the methods that were tested, and
+the measured results.
+
+| Part                  | Where                              | What it does                                                                                                                                                         |
+| --------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Skill `start-ticket`  | `.claude/skills/start-ticket`      | takes a card, moves it to doing, puts the worktree on `kantei-<n>-<name>` from `origin/main`, plans                                                                  |
+| Skill `finish-ticket` | `.claude/skills/finish-ticket`     | check, PR, wait for CI without polling, review by a second agent, rebase, hand-off comment, never a merge                                                            |
+| Skill `review`        | `.claude/skills/review`            | three reviewers that did not write the change, a verifier, only confirmed findings are shown or posted                                                               |
+| Skill `write-card`    | `.claude/skills/write-card`        | the card template: title as a result, Goal, Done when, Limits, priority, tags                                                                                        |
+| Agents                | `.claude/agents`                   | `code-reviewer` (bugs), `rules-reviewer` (the written rules), `test-reviewer` (Done when and tests), `finding-verifier`, `design-reviewer` (pages), `capture-reader` |
+| `REVIEW.md`           | repository root                    | what counts as a finding, the severities, the checks for a change written by an agent                                                                                |
+| PR template           | `.github/pull_request_template.md` | Card, Change, Checked (each command and its result), Not checked, Done when                                                                                          |
+
 ### Guards for Claude Code
 
-`.claude/settings.json` starts two small scripts (with Bun) around Claude's
+`.claude/settings.json` starts four small scripts (with Bun) around Claude's
 tool calls, in the main checkout and in every worktree:
 
-| Script       | When              | What it does                                                                                                                                                                                     |
-| ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `guard.mjs`  | before a tool     | refuses broad searches over the game data's folder, changes to it, and any way into the installed app's data except its `app.log`; at a `git commit`, refuses data files and runs the lint first |
-| `format.mjs` | after a file edit | formats the file with biome and sorts its imports                                                                                                                                                |
+| Script              | When                             | What it does                                                                                                                                                                                                                                                                                                 |
+| ------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `guard.mjs`         | before a tool                    | refuses broad searches over the game data's folder, changes to it, and any way into the installed app's data except its `app.log`; at a `git commit`, refuses data files and runs the lint first; refuses a commit, merge or push on `main`, a push to `main`, a force push, `--no-verify` and `gh pr merge` |
+| `format.mjs`        | after a file edit                | formats the file with biome and sorts its imports                                                                                                                                                                                                                                                            |
+| `session-start.mjs` | at the start, after a compaction | tells the agent where the card's work stands: branch, card, uncommitted files, whether `origin/main` moved, the PR and its CI, and the next step                                                                                                                                                             |
+| `stop.mjs`          | at the end of a turn             | on a card's branch with an open PR, holds the turn one time per state while CI runs or is red, and one time when CI passed and the review or the hand-off can be missing                                                                                                                                     |
 
 - `nte` and the desktop app use the installed data when no folder is given, so
   `nte log`, `pulls`, `sessions`, `inspect`, `capture`, `record-fights` and
@@ -204,7 +224,16 @@ tool calls, in the main checkout and in every worktree:
   and `exports/`. The small captures in `crates/**/fixtures/` may be committed.
 - An edit or a write of a file named `CLAUDE.md` is not refused: the guard
   adds a note that names the skill `write-claude-md`, which holds the rules
-  for these files.
+  for these files. A `gh pr create` gets a note that names the next steps of
+  `finish-ticket`: wait for CI, review, hand-off.
+- The ticket flow rules follow the branch of the checkout the command runs
+  in, also after a `cd`, a `git -C` or a `git switch` earlier in the same
+  command. After a rebase, `git push --force-with-lease` is allowed on the
+  card's branch; `--force` is not.
+- `stop.mjs` asks `gh pr view` once per turn on a card's branch, with a time
+  limit of ten seconds. Without `gh`, or without a PR, it holds nothing. A
+  state (commit and CI result) holds the turn one time only, so a session
+  is never kept in a loop.
 - **They catch mistakes, not every command.** The guard reads the command's
   text: a script file, or a path put together by a program, gets past it. When
   it is not sure, it lets the command through. A hook that fails by itself
@@ -215,8 +244,8 @@ tool calls, in the main checkout and in every worktree:
 - A listing of the installed data or of a folder of the game data is fine, also
   sorted or counted. Piped into something that opens the files, it is refused.
 
-The rules are in `.claude/hooks/rules.mjs`, their tests in `hooks.test.mjs`
-next to it (`bun run test:hooks`, part of `bun run check`).
+The rules are in `.claude/hooks/rules.mjs` and `flow.mjs`, their tests in
+`hooks.test.mjs` next to them (`bun run test:hooks`, part of `bun run check`).
 
 ## Testing with real data
 
