@@ -16,8 +16,9 @@ PAUSE, then the sweep of dead leases, then the gate, then the pick.
 To change a limit for a time, the user writes `limits.json` in the state
 folder (`KANTEI_DISPATCH_DIR`, else `%LOCALAPPDATA%\kantei-dispatch`). The
 keys are `launchesPerDay`, `doing`, `staleHours`, `pendingMinutes` and an
-optional `until` (ISO 8601). After `until`, or if the file does not parse,
-the defaults in the script apply. A bad value changes nothing for its key.
+optional `until` (ISO 8601). After `until`, or if the file does not parse
+or has a bad `until`, the defaults in the script apply. Another bad value
+changes nothing for its key.
 Example: `{ "launchesPerDay": 10, "until": "2027-01-01T08:00:00Z" }`.
 
 1. **Pick.** Run `bun scripts/dispatch/dispatch.mjs pick`. It checks the
