@@ -455,6 +455,7 @@ mod tests {
                     first,
                     last: !first,
                 }),
+                must_map: false,
                 data: piece,
                 data_bits: bits,
             }

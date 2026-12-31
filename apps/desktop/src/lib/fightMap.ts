@@ -2,6 +2,7 @@
 // which Esper Cycle reactions they set off. All of it is worked out from the
 // fight's record; "The Fights page" in docs/decisions.md says how.
 
+import { moment } from "./fights";
 import type { FightBuff, FightEntry, FightHit, FightSummary } from "./types";
 
 const SECOND = 1_000_000;
@@ -202,25 +203,37 @@ export interface BuffSpan {
   /** How long it lasts by itself; null for one that lasts until removed. */
   durationUs: number | null;
   stacks: number | null;
+  /** When its character left the view with it still on; null when not. */
+  goneUs: number | null;
   /**
    * How the end is known: `seen` when the server removed it then, `duration`
-   * when only its duration says so (a guess), `fight` when the fight ended
-   * first.
+   * when only its duration says so (a guess), `gone` when its character left
+   * the view with it on (a guess: the bar runs to the fight's end), `fight`
+   * when it was on at the fight's end.
    */
-  end: "seen" | "duration" | "fight";
+  end: "seen" | "duration" | "gone" | "fight";
 }
 
 /**
  * The buffs of a fight that the map shows: those the game names, on a
- * character, on the field or not. The inner effects of the game (cooldowns,
- * counters) have no name and stay off the map; so do buffs on the enemies.
+ * character, on the field or not, that were on during the fight. The inner
+ * effects of the game (cooldowns, counters) have no name and stay off the
+ * map; so do buffs on the enemies.
  */
-export function buffsOf(entries: readonly FightEntry[], endUs: number): BuffSpan[] {
+export function buffsOf(
+  entries: readonly FightEntry[],
+  startedAtUs: number,
+  endUs: number,
+): BuffSpan[] {
   const spans: BuffSpan[] = [];
   for (const entry of entries) {
     if (entry.kind !== "buff" || entry.name === null || entry.character === null) continue;
     if (entry.atUs >= endUs) continue;
-    spans.push(spanOf(entry, entry.name, entry.character, endUs));
+    const span = spanOf(entry, entry.name, entry.character, endUs);
+    // One that was over before the fight started, in the seconds that
+    // lead to it, was not on in it.
+    if (span.toUs <= startedAtUs) continue;
+    spans.push(span);
   }
   return spans;
 }
@@ -228,16 +241,21 @@ export function buffsOf(entries: readonly FightEntry[], endUs: number): BuffSpan
 function spanOf(entry: FightBuff, name: string, who: string, endUs: number): BuffSpan {
   let end: BuffSpan["end"] = "fight";
   let toUs = endUs;
+  const goneUs = entry.goneUs ?? null;
+  // Put on again, its duration counts from then.
+  const sinceUs = entry.refreshedUs ?? entry.atUs;
   if (entry.endedUs !== null && entry.endedUs <= endUs) {
     end = "seen";
     toUs = Math.max(entry.atUs, entry.endedUs);
   } else if (
     entry.endedUs === null &&
     entry.durationUs !== null &&
-    entry.atUs + entry.durationUs < endUs
+    sinceUs + entry.durationUs < endUs
   ) {
     end = "duration";
-    toUs = entry.atUs + entry.durationUs;
+    toUs = Math.max(entry.atUs, sinceUs + entry.durationUs);
+  } else if (entry.endedUs === null && goneUs !== null && goneUs < endUs) {
+    end = "gone";
   }
   return {
     name,
@@ -248,13 +266,16 @@ function spanOf(entry: FightBuff, name: string, who: string, endUs: number): Buf
     toUs,
     durationUs: entry.durationUs,
     stacks: entry.stacks,
+    goneUs,
     end,
   };
 }
 
-/** The buffs of one name, one row of the map. */
+/** The buffs of one name on one character: one row of the map. */
 export interface BuffRow {
+  key: string;
   name: string;
+  who: string;
   spans: BuffSpan[];
 }
 
@@ -262,27 +283,29 @@ export interface BuffRow {
 export const MAX_BUFF_ROWS = 6;
 
 /**
- * The rows of the map's buffs: one for each name, in the order they first
- * came on. When there are more than [`MAX_BUFF_ROWS`], the ones on for the
- * longest during the fight are kept, and `more` counts the rest.
+ * The rows of the map's buffs: one for each name on each character, in the
+ * order they first came on. When there are more than [`MAX_BUFF_ROWS`], the
+ * ones on for the longest during the fight are kept, and `more` counts the
+ * rest.
  */
 export function buffRows(
   spans: readonly BuffSpan[],
   startedAtUs: number,
 ): { rows: BuffRow[]; more: number } {
-  const byName = new Map<string, BuffRow>();
+  const byKey = new Map<string, BuffRow>();
   for (const span of spans) {
-    const row = byName.get(span.name) ?? { name: span.name, spans: [] };
+    const key = `${span.who}\n${span.name}`;
+    const row = byKey.get(key) ?? { key, name: span.name, who: span.who, spans: [] };
     row.spans.push(span);
-    byName.set(span.name, row);
+    byKey.set(key, row);
   }
   const on = (row: BuffRow) =>
     row.spans.reduce((sum, span) => sum + span.toUs - Math.max(span.fromUs, startedAtUs), 0);
-  const kept = [...byName.values()]
+  const kept = [...byKey.values()]
     .sort((a, b) => on(b) - on(a))
     .slice(0, MAX_BUFF_ROWS)
     .sort((a, b) => (a.spans[0]?.fromUs ?? 0) - (b.spans[0]?.fromUs ?? 0));
-  return { rows: kept, more: byName.size - kept.length };
+  return { rows: kept, more: byKey.size - kept.length };
 }
 
 /** How long a buff lasts by itself: "15 s", or "Until removed". */
@@ -291,13 +314,21 @@ export function lastsText(span: BuffSpan): string {
   return `${Math.round(span.durationUs / SECOND)} s`;
 }
 
+/** Whether a buff's end is worked out, not seen. */
+export const isGuessedEnd = (span: BuffSpan): boolean =>
+  span.end === "duration" || span.end === "gone";
+
 /** How a buff's end is known, with a guess marked as one. */
-export function buffEndText(span: BuffSpan): string {
-  if (span.end === "seen") return "Removed by the server";
+export function buffEndText(span: BuffSpan, startedAtUs = 0): string {
+  if (span.end === "seen") return "Its removal was seen";
   if (span.end === "duration") {
     return `Most likely after ${lastsText(span)}, its duration: the removal was not seen`;
   }
-  return "The fight ended first";
+  if (span.end === "gone" && span.goneUs !== null) {
+    const left = moment(span.goneUs - startedAtUs);
+    return `Not seen after ${left}, when ${span.who} left the view: most likely still on`;
+  }
+  return "On at the fight's end";
 }
 
 /** One reaction on the enemy. */

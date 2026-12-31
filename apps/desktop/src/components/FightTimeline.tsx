@@ -91,9 +91,11 @@ function line(entry: FightEntry): { text: ReactNode; value: string; title: strin
           entry.class,
           entry.desc,
           entry.durationUs === null ? "lasts until removed" : null,
-          entry.endedUs === null
-            ? "its removal was not seen"
-            : `removed after ${((entry.endedUs - entry.atUs) / 1_000_000).toFixed(1)} s`,
+          entry.endedUs !== null
+            ? `removed after ${((entry.endedUs - entry.atUs) / 1_000_000).toFixed(1)} s`
+            : entry.goneUs !== undefined && entry.goneUs !== null
+              ? `${entry.character ?? "the character"} left the view with it on`
+              : "its removal was not seen",
         ]
           .filter(Boolean)
           .join(" · "),

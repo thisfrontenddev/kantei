@@ -457,6 +457,16 @@ or beside other properties: a block whose header says it has no properties
 can still carry the change of a list. A reader that skips those blocks
 misses every removal that came alone.
 
+A message that names an effect's class for the first time says the receiver
+must know that object before it reads the content: a "must be mapped" list
+(a 16-bit count, then packed ids) sits in front of the blocks, after the
+export table when there is one
+([`must_map`](../crates/nte-protocol/src/unreal.rs)). Every reader of
+blocks skips it. In a split message the engine sets the list's flag on the
+last fragment and the exports flag on the first: 1,175 of the 4,393 split
+server messages of the ten captures were laid out so, and the joined
+message carries both flags.
+
 The game's own bits after the effect's context are not understood. The
 reader therefore walks a new item up to handle 11 and finds the next item by
 its signature: an id within 256 of the last, the set bit, handle 1 with a
@@ -469,29 +479,38 @@ abilities, not its effects, and is left alone.
 
 **Proof.** The reader was proven on a recorded addition (789 bits, one
 `GE_CoolDownBase` of 0.1 s) and its removal, and run over the ten captures
-of the copy of the real data. The four with combat gave 8,305 changes of
-effect lists, 3,698 effects put on, 3,565 of them removed and 401 items not
-read (items of classes exported before the capture began, and the changes
-behind them). The six without combat gave nothing. The classes read most were
-`Buff_Oneiroi075_Level1_Moon` (put on 2,828 times in one session),
-`Buff_Fork_DemonBlade_CD`, `GE_CoolDown_Evade`, `Buff_WishWell_Vehicle` and
-`GE_CoolDownBase`. The buffs were not checked against a video.
+of the copy of the real data. The four with combat gave 3,971 effects put
+on and 3,821 of them removed; 29 times a character left the view with
+effects on. The items not read are of classes exported before the capture
+began, and the changes behind them. The six captures without combat gave
+nothing. The classes read most were `Buff_Oneiroi075_Level1_Moon` (put on
+2,828 times in one session), `Buff_Fork_DemonBlade_CD`, `GE_CoolDown_Evade`,
+`Buff_WishWell_Vehicle` and `GE_CoolDownBase`. The buffs were not checked
+against a video.
+
+An effect put on again keeps its item: the server sends the new start time
+alone, and the item's duration counts from then. An item sent again with
+its class, in a change built on an older state, is the same effect.
 
 A character off the field leaves the player's view: the server closes its
 channel, and its effects go with it. What is on it when it is back comes on
 a new part. The tracker then forgets the part's effects
-([`buffs.rs`](../crates/nte-engine/src/buffs.rs)). A part can also stop
-without a word. A buff whose duration ran out, or one with no duration that
-was put on more than ten minutes before a fight, is then taken as gone when
-the fight starts.
+([`buffs.rs`](../crates/nte-engine/src/buffs.rs)), and the record keeps
+the time the character left. A part can also stop without a word. A buff
+whose duration ran out before a fight, or one with no duration on a part
+that sent no change for ten minutes, is taken as gone when the fight
+starts.
 
 The record of a fight keeps each buff
 ([`combat_log.rs`](../crates/nte-engine/src/combat_log.rs)): the part, the
 character once its owner is known, the item's id, the class, the game's name
 and description when it shows the buff to the player, the duration, the
-stack count and when the server removed it. A buff on since before a fight
-is in the fight's record with its real start. Buffs on the enemies are kept
+stack count, when it was put on again, when the server removed it, and when
+its character left the view with it on. A buff on since before a fight is
+in the fight's record with its real start. Buffs on the enemies are kept
 only when the game names them; their cooldowns and counters are dropped.
+Between fights the buffs are kept apart from the key presses and skill
+calls that lead to a fight, so that they do not push those out.
 What the game calls a buff comes from its table of buff tips
 (`Skill/Buffer/GameplayEffectTipsDataTable`, 133 classes named in English,
 8 rows without an English name), generated into

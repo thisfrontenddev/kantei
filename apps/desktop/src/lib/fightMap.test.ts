@@ -8,6 +8,7 @@ import {
   discords,
   endText,
   type Hit,
+  isGuessedEnd,
   longestWait,
   quietSwitches,
   quietText,
@@ -92,12 +93,20 @@ describe("buffs", () => {
         buff(95, { id: 55, endedUs: 120 * S }),
         // On a character off the field: still the team's.
         buff(41, { id: 57, character: "Nimo", endedUs: 50 * S }),
+        // Put on again at 50 s: its duration counts from then.
+        buff(43, { id: 60, refreshedUs: 50 * S }),
+        // Its character left the view with it on: most likely still on.
+        buff(44, { id: 61, durationUs: null, goneUs: 60 * S }),
         // An inner effect the game does not show, one on an enemy, and one
         // that came after the fight: left out.
         buff(40, { id: 56, name: null, class: "GE_CoolDownBase" }),
         buff(42, { id: 59, character: null }),
         buff(101, { id: 58 }),
+        // Over before the fight, in the seconds that lead to it: left out.
+        buff(-1.8, { id: 62, endedUs: -0.8 * S }),
+        buff(-20, { id: 63 }),
       ],
+      0,
       END,
     );
     expect(spans.map((span) => [span.fromUs / S, span.toUs / S, span.end, span.stacks])).toEqual([
@@ -107,21 +116,58 @@ describe("buffs", () => {
       [90, 100, "fight", 1],
       [95, 100, "fight", 1],
       [41, 50, "seen", 1],
+      [43, 65, "duration", 1],
+      [44, 100, "gone", 1],
     ]);
     expect(spans[0]?.who).toBe("Zankou");
     expect(spans[0]?.desc).toBe("Crit DMG up.");
   });
 
   it("say how the end is known, and mark the guess", () => {
-    const [seen, guessed, open] = buffsOf(
-      [buff(0, { endedUs: 10 * S }), buff(20, { id: 52 }), buff(30, { id: 53, durationUs: null })],
+    const [seen, guessed, open, gone] = buffsOf(
+      [
+        buff(0, { endedUs: 10 * S }),
+        buff(20, { id: 52 }),
+        buff(30, { id: 53, durationUs: null }),
+        buff(40, { id: 54, durationUs: null, goneUs: 72.5 * S }),
+      ],
+      0,
       END,
     );
-    expect(seen && buffEndText(seen)).toBe("Removed by the server");
+    expect(seen && buffEndText(seen)).toBe("Its removal was seen");
     expect(guessed && buffEndText(guessed)).toBe(
       "Most likely after 15 s, its duration: the removal was not seen",
     );
-    expect(open && buffEndText(open)).toBe("The fight ended first");
+    expect(open && buffEndText(open)).toBe("On at the fight's end");
+    expect(gone && buffEndText(gone, 0)).toBe(
+      "Not seen after 1:12.5, when Zankou left the view: most likely still on",
+    );
+    expect([seen, guessed, open, gone].map((span) => span && isGuessedEnd(span))).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ]);
+  });
+
+  it("give one row to each buff on each character", () => {
+    const { rows } = buffRows(
+      buffsOf(
+        [
+          buff(10, { id: 70, endedUs: 18 * S }),
+          buff(10, { id: 71, character: "Nitsa", endedUs: 18 * S }),
+          buff(30, { id: 72, endedUs: 38 * S }),
+        ],
+        0,
+        END,
+      ),
+      0,
+    );
+    expect(rows.map((row) => [row.who, row.name, row.spans.length])).toEqual([
+      ["Zankou", "Ember Edge", 2],
+      ["Nitsa", "Ember Edge", 1],
+    ]);
+    expect(new Set(rows.map((row) => row.key)).size).toBe(2);
   });
 
   it("keep the rows of the buffs on for the longest, in the order they came", () => {
@@ -135,7 +181,7 @@ describe("buffs", () => {
     );
     // One name twice: the row holds both.
     entries.push(buff(50, { id: 70, name: "Buff 7", endedUs: 60 * S }));
-    const { rows, more } = buffRows(buffsOf(entries, END), 0);
+    const { rows, more } = buffRows(buffsOf(entries, 0, END), 0);
     expect(rows.map((row) => row.name)).toEqual([
       "Buff 2",
       "Buff 3",

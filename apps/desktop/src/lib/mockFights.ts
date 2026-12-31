@@ -454,6 +454,15 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
       entries.push({ atUs: at(t), kind: "input", key, action: "Switch", heldUs: 110_000 });
       t += 0.3;
       const from = plan.team[(Math.floor(turn / 5) - 1) % plan.team.length] ?? "";
+      // The one who left took a buff that lasts until removed out of view.
+      const open = entries.findLast(
+        (entry) =>
+          entry.kind === "buff" &&
+          entry.character === from &&
+          entry.durationUs === null &&
+          entry.endedUs === null,
+      );
+      if (open?.kind === "buff") open.goneUs = at(t);
       const reaction = reactionBetween(elementOf(from), elementOf(who));
       // The Cycle gauge is not always full.
       if (reaction && turn % 4 !== 0) {
@@ -466,6 +475,23 @@ function make(id: number, plan: Plan, nowUs: number, random: () => number): Figh
           section: "QTE",
           ability: `GA_Sample_${who}_QTE`,
         });
+        // The assist puts one buff on both.
+        for (const [index, name] of [from, who].entries()) {
+          buffId += 1;
+          entries.push({
+            atUs: at(t),
+            kind: "buff",
+            part: 9_000 + index,
+            character: name,
+            id: buffId,
+            class: "Buff_Sample_Team_Rally",
+            name: "Rally Cry",
+            desc: "The team's ATK up by 10% for 8 s after an assist.",
+            durationUs: 8 * SECOND,
+            stacks: 1,
+            endedUs: at(t + 8),
+          });
+        }
         if (reaction === "Scorch") {
           const owner = from === "Zankou" ? from : who;
           for (let tick = 1; tick <= 15; tick++) {

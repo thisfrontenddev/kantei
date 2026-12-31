@@ -246,8 +246,18 @@ pub enum What {
         /// How long it lasts by itself; `None` when it lasts until removed.
         duration_us: Option<i64>,
         stacks: Option<i32>,
+        /// When the server put it on again, the last time: its duration
+        /// counts from then.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        refreshed_us: Option<i64>,
         /// When the server removed it; `None` while that was not seen.
         ended_us: Option<i64>,
+        /// When the character left the player's view with the buff still
+        /// on: what came of it after was not seen.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        gone_us: Option<i64>,
     },
     /// The game hid its own interface, or showed it again.
     Interface { shown: bool },
@@ -621,11 +631,14 @@ pub struct CombatLog {
     /// The buffs on now, by part and item, as they were recorded: the ones
     /// still on when a fight starts go into its record.
     active: HashMap<(u32, i32), Entry>,
+    /// When each part last sent a change of its buffs: a part can stop
+    /// without a word when its character leaves the player's view.
+    part_seen: HashMap<u32, i64>,
 }
 
 /// Buffs followed at once, over all parts.
 const MAX_ACTIVE: usize = 1024;
-/// A buff with no duration whose removal was not seen for this long is
+/// A buff with no duration on a part that sent nothing for this long is
 /// taken as gone: a part can stop without a word when its character
 /// leaves the player's view.
 const MAX_CARRY_US: i64 = 10 * 60 * 1_000_000;
@@ -645,6 +658,7 @@ impl CombatLog {
             others: EnemyLabels::default(),
             renamed: Vec::new(),
             active: HashMap::new(),
+            part_seen: HashMap::new(),
         }
     }
 
@@ -659,6 +673,7 @@ impl CombatLog {
         self.others.clear();
         self.renamed.clear();
         self.active.clear();
+        self.part_seen.clear();
     }
 
     fn character_name(&self, id: &str) -> String {
@@ -883,7 +898,9 @@ impl CombatLog {
     /// Something happened to a buff on a character's part. A buff that
     /// starts is recorded when the part is a character's, or when the game
     /// names the effect to the player: the rest are the cooldowns and
-    /// counters of the enemies, which nothing shows.
+    /// counters of the enemies, which nothing shows. Between fights the
+    /// buffs on are kept apart from the key presses and skill calls, so
+    /// that they do not push those out.
     pub fn buff(&mut self, event: &BuffEvent) {
         match event {
             BuffEvent::Started {
@@ -894,6 +911,7 @@ impl CombatLog {
                 duration_us,
                 stacks,
             } => {
+                self.part_seen.insert(*part, *at_us);
                 let info = class.as_deref().and_then(crate::buffs::info);
                 if !self.owners.contains_key(part) && info.is_none() {
                     return;
@@ -909,26 +927,33 @@ impl CombatLog {
                         desc: info.and_then(|info| info.desc.clone()),
                         duration_us: *duration_us,
                         stacks: *stacks,
+                        refreshed_us: None,
                         ended_us: None,
+                        gone_us: None,
                     },
                 };
                 if self.active.len() >= MAX_ACTIVE {
                     self.active.clear();
                 }
                 self.active.insert((*part, *id), entry.clone());
-                self.note(entry);
+                if let Some(fight) = self.current() {
+                    fight.insert(entry);
+                }
             }
             BuffEvent::Changed {
                 part,
                 id,
+                at_us,
                 duration_us,
                 stacks,
-                ..
+                refreshed,
             } => {
+                self.part_seen.insert(*part, *at_us);
                 self.update_buff(*part, *id, |what| {
                     if let What::Buff {
                         duration_us: duration,
                         stacks: count,
+                        refreshed_us,
                         ..
                     } = what
                     {
@@ -938,10 +963,14 @@ impl CombatLog {
                         if stacks.is_some() {
                             *count = *stacks;
                         }
+                        if *refreshed {
+                            *refreshed_us = Some(*at_us);
+                        }
                     }
                 });
             }
             BuffEvent::Ended { part, id, at_us } => {
+                self.part_seen.insert(*part, *at_us);
                 self.update_buff(*part, *id, |what| {
                     if let What::Buff { ended_us, .. } = what {
                         *ended_us = Some(*at_us);
@@ -949,15 +978,31 @@ impl CombatLog {
                 });
                 self.active.remove(&(*part, *id));
             }
-            // The record keeps the buffs as they were: their end was not
-            // seen. They are not on when the next fight starts.
-            BuffEvent::Gone { part, .. } => self.active.retain(|(on, _), _| on != part),
+            // The record keeps the buffs with the time the character left
+            // the view: their end was not seen. They are not on when the
+            // next fight starts.
+            BuffEvent::Gone { part, at_us } => {
+                let ids: Vec<i32> = self
+                    .active
+                    .keys()
+                    .filter(|(on, _)| on == part)
+                    .map(|(_, id)| *id)
+                    .collect();
+                for id in ids {
+                    self.update_buff(*part, id, |what| {
+                        if let What::Buff { gone_us, .. } = what {
+                            *gone_us = Some(*at_us);
+                        }
+                    });
+                }
+                self.active.retain(|(on, _), _| on != part);
+                self.part_seen.remove(part);
+            }
         }
     }
 
     /// Change the record of a buff wherever it is kept: among the buffs on
-    /// now, in the last fight's record, and among the entries kept for the
-    /// next fight.
+    /// now, and in the last fight's record.
     fn update_buff(&mut self, part: u32, id: i32, change: impl Fn(&mut What)) {
         let is_it = |entry: &Entry| {
             matches!(
@@ -973,9 +1018,6 @@ impl CombatLog {
             .back_mut()
             .and_then(|fight| fight.entries.iter_mut().rev().find(|entry| is_it(entry)))
         {
-            change(&mut entry.what);
-        }
-        if let Some(entry) = self.recent.iter_mut().rev().find(|entry| is_it(entry)) {
             change(&mut entry.what);
         }
     }
@@ -1022,24 +1064,32 @@ impl CombatLog {
                 log.insert(entry);
             }
         }
-        // The buffs on since before that: the record says since when. One
-        // whose duration ran out, or that was not seen for long, is gone:
-        // its removal was missed.
+        // The buffs on: the record says since when. One whose duration ran
+        // out before the fight, or whose part sent nothing for long, is
+        // gone: its removal was missed.
+        let silent_since = fight.started_at_us - MAX_CARRY_US;
+        self.part_seen.retain(|_, at_us| *at_us >= silent_since);
+        let part_seen = &self.part_seen;
         self.active.retain(|_, entry| match &entry.what {
             What::Buff {
-                duration_us: Some(duration),
+                part,
+                duration_us,
+                refreshed_us,
                 ..
-            } => entry.at_us + duration >= from,
-            What::Buff { .. } => entry.at_us >= fight.started_at_us - MAX_CARRY_US,
+            } => match duration_us {
+                Some(duration) => {
+                    refreshed_us
+                        .unwrap_or(entry.at_us)
+                        .saturating_add(*duration)
+                        >= from
+                }
+                None => part_seen.contains_key(part),
+            },
             _ => false,
         });
-        let mut before: Vec<&Entry> = self
-            .active
-            .values()
-            .filter(|entry| entry.at_us < from)
-            .collect();
-        before.sort_by_key(|entry| entry.at_us);
-        for entry in before {
+        let mut on: Vec<&Entry> = self.active.values().collect();
+        on.sort_by_key(|entry| entry.at_us);
+        for entry in on {
             log.insert(entry.clone());
         }
         self.fights.push_back(log);
@@ -1351,8 +1401,9 @@ mod tests {
                     class,
                     stacks,
                     ended_us,
+                    gone_us,
                     ..
-                } => format!("buff {character:?} {class:?} {stacks:?} {ended_us:?}"),
+                } => format!("buff {character:?} {class:?} {stacks:?} {ended_us:?} {gone_us:?}"),
                 What::Interface { shown } => format!("interface {shown}"),
             })
             .collect()
@@ -1943,12 +1994,36 @@ mod tests {
         log.set_owners(&owners);
         // On Zankou since long before the fight.
         log.buff(&started(360_492, 51, NAMED, SECOND, Some(15 * SECOND)));
-        // One that ran out before the fight, and one not seen for too long:
-        // their removal was missed. Left out.
+        // One that ran out before the fight: its removal was missed. Left
+        // out. One put on long before with no duration stays, as long as
+        // its part sends changes; one on a part that went silent is gone.
         log.buff(&started(360_492, 40, NAMED, SECOND, Some(3 * SECOND)));
         log.buff(&started(360_492, 41, NAMED, -11 * 60 * SECOND, None));
+        log.buff(&started(88, 1, NAMED, -11 * 60 * SECOND, None));
+        // One that ran out, but was put on again since.
+        log.buff(&started(360_492, 42, NAMED, 2 * SECOND, Some(3 * SECOND)));
+        log.buff(&BuffEvent::Changed {
+            part: 360_492,
+            id: 42,
+            at_us: 8 * SECOND,
+            duration_us: None,
+            stacks: None,
+            refreshed: true,
+        });
         // On an enemy's part, of an effect the game shows nobody: left out.
         log.buff(&started(77, 3, "GE_CoolDownBase", 2 * SECOND, None));
+        // Buffs between fights do not push out the key presses that lead
+        // to one.
+        log.keys(9 * SECOND, LMB);
+        for id in 100..100 + 2 * MAX_RECENT as i32 {
+            log.buff(&started(
+                360_492,
+                id,
+                "GE_CoolDownBase",
+                9 * SECOND + 100_000,
+                Some(100_000),
+            ));
+        }
         // On an enemy's part, but one the game names: recorded.
         log.buff(&started(
             77,
@@ -1964,6 +2039,7 @@ mod tests {
             at_us: 11 * SECOND,
             duration_us: None,
             stacks: Some(2),
+            refreshed: false,
         });
         log.buff(&BuffEvent::Ended {
             part: 360_492,
@@ -1977,41 +2053,69 @@ mod tests {
         });
         log.fight_ended(&fight(10 * SECOND, Some(13 * SECOND)));
         let record = log.newest().unwrap();
-        assert_eq!(
-            kinds(&record),
-            [
-                format!("buff Some(\"Zankou\") Some(\"{NAMED}\") Some(2) Some(12000000)"),
-                format!("buff None Some(\"{NAMED}\") Some(1) None"),
-            ]
-        );
+        let named = |stacks: &str, ended: &str, gone: &str| {
+            format!("buff Some(\"Zankou\") Some(\"{NAMED}\") {stacks} {ended} {gone}")
+        };
+        let mut expected = vec![
+            named("Some(1)", "None", "None"),
+            named("Some(2)", "Some(12000000)", "None"),
+            named("Some(1)", "None", "None"),
+            "LMB None".to_owned(),
+        ];
+        expected.extend(std::iter::repeat_n(
+            "buff Some(\"Zankou\") Some(\"GE_CoolDownBase\") Some(1) None None".to_owned(),
+            2 * MAX_RECENT,
+        ));
+        expected.push(format!("buff None Some(\"{NAMED}\") Some(1) None None"));
+        assert_eq!(kinds(&record), expected);
         // The record says since when it was on, and what the game calls it.
-        assert_eq!(record.entries[0].at_us, SECOND);
+        assert_eq!(record.entries[0].at_us, -11 * 60 * SECOND);
+        assert_eq!(record.entries[1].at_us, SECOND);
         let What::Buff {
             name, duration_us, ..
-        } = &record.entries[0].what
+        } = &record.entries[1].what
         else {
             panic!("a buff");
         };
         assert_eq!(name.as_deref(), Some("Ravenous Blade"));
         assert_eq!(*duration_us, Some(15 * SECOND));
+        assert!(matches!(
+            &record.entries[2].what,
+            What::Buff {
+                id: 42,
+                refreshed_us: Some(8_000_000),
+                ..
+            }
+        ));
         let json = serde_json::to_value(&record).unwrap();
-        assert_eq!(json["entries"][0]["kind"], "buff");
-        assert_eq!(json["entries"][0]["endedUs"], 12_000_000);
+        assert_eq!(json["entries"][1]["kind"], "buff");
+        assert_eq!(json["entries"][1]["endedUs"], 12_000_000);
+        assert!(json["entries"][1].get("goneUs").is_none());
+        assert_eq!(json["entries"][2]["refreshedUs"], 8_000_000);
         let read: FightLog = serde_json::from_value(json).unwrap();
         assert_eq!(read.entries, record.entries);
-        // The one that ended is not carried into the next fight; the other is.
+        // The one that ended is not carried into the next fight; the ones
+        // still on are, the short cooldowns ran out.
         log.fight_started(&fight(20 * SECOND, None), None);
         assert_eq!(
             kinds(&log.newest().unwrap()),
-            [format!("buff None Some(\"{NAMED}\") Some(1) None")]
+            [
+                named("Some(1)", "None", "None"),
+                format!("buff None Some(\"{NAMED}\") Some(1) None None"),
+            ]
         );
-        log.fight_ended(&fight(20 * SECOND, Some(21 * SECOND)));
-        // The part left the view: its buff is not on in the fight after.
+        // A part left the view during the fight: the record says when.
         log.buff(&BuffEvent::Gone {
             part: 77,
-            at_us: 22 * SECOND,
+            at_us: 20 * SECOND + 500_000,
         });
-        log.fight_started(&fight(30 * SECOND, None), None);
+        assert_eq!(
+            kinds(&log.newest().unwrap())[1],
+            format!("buff None Some(\"{NAMED}\") Some(1) None Some(20500000)")
+        );
+        log.fight_ended(&fight(20 * SECOND, Some(21 * SECOND)));
+        // Its buff is not on in the fight after; Zankou's part went silent.
+        log.fight_started(&fight(31 * 60 * SECOND, None), None);
         assert!(kinds(&log.newest().unwrap()).is_empty());
     }
 

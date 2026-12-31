@@ -18,6 +18,7 @@ import {
   discords,
   endText,
   type Hit,
+  isGuessedEnd,
   lastsText,
   type Quiet,
   quietText,
@@ -188,7 +189,7 @@ function Card({
   }
   if (mark.kind === "buff") {
     const { buff } = mark;
-    const since = buff.fromUs < startedAtUs ? "Since before the fight" : at(buff.fromUs);
+    const since = buff.fromUs < startedAtUs ? "Before the fight" : at(buff.fromUs);
     return (
       <>
         <CardHead title={buff.name} when={`${since} to ${at(buff.toUs)}`}>
@@ -198,7 +199,7 @@ function Card({
           <Row label="On">{buff.who}</Row>
           <Row label="Lasts">{lastsText(buff)}</Row>
           {buff.stacks !== null && buff.stacks > 1 && <Row label="Stacks">{buff.stacks}</Row>}
-          <Row label="Ended">{buffEndText(buff)}</Row>
+          <Row label="Ended">{buffEndText(buff, startedAtUs)}</Row>
         </dl>
         {buff.desc && <p className="mt-2 text-dim">{buff.desc}</p>}
       </>
@@ -301,9 +302,9 @@ function markLabel(mark: Mark, startedAtUs: number): string {
   }
   if (mark.kind === "buff") {
     const { buff } = mark;
-    const since = buff.fromUs < startedAtUs ? "Since before the fight" : at;
+    const since = buff.fromUs < startedAtUs ? "Before the fight" : at;
     const stacks = buff.stacks !== null && buff.stacks > 1 ? `, ${buff.stacks} stacks` : "";
-    return `${since}, ${buff.name} on ${buff.who}${stacks}, lasts ${lastsText(buff)}. ${buffEndText(buff)}`;
+    return `${since}, ${buff.name} on ${buff.who}${stacks}, lasts ${lastsText(buff)}. ${buffEndText(buff, startedAtUs)}`;
   }
   const { reaction } = mark;
   const by = reaction.switch ? ` from ${reaction.switch.from} to ${reaction.switch.to}` : "";
@@ -401,7 +402,7 @@ export function FightMap({
   const buffCount = buffLines.length + (moreBuffs > 0 ? 1 : 0);
   const buffY = lanesEnd + 12;
   const buffsEnd = buffCount > 0 ? buffY + buffCount * ROW + 4 : lanesEnd;
-  const buffRow = (name: string) => buffY + buffLines.findIndex((row) => row.name === name) * ROW;
+  const buffRow = (key: string) => buffY + buffLines.findIndex((row) => row.key === key) * ROW;
   const kinds = [...new Set(reactions.map((reaction) => reaction.name))];
   const together = useMemo(() => discords(reactions), [reactions]);
   const enemyRows = (breaks.length > 0 ? 1 : 0) + kinds.length + (together.length > 0 ? 1 : 0);
@@ -471,10 +472,10 @@ export function FightMap({
     row.spans.forEach((buff, index) => {
       marks.push({
         kind: "buff",
-        key: `buff-${row.name}-${index}`,
+        key: `buff-${row.key}-${index}`,
         atUs: buff.fromUs,
         x: x(buff.fromUs),
-        y: buffRow(row.name),
+        y: buffRow(row.key),
         buff,
       });
     });
@@ -609,13 +610,12 @@ export function FightMap({
 
           {buffCount > 0 && <path d={`M0,${buffY - 10}H${GUTTER}`} stroke="var(--color-line)" />}
           {buffLines.map((row) => {
-            const who = row.spans[0]?.who ?? "";
-            const y = buffRow(row.name);
+            const y = buffRow(row.key);
             const long = row.name.length * 6.6 > GUTTER - 32;
             return (
-              <g key={row.name}>
+              <g key={row.key}>
                 <foreignObject x="0" y={y + 1} width="20" height="20">
-                  <Face name={who} color={colors.get(who) ?? PLAIN_FILL} size={20} />
+                  <Face name={row.who} color={colors.get(row.who) ?? PLAIN_FILL} size={20} />
                 </foreignObject>
                 <text
                   x="26"
@@ -855,7 +855,7 @@ export function FightMap({
               if (mark.kind !== "buff") return null;
               const { buff } = mark;
               const w = Math.max(6, x(buff.toUs) - mark.x);
-              const guess = buff.end === "duration";
+              const guess = isGuessedEnd(buff);
               const stacks = buff.stacks !== null && buff.stacks > 1 ? `×${buff.stacks}` : null;
               return (
                 <g key={mark.key} {...act(mark)}>
@@ -871,7 +871,14 @@ export function FightMap({
                     strokeDasharray="3 3"
                   />
                   {stacks && w > 30 && (
-                    <text x={mark.x + 6} y={mark.y + 15} fontSize="12" fontWeight="600" fill="#fff">
+                    <text
+                      x={mark.x + 6}
+                      y={mark.y + 15}
+                      fontSize="12"
+                      fontWeight="600"
+                      fill="var(--color-ink)"
+                      {...halo}
+                    >
                       {stacks}
                     </text>
                   )}

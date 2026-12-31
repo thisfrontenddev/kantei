@@ -336,21 +336,15 @@ impl HitTracker {
         std::mem::take(&mut self.fresh)
     }
 
-    /// The hits [`HitTracker::offer`] returned earlier whose
-    /// [`Hit::break_bar`] has become known since the last time this was
-    /// asked, oldest first.
     /// What happened to buffs since the last time this was asked, oldest
     /// first. For a live view; [`HitTracker::owners`] says whose each part is.
     pub fn take_buff_events(&mut self) -> Vec<BuffEvent> {
         self.buffs.take_events()
     }
 
-    /// How many changes of buff lists were read, and how many items of
-    /// them could not be.
-    pub fn buff_counts(&self) -> (u32, u32) {
-        (self.buffs.changes, self.buffs.unread)
-    }
-
+    /// The hits [`HitTracker::offer`] returned earlier whose
+    /// [`Hit::break_bar`] has become known since the last time this was
+    /// asked, oldest first.
     pub fn take_break_hits(&mut self) -> Vec<Hit> {
         std::mem::take(&mut self.break_hits)
     }

@@ -84,13 +84,16 @@ pub enum BuffEvent {
         duration_us: Option<i64>,
         stacks: Option<i32>,
     },
-    /// The server changed an item: its stacks, or its duration.
+    /// The server changed an item: its stacks, its duration, or its start
+    /// time (`refreshed`: the effect was put on again and its duration
+    /// counts from `at_us`).
     Changed {
         part: u32,
         id: i32,
         at_us: i64,
         duration_us: Option<i64>,
         stacks: Option<i32>,
+        refreshed: bool,
     },
     /// The server removed the effect.
     Ended { part: u32, id: i32, at_us: i64 },
@@ -127,8 +130,14 @@ fn is_effect(class: &str) -> bool {
     class.starts_with("Buff_") || class.starts_with("GE_")
 }
 
+/// Longest duration taken for real: a day. A larger or infinite value is a
+/// misread item, and is taken as one that lasts until removed.
+const MAX_DURATION_S: f32 = 24.0 * 3600.0;
+
 fn seconds_to_us(seconds: f32) -> Option<i64> {
-    (seconds >= 0.0).then(|| (f64::from(seconds) * 1e6).round() as i64)
+    (0.0..=MAX_DURATION_S)
+        .contains(&seconds)
+        .then(|| (f64::from(seconds) * 1e6).round() as i64)
 }
 
 impl BuffTracker {
@@ -237,7 +246,19 @@ impl BuffTracker {
                 // duration, is a chance match of the shape, not an effect.
                 (Some(class), _)
                     if !self.classes.contains_key(&class) && item.duration.is_none() => {}
-                (Some(class), _) => {
+                // An item sent again with its class (a change built on an
+                // older state) is the same effect, not a new one.
+                (Some(_), true) => {
+                    self.push(BuffEvent::Changed {
+                        part,
+                        id: item.id,
+                        at_us: ts_us,
+                        duration_us,
+                        stacks: item.stacks,
+                        refreshed: false,
+                    });
+                }
+                (Some(class), false) => {
                     let class = self.classes.get(&class).cloned();
                     if self.live.len() >= MAX_LIVE {
                         self.live.clear();
@@ -252,13 +273,18 @@ impl BuffTracker {
                         stacks: item.stacks,
                     });
                 }
-                (None, true) if item.duration.is_some() || item.stacks.is_some() => {
+                (None, true)
+                    if item.duration.is_some()
+                        || item.stacks.is_some()
+                        || item.started_at.is_some() =>
+                {
                     self.push(BuffEvent::Changed {
                         part,
                         id: item.id,
                         at_us: ts_us,
                         duration_us,
                         stacks: item.stacks,
+                        refreshed: item.started_at.is_some(),
                     });
                 }
                 _ => {}
@@ -368,6 +394,7 @@ mod tests {
                     at_us: 2_000,
                     duration_us: None,
                     stacks: Some(2),
+                    refreshed: false,
                 },
                 BuffEvent::Ended {
                     part: PART,
@@ -378,6 +405,80 @@ mod tests {
         );
         assert_eq!(tracker.changes, 3);
         assert!(tracker.take_events().is_empty());
+    }
+
+    #[test]
+    fn a_new_start_time_is_a_refresh_and_an_item_sent_again_is_no_new_effect() {
+        let mut tracker = tracker();
+        tracker.offer(
+            1_000,
+            &change(PART, 10, 9, &[], &[added(51, DAMAGE_UP, 30.0, 1)]),
+        );
+        // Put on again: the server sends the new start time alone.
+        let refresh = SynthItem {
+            id: 51,
+            started_at: Some(1234.5),
+            ..SynthItem::default()
+        };
+        tracker.offer(2_000, &change(PART, 11, 10, &[], &[refresh]));
+        // A change built on an older state sends the whole item again.
+        tracker.offer(
+            3_000,
+            &change(PART, 12, 9, &[], &[added(51, DAMAGE_UP, 30.0, 3)]),
+        );
+        let events = tracker.take_events();
+        assert_eq!(events.len(), 3);
+        assert!(matches!(events[0], BuffEvent::Started { id: 51, .. }));
+        assert_eq!(
+            events[1],
+            BuffEvent::Changed {
+                part: PART,
+                id: 51,
+                at_us: 2_000,
+                duration_us: None,
+                stacks: None,
+                refreshed: true,
+            }
+        );
+        assert_eq!(
+            events[2],
+            BuffEvent::Changed {
+                part: PART,
+                id: 51,
+                at_us: 3_000,
+                duration_us: Some(30_000_000),
+                stacks: Some(3),
+                refreshed: false,
+            }
+        );
+    }
+
+    #[test]
+    fn a_duration_that_cannot_be_is_none() {
+        let mut tracker = tracker();
+        tracker.offer(
+            1_000,
+            &change(
+                PART,
+                10,
+                9,
+                &[],
+                &[
+                    added(7, COOLDOWN, f32::INFINITY, 1),
+                    added(8, COOLDOWN, 1e30, 1),
+                    added(9, COOLDOWN, 3600.0, 1),
+                ],
+            ),
+        );
+        let durations: Vec<Option<i64>> = tracker
+            .take_events()
+            .iter()
+            .map(|event| match event {
+                BuffEvent::Started { duration_us, .. } => *duration_us,
+                _ => panic!("a start"),
+            })
+            .collect();
+        assert_eq!(durations, [None, None, Some(3_600_000_000)]);
     }
 
     #[test]

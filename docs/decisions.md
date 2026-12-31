@@ -317,16 +317,19 @@ out from the fight's record alone:
   total damage. A test holds that. Buffs add nothing to it: what a buff
   changes in the numbers is not read.
 - **Buffs** are bars under the characters' lines, one row for each buff the
-  game names, in the colour of the character it is on and for as long as it
-  was on. A character who only got a buff has a row but no line. The bar
-  ends where the server removed the buff. When the removal was not seen, it
-  ends where the buff's own duration runs out, faint with a dashed edge:
-  that end is a guess, and the card says so. A buff with no duration that
-  was not removed runs to the fight's end. One on since before the fight
-  starts at the left edge. The map keeps the six buffs on for the longest
-  and counts the rest. The game's inner effects (cooldowns, counters), which
-  it never shows, are not drawn; the timeline's "Buffs" filter lists them by
-  class.
+  game names on each character, with the character's face, in the
+  character's colour and for as long as the buff was on. A character who
+  only got a buff has a row but no line. The bar ends where the server
+  removed the buff. When the removal was not seen, it ends where the buff's
+  own duration runs out (counted from the last time it was put on), faint
+  with a dashed edge: that end is a guess, and the card says so. A buff
+  with no duration that was not removed runs to the fight's end; when its
+  character left the view with it on, that bar is dashed too, and the card
+  says when. One on since before the fight starts at the left edge; one
+  that was over before the fight started is not drawn. The map keeps the
+  six buffs on for the longest and counts the rest. The game's inner
+  effects (cooldowns, counters), which it never shows, are not drawn and
+  not listed: `nte log` has them.
 
 **"Open video"** asks Explorer to open the file, so the player does not run
 as administrator.

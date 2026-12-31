@@ -318,8 +318,18 @@ export type FightEntry = {
   /** How long it lasts by itself; null when it lasts until removed. */
   durationUs: number | null,
   stacks: number | null,
+  /**
+   * When the server put it on again, the last time: its duration
+   * counts from then.
+   */
+  refreshedUs?: number,
   /** When the server removed it; null while that was not seen. */
   endedUs: number | null,
+  /**
+   * When the character left the player's view with the buff still
+   * on: what came of it after was not seen.
+   */
+  goneUs?: number,
 } | {
   "kind": "interface",
   shown: boolean,

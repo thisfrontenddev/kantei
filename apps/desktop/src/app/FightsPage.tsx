@@ -7,6 +7,7 @@ import { activeUs, amount, lastedUs } from "../lib/combatLog";
 import {
   breaksOf,
   buffsOf,
+  isGuessedEnd,
   longestWait,
   quietSwitches,
   reactionsOf,
@@ -485,7 +486,10 @@ function FightBody({ detail }: { detail: FightDetail }) {
   const names = useMemo(() => {
     return [...new Set([...namesOf(fight), ...figures.turns.map((turn) => turn.who)])];
   }, [fight, figures]);
-  const buffs = useMemo(() => buffsOf(entries, figures.end), [entries, figures.end]);
+  const buffs = useMemo(
+    () => buffsOf(entries, fight.startedAtUs, figures.end),
+    [entries, fight.startedAtUs, figures.end],
+  );
   // One who only got a buff has no line, but keeps the colour of the team.
   const colors = useMemo(
     () => teamColors([...names, ...buffs.map((buff) => buff.who)]),
@@ -519,10 +523,8 @@ function FightBody({ detail }: { detail: FightDetail }) {
             {figures.quiet.some((one) => one.could) && (
               <span>Struck circle: could have reacted</span>
             )}
-            {buffs.length > 0 && <span>Bar under the lines: a buff, as long as it was on</span>}
-            {buffs.some((one) => one.end === "duration") && (
-              <span>Dashed bar: end most likely, from the buff's duration</span>
-            )}
+            {buffs.length > 0 && <span>Bar: a buff, while on</span>}
+            {buffs.some(isGuessedEnd) && <span>Dashed bar: end not seen</span>}
             {figures.hidden.length > 0 && <span>Grey: cutscene, not counted</span>}
             <span className="hidden xl:inline">
               Click a circle to see its moment in the timeline

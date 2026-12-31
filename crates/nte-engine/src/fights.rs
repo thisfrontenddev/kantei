@@ -1136,6 +1136,10 @@ fn merge(old: &FightLog, mut new: FightLog) -> Result<(FightLog, u32), String> {
     if count(old, is_skill) > 0 && count(&new, is_skill) == 0 {
         return Err("the capture now gives no skill calls where some are stored".to_owned());
     }
+    let is_buff = |what: &What| matches!(what, What::Buff { .. });
+    if count(old, is_buff) > 0 && count(&new, is_buff) == 0 {
+        return Err("the capture now gives no buffs where some are stored".to_owned());
+    }
     let kept = keep_known(old, &mut new)?;
     for entry in &old.entries {
         if let What::Input { .. } = entry.what {
@@ -2151,6 +2155,41 @@ mod tests {
         assert!(report.failed[1]
             .reason
             .starts_with("its capture could not be read"));
+    }
+
+    #[test]
+    fn a_reading_without_the_stored_buffs_is_turned_down() {
+        let mut old: FightLog = serde_json::from_value(old_log()).unwrap();
+        let new: FightLog = serde_json::from_value(old_log()).unwrap();
+        assert!(merge(&old, new.clone()).is_ok());
+        old.insert(Entry {
+            at_us: NOON + 11 * SECOND,
+            what: What::Buff {
+                part: 360_492,
+                character: Some("Zankou".to_owned()),
+                id: 51,
+                class: Some("Buff_Fork_DemonBlade_CritDmgUp".to_owned()),
+                name: Some("Ravenous Blade".to_owned()),
+                desc: None,
+                duration_us: Some(15 * SECOND),
+                stacks: Some(1),
+                refreshed_us: None,
+                ended_us: None,
+                gone_us: None,
+            },
+        });
+        assert_eq!(
+            merge(&old, new.clone()).unwrap_err(),
+            "the capture now gives no buffs where some are stored"
+        );
+        let mut with_buff = new;
+        let buff = old
+            .entries
+            .iter()
+            .find(|entry| matches!(entry.what, What::Buff { .. }))
+            .unwrap();
+        with_buff.insert(buff.clone());
+        assert_eq!(merge(&old, with_buff).err(), None);
     }
 
     /// The first fight as a build that read the calculations stored it: the
