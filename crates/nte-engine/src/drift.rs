@@ -1245,6 +1245,17 @@ mod tests {
         assert_eq!(reports[0].kind, "hit_report_layout");
         assert_eq!(reports[0].count, 2);
         assert_eq!(reports[0].sample.len(), SAMPLE_BYTES * 2 + '…'.len_utf8());
+        // The sample starts at the report's known part, not at the
+        // undocumented bits before it.
+        let mut assembler = Assembler::new();
+        let messages = assembler.offer(&filler, Sender::Client).unwrap();
+        let message = &messages[0];
+        let known_from = HIT_REPORT_KNOWN_FROM_BIT / 8;
+        assert_eq!(
+            reports[0].sample,
+            hex(&message.data[known_from..], SAMPLE_BYTES)
+        );
+        assert_ne!(reports[0].sample, hex(&message.data, SAMPLE_BYTES));
 
         // A real report is not.
         let real = session.packet(Sender::Client, 101, report(1, 1));
@@ -1450,8 +1461,8 @@ mod tests {
         assert!(watcher.offer(SECOND, &whole).is_some());
         assert!(watcher.take_problems().is_empty());
         // Cut inside its records: the page ends before they do.
-        let cut = &whole[..whole.len() - 12];
-        assert!(watcher.offer(2 * SECOND, cut).is_none());
+        let page_cut = &whole[..whole.len() - 12];
+        assert!(watcher.offer(2 * SECOND, page_cut).is_none());
         let boards = vec![BoardState {
             board: "Lottery_Permanent".to_owned(),
             map_type: "CardPool_NewRole".to_owned(),
@@ -1465,10 +1476,10 @@ mod tests {
             flag: 1,
             unknown: 36,
         }];
-        let whole = synth_board_states(&boards, 2);
-        assert!(watcher.offer(3 * SECOND, &whole).is_some());
-        let cut = &whole[..whole.len() - 12];
-        assert!(watcher.offer(4 * SECOND, cut).is_none());
+        let boards_whole = synth_board_states(&boards, 2);
+        assert!(watcher.offer(3 * SECOND, &boards_whole).is_some());
+        let board_cut = &boards_whole[..boards_whole.len() - 12];
+        assert!(watcher.offer(4 * SECOND, board_cut).is_none());
         let problems = watcher.take_problems();
         assert_eq!(problems.len(), 2);
         for problem in &problems {
@@ -1482,6 +1493,23 @@ mod tests {
             assert!(report.came.contains("ends before"), "{}", report.came);
             assert!(!report.sample.is_empty());
             assert!(report.sample.len() <= SAMPLE_BYTES * 2 + '…'.len_utf8());
+        }
+        // Each sample starts at the byte of the struct name, not at the
+        // undocumented bytes before it.
+        for (report, (payload, name)) in reports.iter().zip([
+            (page_cut, nte_protocol::pulls::RECORD_STRUCT),
+            (board_cut, nte_protocol::boards::BOARD_STRUCT),
+        ]) {
+            let from = find_fstring(payload, name).unwrap() / 8;
+            // The page has a header before its name; the board state is
+            // written with two lead bits only.
+            assert_eq!(from > 0, name == nte_protocol::pulls::RECORD_STRUCT);
+            let to = payload.len().min(from + SAMPLE_BYTES);
+            assert_eq!(
+                report.sample,
+                hex(&payload[from..to], SAMPLE_BYTES),
+                "{name}"
+            );
         }
     }
 
