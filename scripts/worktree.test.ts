@@ -5,7 +5,15 @@
 
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -38,16 +46,22 @@ beforeAll(() => {
 });
 
 const isLink = (folder: string) => existsSync(folder) && lstatSync(folder).isSymbolicLink();
+// The temp folder can have a short name (`RUNNER~1` on CI); git answers with
+// the long one. Paths are compared as they really are.
+const same = (a: string | null, b: string) =>
+  a !== null && realpathSync.native(a).toLowerCase() === realpathSync.native(b).toLowerCase();
 
 test("the main checkout is found from a worktree, and is itself from itself", () => {
-  expect(mainCheckout(worktree)?.toLowerCase()).toBe(main.toLowerCase());
-  expect(mainCheckout(main)?.toLowerCase()).toBe(main.toLowerCase());
+  expect(same(mainCheckout(worktree), main)).toBe(true);
+  expect(same(mainCheckout(main), main)).toBe(true);
   expect(mainCheckout(alone)).toBeNull();
 });
 
 test("in a worktree, data/test becomes a link to the main checkout's copy", () => {
   const said = shareTestData(worktree);
-  expect(said).toContain(path.join(main, "data", "test"));
+  expect(said).toContain("data\\test leads to the copy of the real data in ");
+  const shared = said?.slice(said.indexOf(" in ") + 4) ?? "";
+  expect(same(shared, path.join(main, "data", "test"))).toBe(true);
   expect(isLink(path.join(worktree, "data", "test"))).toBe(true);
   // What is written through the link lands in the main checkout.
   writeFileSync(path.join(worktree, "data", "test", "copy.txt"), "real\n");
