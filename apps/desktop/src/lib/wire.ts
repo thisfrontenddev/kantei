@@ -32,6 +32,11 @@ export type AppInfo = {
   recorder: RecorderStatus,
   /** The overlay's settings. */
   overlay: OverlaySettings,
+  /**
+   * Where the game's traffic did not match what Kantei knows, the
+   * report seen last first.
+   */
+  drift: Array<DriftReport>,
 };
 
 export type AutoCaptureStatus = {
@@ -149,6 +154,33 @@ export type Diagnostics = {
 
 /** Direction relative to this machine. */
 export type Direction = "outbound" | "inbound";
+
+/** One report entry, as `nte drift` prints it and the app shows it. */
+export type DriftReport = {
+  /** Its row in the database; 0 for one read from a capture file. */
+  id: number,
+  /** The kind of mismatch, by its stored name (`fight_state_call`). */
+  kind: string,
+  /** The kind, as shown to the user. */
+  title: string,
+  /** What of that kind: a call number, an id, a failure's name. */
+  key: string,
+  kanteiVersion: string,
+  /** The version of the game the built-in tables were made from. */
+  gameDataVersion: string,
+  /** The game client's version, when the traffic showed it. */
+  gameVersion: string | null,
+  expected: string,
+  came: string,
+  /** How often it was seen. */
+  count: number,
+  firstSeenUs: number,
+  lastSeenUs: number,
+  /** The capture it was last seen in, when it was stored from one. */
+  sessionId: number | null,
+  /** The smallest sample needed to adapt, as text. */
+  sample: string,
+};
 
 /** What one enemy took from the player's characters in a fight. */
 export type EnemyTaken = {

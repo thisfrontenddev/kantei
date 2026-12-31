@@ -72,6 +72,11 @@ const SMALL_CALLS_KEPT: usize = 24;
 /// A fight with this many hit reports and no skill call means the skill
 /// calls moved; fewer can be an effect that lingered.
 const MIN_REPORTS_FOR_SKILLS: u32 = 5;
+/// A fight started by its hits with this many hit reports means the fight
+/// state call moved; fewer is an effect that lingered past the aftermath
+/// window: in a real capture of the known build, two such "fights" of one
+/// report each were seen.
+const MIN_REPORTS_BY_HITS: u32 = 3;
 /// Reports remembered while their answer is awaited, as the hit tracker does.
 const MAX_PENDING: usize = 256;
 /// No message is longer than this many bits in the game channel.
@@ -472,7 +477,9 @@ impl DriftTracker {
                 continue;
             };
             match self.reports.remove(&answer.request) {
-                Some(claims) if claims != answer.hits.len() => self.report(
+                // An answer without hits is the server's no, not a layout:
+                // five were seen in one real capture of the known build.
+                Some(claims) if claims != answer.hits.len() && !answer.hits.is_empty() => self.report(
                     Kind::HitCountMismatch,
                     "claims".to_owned(),
                     ts_us,
@@ -535,7 +542,11 @@ impl DriftTracker {
                     (call.ts_us - at_us) as f64 / 1_000_000.0,
                     call.index,
                     call.bits,
-                    call.data
+                    if call.data.is_empty() {
+                        "-"
+                    } else {
+                        &call.data
+                    }
                 )
             })
             .collect::<Vec<_>>()
@@ -546,7 +557,7 @@ impl DriftTracker {
     pub fn fight_ended(&mut self, fight: &Fight) {
         self.in_fight = false;
         let ended_us = fight.ended_at_us.unwrap_or(fight.started_at_us);
-        if fight.started_by == FightStart::Hits {
+        if fight.started_by == FightStart::Hits && fight.hit_reports >= MIN_REPORTS_BY_HITS {
             let sample = self
                 .hits_started
                 .take()
@@ -1032,6 +1043,14 @@ mod tests {
     }
 
     #[test]
+    fn a_short_fight_by_hits_is_an_effect_that_lingered() {
+        let mut tracker = new_tracker();
+        tracker.fight_started(&fight(FightStart::Hits, 0));
+        tracker.fight_ended(&fight(FightStart::Hits, MIN_REPORTS_BY_HITS - 1));
+        assert!(kinds(&mut tracker).is_empty());
+    }
+
+    #[test]
     fn a_fight_with_hits_and_no_skill_call_tallies_the_calls_on_parts() {
         let mut session = Session::new();
         let mut tracker = new_tracker();
@@ -1114,6 +1133,11 @@ mod tests {
         tracker.offer(3 * SECOND + 50_000, SERVER, Sender::Server, &answered);
         let orphan = session.packet(Sender::Server, 101, answer(9, 1));
         tracker.offer(4 * SECOND, SERVER, Sender::Server, &orphan);
+        // An answer without hits is the server's no, not a mismatch.
+        let sent = session.packet(Sender::Client, 101, report(4, 1));
+        tracker.offer(5 * SECOND, SERVER, Sender::Client, &sent);
+        let refused = session.packet(Sender::Server, 101, answer(4, 0));
+        tracker.offer(5 * SECOND + 50_000, SERVER, Sender::Server, &refused);
         assert_eq!(
             kinds(&mut tracker),
             [

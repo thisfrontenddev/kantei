@@ -68,10 +68,13 @@ Captures contain your account's traffic. They stay on this machine, and
 | Critical hits (`nte hits`, fight log)                                                                                                                                           | Decoded from capture files: 38 hits compared with a fight video, 29 critical and 9 not, by three characters, all agree. Not in the overlay yet, not seen live                                                                                                       |
 | The enemy's Break bar: what a hit took, what is left, the Break (`nte hits`, fight log)                                                                                         | Decoded from capture files: each of 72 attacks always takes the same amount, and one value was measured on the video. Not in the overlay yet, not seen live                                                                                                         |
 | Combat: other attribute changes, buffs                                                                                                                                          | Found in the traffic, **not decoded**                                                                                                                                                                                                                               |
+| Drift reports: traffic that no longer matches what the app reads (`nte drift`, header line, Settings)                                                                           | Built for nine shapes; checked on synthetic traffic with one call number moved. No real capture with a changed game build seen yet                                                                                                                                  |
 | Damage meter, HUD, build simulation                                                                                                                                             | Not started                                                                                                                                                                                                                                                         |
 
 "Load sample" in the app, and `nte sample`, produce **synthetic** traffic for
-trying the interface. It is not game data.
+trying the interface. It is not game data. The sample holds one fight written
+as the game writes it, so that `nte fights`, `nte hits` and `nte drift` read
+it.
 
 ## Layout
 
@@ -184,6 +187,9 @@ cargo run -p nte-cli -- share <video>         # a recording as MP4, plus a small
 cargo run -p nte-cli -- pulls                 # stored pull history and what is missing
 cargo run -p nte-cli -- pulls --limit 0 --csv exports/pulls.csv
 cargo run -p nte-cli -- pulls <file.pcap>     # the pages of one capture file only
+cargo run -p nte-cli -- drift                 # where the traffic did not match what the app reads
+cargo run -p nte-cli -- drift <file.pcap>     # the same, read anew from one capture file (--keep stores them)
+cargo run -p nte-cli -- sample out.pcap --move-call 822=823   # synthetic traffic with a call moved, for `nte drift`
 ```
 
 ### Working with agents
@@ -724,6 +730,50 @@ sends the part's id alone. Reading the client's the server's way left 962 of
 
 Blocks of replicated properties (3,036 in the first capture) are not decoded:
 they carry no lengths, so reading them needs each class's property list.
+
+### Drift: when the traffic no longer matches
+
+Call numbers, field layouts and the name tables belong to one game build. A
+game update that moves a call or adds a field would make the app read less, or
+read wrong, in silence. `crates/nte-engine/src/drift.rs` checks the shape of
+what each reader reads while a capture runs and writes a report entry when the
+traffic does not match. The entries go to the `drift_report` table of the
+database, one row per kind and key for one build of Kantei and one version of
+the game data; a row seen again adds to its count. At most 200 rows are kept;
+the ones seen longest ago go first.
+
+Each entry holds Kantei's version, the game data's version (`1.6.6 (CN)`,
+from `crates/nte-engine/data/source.json`), the game client's version when the
+traffic shows it (not read yet: the column stays empty), what was expected,
+what came, how often, when, and the smallest sample needed to adapt. A sample
+is text: for a moved call, the small calls seen before the fight with their
+numbers and bits; for a layout that did not decode, the first 48 bytes of the
+message. A sample never holds more than the start of one message, and no
+account identifier. Reports stay on this machine.
+
+The shapes checked, and what makes a report:
+
+| Kind                        | Expected                                                     | Report when                             |
+| --------------------------- | ------------------------------------------------------------ | --------------------------------------- |
+| `fight_state_call`          | call 822 before the first hit report of a fight              | a fight was started by its hits alone   |
+| `skill_call`                | calls 74 and 84 on a character's part during a fight         | a fight of 5+ hit reports had none      |
+| `hit_report_layout`         | a client message naming `FCharacterForNet` reads as a report | it does not                             |
+| `hit_answer_without_report` | a report before each answer                                  | an answer had no report with its number |
+| `hit_count_mismatch`        | as many claims in the report as hits in the answer           | the counts differ                       |
+| `instance_name`             | an instance id in `instances.json`                           | the table lacks the id                  |
+| `effect_name`               | an effect number in `effects.json`                           | the table lacks the number              |
+| `reward_name`               | a reward or item id in `names.json`                          | the table lacks the id                  |
+| `pull_page_layout`          | a history page that decodes                                  | the decoder failed                      |
+| `board_state_layout`        | a board state that decodes                                   | the decoder failed                      |
+| `framing`                   | the game channel parses as Unreal packets                    | 200+ payloads to one end, none parsed   |
+
+The header shows one line, "Traffic changed", while no fight is on; the
+Settings page lists the reports; `nte drift` prints them from a data folder,
+and `nte drift <file.pcap>` reads one capture anew. To see one made:
+`nte sample out.pcap --move-call 822=823`, then `nte drift out.pcap`: one
+entry, with the moved call in its sample. The attribute, stage entry and
+summon calls, the fixed-size pull messages, the ability export tables and the
+monster families have no check yet (kantei#63).
 
 ### In combat or not
 

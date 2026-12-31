@@ -216,6 +216,43 @@ export function createMockBackend(): Backend {
       videoBytes: 412_000_000,
     },
     overlay: { enabled: true },
+    // Made up, as everything here: what a game update would leave behind.
+    drift: [
+      {
+        id: 2,
+        kind: "fight_state_call",
+        title: "Fight state call",
+        key: "822",
+        kanteiVersion: "0.1.0-preview",
+        gameDataVersion: "1.6.6 (CN)",
+        gameVersion: null,
+        expected:
+          "call 822 of the client's actor channel, 1 bit set, before the first hit report of a fight, and cleared after its last",
+        came: "a fight of 12 hit reports was started by its hits; the call never came",
+        count: 3,
+        firstSeenUs: Date.now() * 1000 - 5_400_000_000,
+        lastSeenUs: Date.now() * 1000 - 1_800_000_000,
+        sessionId: 4,
+        sample:
+          "t-0.23s call 500 bits 8 data 93\nt-0.17s call 823 bits 1 data 01\nt-0.10s call 500 bits 8 data 97",
+      },
+      {
+        id: 1,
+        kind: "effect_name",
+        title: "Unknown effect",
+        key: "4821",
+        kanteiVersion: "0.1.0-preview",
+        gameDataVersion: "1.6.6 (CN)",
+        gameVersion: null,
+        expected: "an effect number that effects.json names (game data 1.6.6 (CN))",
+        came: "effect 4821 dealt a hit by character 1036",
+        count: 41,
+        firstSeenUs: Date.now() * 1000 - 9_000_000_000,
+        lastSeenUs: Date.now() * 1000 - 1_900_000_000,
+        sessionId: 4,
+        sample: "effect 4821",
+      },
+    ],
   };
 
   // The overlay preview: a made-up fight that repeats, and widgets that can

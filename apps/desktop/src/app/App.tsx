@@ -3,6 +3,7 @@ import { Button } from "../components/ui";
 import { useMaximized, WindowControls } from "../components/WindowControls";
 import { isTauri } from "../lib/backend";
 import { combatLabel } from "../lib/combat";
+import { driftDetail, driftLine } from "../lib/drift";
 import { hearsNothing, placeDetail, placeLabel } from "../lib/overlay";
 import { startPolling, useStore, type View } from "../state/store";
 import { FightsPage } from "./FightsPage";
@@ -12,6 +13,8 @@ import { SessionsPage } from "./SessionsPage";
 import { SettingsPage } from "./SettingsPage";
 
 const INFO_REFRESH_MS = 5_000;
+/** One empty list, so that a poll without reports redraws nothing. */
+const NO_DRIFT: never[] = [];
 
 const VIEWS: { value: View; label: string }[] = [
   { value: "live", label: "Live" },
@@ -33,6 +36,7 @@ function StatusPill() {
   const status = useStore((state) => state.status);
   const gameRunning = useStore((state) => (state.info?.diagnostics.gamePids.length ?? 0) > 0);
   const autoCapture = useStore((state) => state.info?.autoCapture.enabled ?? false);
+  const drift = useStore((state) => state.info?.drift ?? NO_DRIFT);
 
   let tone = "bg-axis";
   let text = "Idle";
@@ -51,6 +55,8 @@ function StatusPill() {
 
   // The status is polled several times a second, so the seconds keep moving.
   const combat = status?.mode === "live" ? combatLabel(status.combat, Date.now() * 1000) : null;
+  // Not during a fight: a changed call is not news while the player fights.
+  const changed = driftLine(drift, status?.combat.current != null);
 
   return (
     <div className="flex min-w-0 items-center gap-4 text-xs whitespace-nowrap text-dim">
@@ -76,6 +82,13 @@ function StatusPill() {
         <span className="flex items-center gap-1.5" title={status.recording}>
           <span aria-hidden="true" className="size-2 rounded-full bg-critical" />
           <span className="text-ink">Recording the screen</span>
+        </span>
+      )}
+      {/* In the smallest window the dot alone stands for it, so the place keeps its room. */}
+      {changed && (
+        <span className="flex shrink-0 items-center gap-1.5" title={driftDetail(drift)}>
+          <span aria-hidden="true" className="size-2 rounded-full bg-warning" />
+          <span className="hidden text-ink xl:inline">{changed}</span>
         </span>
       )}
       {/* While it captures, the game runs, and there is no room for the obvious. */}

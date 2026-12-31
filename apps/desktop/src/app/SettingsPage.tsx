@@ -2,8 +2,9 @@ import { type ReactNode, useState } from "react";
 import { Button, Panel, Switch } from "../components/ui";
 import { autoCaptureLine, automationGap, autostartLine, recorderLine } from "../lib/automation";
 import { backend, isTauri } from "../lib/backend";
+import { driftSeenLine } from "../lib/drift";
 import { KEEP_DAYS, keepDaysName } from "../lib/fights";
-import { formatBytes, formatCount } from "../lib/format";
+import { formatBytes, formatCount, formatDateTime } from "../lib/format";
 import { HUD_STYLE_NAMES, HUD_STYLES, type HudStyle, loadStyle, saveStyle } from "../lib/hudStyle";
 import {
   KEY_LAYOUT_NAMES,
@@ -14,6 +15,9 @@ import {
 } from "../lib/keyLayout";
 import { loadLayout, movedCount, resetLayout } from "../lib/widgets";
 import { useStore } from "../state/store";
+
+/** Most drift reports the page lists; `nte drift` prints them all. */
+const SHOWN_REPORTS = 20;
 
 function Setting({
   title,
@@ -100,7 +104,7 @@ export function SettingsPage() {
   };
 
   if (!info) return null;
-  const { autoCapture, autostart, recorder } = info;
+  const { autoCapture, autostart, recorder, drift } = info;
   const elevated = info.diagnostics.elevated;
   const gap = automationGap(autoCapture, autostart);
 
@@ -304,6 +308,46 @@ export function SettingsPage() {
             </select>
           }
         />
+      </Panel>
+      <Panel title="Game traffic" className="shrink-0">
+        <p className="px-3 py-3 text-xs text-dim">
+          The game's traffic changes with game versions and server changes. Each thing the app reads
+          has a shape the code expects; when the traffic does not match, a report is kept here
+          instead of a wrong reading. Reports stay on this machine. A sample holds the start of one
+          message at most, never an account identifier. <span className="font-mono">nte drift</span>{" "}
+          prints them.
+        </p>
+        {drift.length === 0 ? (
+          <p className="border-t border-line px-3 py-3 text-xs text-ink">
+            The traffic matched what this build reads.
+          </p>
+        ) : (
+          drift.slice(0, SHOWN_REPORTS).map((report) => (
+            <div key={report.id} className="border-t border-line px-3 py-3">
+              <p className="text-xs font-medium text-ink">
+                {report.title}{" "}
+                <span className="font-normal text-dim">
+                  {report.key} · last {formatDateTime(report.lastSeenUs)}
+                </span>
+              </p>
+              <p className="mt-1 max-w-2xl text-xs text-dim">
+                <span className="text-ink">Expected:</span> {report.expected}
+              </p>
+              <p className="mt-1 max-w-2xl text-xs text-dim">
+                <span className="text-ink">Came:</span> {report.came}
+              </p>
+              <p className="mt-1.5 max-w-2xl text-xs text-ink">{driftSeenLine(report)}</p>
+              <pre className="mt-1.5 max-w-2xl overflow-x-auto rounded-lg bg-raised px-2 py-1.5 font-mono text-[11px] leading-snug text-dim">
+                {report.sample}
+              </pre>
+            </div>
+          ))
+        )}
+        {drift.length > SHOWN_REPORTS && (
+          <p className="border-t border-line px-3 py-2 text-xs text-dim">
+            {drift.length - SHOWN_REPORTS} more in <span className="font-mono">nte drift</span>.
+          </p>
+        )}
       </Panel>
       <p className="shrink-0 px-1 text-[11px] text-dim">
         The app only listens: it never sends anything to the game or its servers. Captures and the
