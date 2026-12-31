@@ -57,7 +57,8 @@ Key: <area> | "<claim>"
 - `<area>` is the area tag of the card, like `docs`.
 - `<claim>` is the one sentence that the finding contradicts or extends,
   quoted from its source: a README line, a test name, a log line, a rule.
-  120 characters at most. Keep the words of the source. Never an account
+  120 characters at most. Keep the words of the source. Remove each `"`
+  inside the claim: it breaks the filter of step 2. Never an account
   identifier.
 
 Example: `Key: workflow | "A card that write-card writes goes to todo"`.
@@ -68,15 +69,20 @@ Example: `Key: workflow | "A card that write-card writes goes to todo"`.
    `status: "all"`. A card that already covers the finding gets a comment,
    not a twin.
 2. For a proposal, search the key before you create. A proposal is human,
-   and `list_tasks` does not show human cards: it ends with a note
-   "(N human tasks not shown)". So search in two places:
+   and `list_tasks` does not show human cards. The list of step 1 ends
+   with a note "(N human tasks not shown)": N is the count of all hidden
+   cards. Search in two places:
    - The shown cards: `list_tasks` with `project: "kantei"`,
-     `status: "all"`, `filter: 'description:"<claim>"'`.
-   - The hidden cards: `get_task` on each number that the list does not
-     show, from 1 upward and past the highest shown number, until N cards
-     were found. "no task" is a deleted card. Read the `## Key` line of
-     each one. A check: the filtered list also ends with the count of the
-     hidden cards that hold the claim.
+     `status: "all"`, `filter: 'description:"<claim>"'`. This filtered
+     list ends with its own note: the count of the hidden cards that hold
+     the claim. No note: no hidden card holds the claim. A count above 0:
+     a hidden twin exists, and the scan below finds it.
+   - The hidden cards: `get_task` on each number that the list of step 1
+     does not show. Start at 1. Go on past the highest shown number. Stop
+     when you found the N cards of the note of step 1. "no task" is a
+     deleted card. Ten "no task" answers in a row above the highest shown
+     number: run step 1 again and take its new N. Read the `## Key` line
+     of each hidden card.
    A card with the same key, in any column (open, done, or done with the
    tag `rejected`): write no card. Name that card in the PR or the thread:
    "Already on the board: kantei#43 (rejected)".
@@ -86,7 +92,7 @@ Example: `Key: workflow | "A card that write-card writes goes to todo"`.
    key, so the user sees it when the proposals are decided.
 4. Write the card with `create_task`, `project: "kantei"`. Both kinds go
    to todo. A proposal gets `human: true`, the tag `proposal`, the first
-   line, and the `## Key` section; `human` keeps it from the dispatcher.
+   line, and the `## Key` section. `human` keeps it from the dispatcher.
 5. Name the new card in the comment or the PR of the card that found it:
    "New card for it: kantei#43".
 

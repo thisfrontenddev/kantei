@@ -12,7 +12,7 @@ SessionStart note says where a card's work stands and which step is next.
    doing, and puts the worktree (made from `origin/main`) on a branch
    `kantei-<number>-<short-name>`.
 2. Do only the work of that card. A new card for each other finding: skill
-   `write-card`; it is a proposal (`human`) until the user accepts it.
+   `write-card`. The card is a proposal (`human`) until the user accepts it.
 3. Skill `finish-ticket` does the rest: `bun run check`, the PR that names
    the card, the wait for CI without polling, the review by a second agent
    (skill `review`, standard `REVIEW.md`), the corrections, and the rebase
