@@ -37,8 +37,12 @@ cargo run -q -p nte-cli -- kit <character>
    alone.
 
 Never search or list the whole folder, and never edit it: a hook refuses
-the common ways to do it. If `nte tables` says the game data is not there,
-`scripts/update-assets.ps1` clones it (7.5 GB to fetch: ask the user first).
+the common ways to do it.
+
+If `nte tables` says the game data is not there (a new machine), run
+`powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/update-assets.ps1`.
+It clones the folder (7.5 GB, several minutes), from the private mirror when
+upstream is gone. A new worktree needs nothing: it reads the same folder.
 
 ## Bring it in
 

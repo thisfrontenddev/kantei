@@ -49,10 +49,17 @@ const start = (cwd) => {
     git(cwd, "config", name, value);
   }
 };
-/** Run the script as typed in PowerShell, with everything it prints. */
+/**
+ * Run the script as typed in PowerShell, with everything it prints. The real
+ * upstream and the real mirror are never its defaults here.
+ */
 const update = (more = "", { cwd = checkout, env = {} } = {}) => {
   const script = path.relative(cwd, path.join(checkout, "scripts/update-assets.ps1"));
-  const line = `& '.\\${script}' ${more}; exit $LASTEXITCODE`;
+  const made = [
+    /-Upstream\b/.test(more) ? "" : `-Upstream '${upstream}'`,
+    /-Mirror\b/.test(more) ? "" : "-Mirror ''",
+  ].join(" ");
+  const line = `& '.\\${script}' ${more} ${made}; exit $LASTEXITCODE`;
   const done = spawnSync(
     "powershell",
     ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", line],
@@ -61,7 +68,8 @@ const update = (more = "", { cwd = checkout, env = {} } = {}) => {
   // Long lines are broken at the width of the window.
   return `${done.stdout}\n${done.stderr}`.replace(/\s+/g, " ");
 };
-const NTE = `-Nte '..\\nte.cmd' -Upstream '${upstream}'`;
+const NTE = "-Nte '..\\nte.cmd'";
+const MIRROR = `-Mirror '${mirror}'`;
 const MAP = ".claude/skills/game-data/map.md";
 const sameData = () => {
   expect(git(assets, "rev-parse", "HEAD")).toBe(git(upstream, "rev-parse", "HEAD"));
@@ -101,7 +109,8 @@ test("a wrong -Nte stops it before anything is fetched", () => {
 
 test("the first run clones the folder and writes the map; no mirror is said", () => {
   const output = update(NTE);
-  expect(output).toContain("Game data cloned at");
+  expect(output).toContain("Game data cloned from upstream at");
+  expect(git(assets, "remote", "get-url", "--push", "origin")).toBe("no-pushing-to-upstream");
   expect(output).toContain("No mirror");
   expect(output).toContain(`tables --assets ${assets}`);
   expect(output).toContain(`tables --assets ${assets} --icons`);
@@ -115,8 +124,8 @@ test("the first run clones the folder and writes the map; no mirror is said", ()
   commitAll(checkout, "map");
 });
 
-test("up to date: nothing changes, and -Mirror is kept in the clone", () => {
-  const output = update(`${NTE} -Mirror '${mirror}'`);
+test("up to date: nothing changes, and the mirror gets the data", () => {
+  const output = update(`${NTE} ${MIRROR}`);
   expect(output).toContain("is up to date");
   expect(output).toContain("Mirror up to date");
   expect(output).toContain("Neither the tables nor the map changed");
@@ -130,7 +139,7 @@ test("an update whose tables fail says what to do, and -SkipFetch goes on", () =
   commitAll(upstream, "two");
   // From another folder, with git's own chatter on the error stream.
   const options = { cwd: path.join(checkout, "scripts"), env: { FAIL: "1", GIT_TRACE: "1" } };
-  const output = update(`-Nte '..\\..\\nte.cmd' -Upstream '${upstream}'`, options);
+  const output = update(`-Nte '..\\..\\nte.cmd' ${MIRROR}`, options);
   expect(output).toContain("Game data updated from");
   expect(output).toContain("run this again with -SkipFetch");
   sameData();
@@ -160,12 +169,12 @@ test("a mirror that fails is a warning, and the next run mends it", () => {
   commitAll(upstream, "three");
   const kept = `${mirror}.away`;
   renameSync(mirror, kept);
-  const output = update(NTE);
+  const output = update(`${NTE} ${MIRROR}`);
   expect(output).toContain("the mirror was NOT updated");
   expect(output).toContain("Map written");
   sameData();
   renameSync(kept, mirror);
-  expect(update(NTE)).toContain("Mirror up to date");
+  expect(update(`${NTE} ${MIRROR}`)).toContain("Mirror up to date");
   expect(mirrored()).toBe(git(upstream, "rev-parse", "HEAD"));
 });
 
@@ -188,4 +197,29 @@ test("an upstream with a rewritten history changes nothing", () => {
   const head = git(assets, "rev-parse", "HEAD");
   expect(update(NTE)).toContain("could not be moved forward");
   expect(git(assets, "rev-parse", "HEAD")).toBe(head);
+});
+
+test("an upstream that is gone: the folder stays, and the tables are still made", () => {
+  const head = git(assets, "rev-parse", "HEAD");
+  const output = update(`${NTE} ${MIRROR} -Upstream '${path.join(base, "gone")}'`);
+  expect(output).toContain("could not be reached. The game data stays at");
+  expect(output).toContain("Mirror up to date");
+  expect(output).toContain("Map written");
+  expect(git(assets, "rev-parse", "HEAD")).toBe(head);
+});
+
+test("an upstream that is gone and no folder: the mirror is cloned", () => {
+  const fresh = path.join(base, "fresh");
+  const gone = path.join(base, "gone");
+  const output = update(`${NTE} ${MIRROR} -Upstream '${gone}' -Assets '${fresh}'`);
+  expect(output).toContain("could not be cloned. Cloning the mirror instead");
+  expect(output).toContain("Game data cloned from the mirror at");
+  expect(output).toContain(`tables --assets ${fresh}`);
+  expect(git(fresh, "rev-parse", "HEAD")).toBe(mirrored());
+  expect(git(fresh, "remote", "get-url", "origin")).toBe(gone);
+  expect(git(fresh, "remote", "get-url", "mirror")).toBe(mirror);
+  // Without a mirror there is nothing to clone, and it says why.
+  const none = update(`${NTE} -Upstream '${gone}' -Assets '${path.join(base, "none")}'`);
+  expect(none).toContain("git clone failed");
+  expect(none).not.toContain("Map written");
 });
