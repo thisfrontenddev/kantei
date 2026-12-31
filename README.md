@@ -68,7 +68,7 @@ Captures contain your account's traffic. They stay on this machine, and
 | Critical hits (`nte hits`, fight log)                                                                                                                                           | Decoded from capture files: 38 hits compared with a fight video, 29 critical and 9 not, by three characters, all agree. Not in the overlay yet, not seen live                                                                                                       |
 | The enemy's Break bar: what a hit took, what is left, the Break (`nte hits`, fight log)                                                                                         | Decoded from capture files: each of 72 attacks always takes the same amount, and one value was measured on the video. Not in the overlay yet, not seen live                                                                                                         |
 | Combat: other attribute changes, buffs                                                                                                                                          | Found in the traffic, **not decoded**                                                                                                                                                                                                                               |
-| Drift reports: traffic that no longer matches what the app reads (`nte drift`, header line, Settings)                                                                           | Built for nine shapes; checked on synthetic traffic with one call number moved. No real capture with a changed game build seen yet                                                                                                                                  |
+| Drift reports: traffic that no longer matches what the app reads (`nte drift`, header line, Settings)                                                                           | Built for eleven shapes; checked on synthetic traffic with one call number moved. No real capture with a changed game build seen yet                                                                                                                                |
 | Damage meter, HUD, build simulation                                                                                                                                             | Not started                                                                                                                                                                                                                                                         |
 
 "Load sample" in the app, and `nte sample`, produce **synthetic** traffic for
@@ -188,7 +188,7 @@ cargo run -p nte-cli -- pulls                 # stored pull history and what is 
 cargo run -p nte-cli -- pulls --limit 0 --csv exports/pulls.csv
 cargo run -p nte-cli -- pulls <file.pcap>     # the pages of one capture file only
 cargo run -p nte-cli -- drift                 # where the traffic did not match what the app reads
-cargo run -p nte-cli -- drift <file.pcap>     # the same, read anew from one capture file (--keep stores them)
+cargo run -p nte-cli -- drift <file.pcap>     # the same, read anew from one capture file (--keep stores them; a second --keep of one file adds its counts again)
 cargo run -p nte-cli -- sample out.pcap --move-call 822=823   # synthetic traffic with a call moved, for `nte drift`
 ```
 
@@ -747,25 +747,26 @@ from `crates/nte-engine/data/source.json`), the game client's version when the
 traffic shows it (not read yet: the column stays empty), what was expected,
 what came, how often, when, and the smallest sample needed to adapt. A sample
 is text: for a moved call, the small calls seen before the fight with their
-numbers and bits; for a layout that did not decode, the first 48 bytes of the
-message. A sample never holds more than the start of one message, and no
-account identifier. Reports stay on this machine.
+numbers and bits (their data only for calls of 8 bits or less); for a layout
+that did not decode, up to 48 bytes of the message from its known part on. The
+undocumented start of a message, where an account identifier could sit, is
+never in a sample. Reports stay on this machine.
 
 The shapes checked, and what makes a report:
 
-| Kind                        | Expected                                                     | Report when                             |
-| --------------------------- | ------------------------------------------------------------ | --------------------------------------- |
-| `fight_state_call`          | call 822 before the first hit report of a fight              | a fight was started by its hits alone   |
-| `skill_call`                | calls 74 and 84 on a character's part during a fight         | a fight of 5+ hit reports had none      |
-| `hit_report_layout`         | a client message naming `FCharacterForNet` reads as a report | it does not                             |
-| `hit_answer_without_report` | a report before each answer                                  | an answer had no report with its number |
-| `hit_count_mismatch`        | as many claims in the report as hits in the answer           | the counts differ                       |
-| `instance_name`             | an instance id in `instances.json`                           | the table lacks the id                  |
-| `effect_name`               | an effect number in `effects.json`                           | the table lacks the number              |
-| `reward_name`               | a reward or item id in `names.json`                          | the table lacks the id                  |
-| `pull_page_layout`          | a history page that decodes                                  | the decoder failed                      |
-| `board_state_layout`        | a board state that decodes                                   | the decoder failed                      |
-| `framing`                   | the game channel parses as Unreal packets                    | 200+ payloads to one end, none parsed   |
+| Kind                        | Expected                                                     | Report when                                                             |
+| --------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `fight_state_call`          | call 822 before the first hit report of a fight              | 3+ hit reports, no call before or after                                 |
+| `skill_call`                | calls 74 and 84 on a character's part during a fight         | 5+ reports of the player's hits, none                                   |
+| `hit_report_layout`         | a client message naming `FCharacterForNet` reads as a report | it does not                                                             |
+| `hit_answer_without_report` | a report before each answer                                  | the 3rd answer without one, per capture                                 |
+| `hit_count_mismatch`        | as many claims in the report as hits in the answer           | the counts differ and the answer has hits                               |
+| `instance_name`             | an instance id in `instances.json`                           | the table lacks the id                                                  |
+| `effect_name`               | an effect number in `effects.json`                           | the table lacks the number                                              |
+| `reward_name`               | a reward or item id in `names.json`                          | the table lacks the id                                                  |
+| `pull_page_layout`          | a history page that decodes                                  | the decoder failed                                                      |
+| `board_state_layout`        | a board state that decodes                                   | the decoder failed                                                      |
+| `framing`                   | the game channel parses as Unreal packets                    | 200+ payloads to one end, none parsed anywhere (filtered captures only) |
 
 The header shows one line, "Traffic changed", while no fight is on; the
 Settings page lists the reports; `nte drift` prints them from a data folder,

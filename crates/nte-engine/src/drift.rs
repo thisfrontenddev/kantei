@@ -25,9 +25,12 @@
 //! Each entry carries Kantei's version, the game data's version, the game
 //! client's version when the traffic shows it (not yet read: the column
 //! stays empty), what was expected, what came, how often, and the smallest
-//! sample needed to adapt. A sample is text; raw bytes are cut to
-//! [`SAMPLE_BYTES`] and never hold more than the start of one message.
-//! Reports stay on this machine.
+//! sample needed to adapt. A sample is text: the numbers and sizes of the
+//! calls seen (their data only for calls of [`SMALL_CALL_DATA_BITS`] bits or
+//! less), a tally of calls, or up to [`SAMPLE_BYTES`] raw bytes of one
+//! message, taken from where the message's known part starts. No sample
+//! holds the undocumented start of a message, where an account identifier
+//! could sit. Reports stay on this machine.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt::Write as _;
@@ -46,11 +49,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::calls::{busiest_flow, find_server, read_udp, Captured};
-use crate::combat::{CombatEvent, CombatTracker, Fight, FightStart};
+use crate::combat::{CombatEvent, CombatTracker, Fight, FightEnd, FightStart};
 use crate::effects;
 use crate::engine::EngineError;
 use crate::hits::{Hit, HitTracker};
-use crate::location::{Location, LocationTracker, Place};
+use crate::location::{self, Location, LocationTracker, Place};
 use crate::names::Names;
 use crate::pull_cache::{HistoryEvent, HistoryWatcher, PullProblem};
 
@@ -69,9 +72,16 @@ const PART_CALL_LIMIT: u32 = 100;
 const SMALL_BLOCK_BITS: usize = 64;
 /// Small calls remembered, newest last.
 const SMALL_CALLS_KEPT: usize = 24;
-/// A fight with this many hit reports and no skill call means the skill
-/// calls moved; fewer can be an effect that lingered.
+/// The data of a small call is kept only when the call has this many bits
+/// or fewer: a flag, not a number that could identify the account.
+const SMALL_CALL_DATA_BITS: usize = 8;
+/// A fight with this many reports of the player's own hits and no skill
+/// call means the skill calls moved; fewer can be an effect that lingered.
+/// Reports of monsters' hits do not count: taking hits needs no skill.
 const MIN_REPORTS_FOR_SKILLS: u32 = 5;
+/// Answers without a report are reported from this many in one capture:
+/// the raw socket drops a packet now and then under load.
+const MIN_ORPHAN_ANSWERS: u32 = 3;
 /// A fight started by its hits with this many hit reports means the fight
 /// state call moved; fewer is an effect that lingered past the aftermath
 /// window: in a real capture of the known build, two such "fights" of one
@@ -79,8 +89,12 @@ const MIN_REPORTS_FOR_SKILLS: u32 = 5;
 const MIN_REPORTS_BY_HITS: u32 = 3;
 /// Reports remembered while their answer is awaited, as the hit tracker does.
 const MAX_PENDING: usize = 256;
-/// No message is longer than this many bits in the game channel.
+/// A hit report is at least this many bits; a shorter message that names
+/// the report type is not a report that failed to read.
 const HIT_REPORT_MIN_BITS: usize = 1024;
+/// The known part of a hit report starts here, at its request number. The
+/// bits before it are not documented and are kept out of the sample.
+const HIT_REPORT_KNOWN_FROM_BIT: usize = 145;
 /// A channel with this many payloads and none parsed has changed its framing.
 const MIN_FLOW_PAYLOADS: u64 = 200;
 /// Remote endpoints followed for the framing check.
@@ -206,12 +220,17 @@ pub struct DriftReport {
     pub session_id: Option<i64>,
     /// The smallest sample needed to adapt, as text.
     pub sample: String,
+    /// `true` when this build of Kantei, with its game data, wrote the
+    /// report; `false` for one an earlier build left in the database.
+    pub current: bool,
 }
 
 impl DriftReport {
     fn of(id: i64, report: NewDrift) -> Self {
         let title = Kind::from_name(&report.kind)
             .map_or_else(|| report.kind.clone(), |kind| kind.title().to_owned());
+        let current = report.kantei_version == KANTEI_VERSION
+            && report.game_data_version == game_data_version();
         Self {
             id,
             title,
@@ -227,6 +246,7 @@ impl DriftReport {
             last_seen_us: report.last_seen_us,
             session_id: report.session_id,
             sample: report.sample,
+            current,
         }
     }
 }
@@ -303,15 +323,34 @@ pub struct DriftTracker {
     /// Blocks on parts that no count of calls near 100 divided.
     part_blocks_unfitted: u32,
     fight_skill_uses: u32,
+    /// Reports of the player's own hits during the fight: the ones that
+    /// name an effect.
+    fight_player_reports: u32,
     in_fight: bool,
     /// Hit reports awaiting their answer: request number and count of claims.
     reports: HashMap<u32, usize>,
     report_order: VecDeque<u32>,
     reports_seen: u64,
-    /// Per remote endpoint: payloads offered and payloads that parsed.
-    flows: HashMap<SocketAddrV4, (u64, u64)>,
-    first_unparsed: Option<(SocketAddrV4, Vec<u8>)>,
+    /// Answers whose report never came, in this capture.
+    orphan_answers: u32,
+    /// Per remote endpoint, for the first [`MAX_FLOWS`] seen.
+    flows: HashMap<SocketAddrV4, Flow>,
+    /// Whether any payload of any remote parsed as a game channel packet.
+    parsed_any: bool,
+    /// Whether the framing is checked at the end: not when the capture
+    /// keeps every datagram of the machine, where most flows are not the
+    /// game's.
+    check_framing: bool,
     found: BTreeMap<(Kind, String), Finding>,
+}
+
+/// What one remote endpoint sent and received.
+#[derive(Debug, Default)]
+struct Flow {
+    payloads: u64,
+    parsed: u64,
+    /// The header of the first payload that did not parse.
+    first_unparsed: Option<Vec<u8>>,
 }
 
 impl DriftTracker {
@@ -324,14 +363,24 @@ impl DriftTracker {
             part_calls: BTreeMap::new(),
             part_blocks_unfitted: 0,
             fight_skill_uses: 0,
+            fight_player_reports: 0,
             in_fight: false,
             reports: HashMap::new(),
             report_order: VecDeque::new(),
             reports_seen: 0,
+            orphan_answers: 0,
             flows: HashMap::new(),
-            first_unparsed: None,
+            parsed_any: false,
+            check_framing: true,
             found: BTreeMap::new(),
         }
+    }
+
+    /// Whether [`DriftTracker::finish`] checks the framing. Off when the
+    /// capture is not filtered to the game's traffic.
+    pub fn with_framing_check(mut self, on: bool) -> Self {
+        self.check_framing = on;
+        self
     }
 
     fn report(
@@ -365,18 +414,17 @@ impl DriftTracker {
     /// packets are counted and ignored.
     pub fn offer(&mut self, ts_us: i64, remote: SocketAddrV4, sender: Sender, payload: &[u8]) {
         let parsed = parse_packet(payload, sender).is_ok();
+        self.parsed_any |= parsed;
         if self.flows.len() < MAX_FLOWS || self.flows.contains_key(&remote) {
             let flow = self.flows.entry(remote).or_default();
-            flow.0 += 1;
-            flow.1 += u64::from(parsed);
+            flow.payloads += 1;
+            flow.parsed += u64::from(parsed);
+            if !parsed && flow.first_unparsed.is_none() {
+                flow.first_unparsed =
+                    Some(payload[..payload.len().min(FRAMING_SAMPLE_BYTES)].to_vec());
+            }
         }
         if !parsed {
-            if self.first_unparsed.is_none() {
-                self.first_unparsed = Some((
-                    remote,
-                    payload[..payload.len().min(FRAMING_SAMPLE_BYTES)].to_vec(),
-                ));
-            }
             return;
         }
         let Ok(messages) = self.assembler.offer(payload, sender) else {
@@ -405,7 +453,11 @@ impl DriftTracker {
                             ts_us,
                             index: call.index,
                             bits: call.bits,
-                            data: bits_hex(message, call.start, call.bits),
+                            data: if call.bits <= SMALL_CALL_DATA_BITS {
+                                bits_hex(message, call.start, call.bits)
+                            } else {
+                                String::new()
+                            },
                         });
                     }
                 }
@@ -435,6 +487,9 @@ impl DriftTracker {
             if let HitMessage::Report(report) = message {
                 any_report = true;
                 self.reports_seen += 1;
+                if self.in_fight && !report.effects.is_empty() {
+                    self.fight_player_reports += 1;
+                }
                 if self
                     .reports
                     .insert(report.request, report.claims.len())
@@ -453,6 +508,7 @@ impl DriftTracker {
             && message.bit_len >= HIT_REPORT_MIN_BITS
             && find_fstring(&message.data, HIT_REPORT_TYPE).is_some()
         {
+            let known_from = (HIT_REPORT_KNOWN_FROM_BIT / 8).min(message.data.len());
             self.report(
                 Kind::HitReportLayout,
                 HIT_REPORT_TYPE.to_owned(),
@@ -466,7 +522,7 @@ impl DriftTracker {
                     "a client message of {} bits names {HIT_REPORT_TYPE} and does not read",
                     message.bit_len
                 ),
-                hex(&message.data, SAMPLE_BYTES),
+                hex(&message.data[known_from..], SAMPLE_BYTES),
             );
         }
     }
@@ -497,21 +553,29 @@ impl DriftTracker {
                     ),
                 ),
                 Some(_) => {}
-                // Before the first report, the capture may have started mid-fight.
-                None if self.reports_seen > 0 => self.report(
-                    Kind::HitAnswerWithoutReport,
-                    "answer".to_owned(),
-                    ts_us,
-                    "a hit report from the client before each hit answer of the server, with \
-                     the same request number"
-                        .to_owned(),
-                    format!(
-                        "an answer to request {} with {} hits, and no report with that number",
-                        answer.request,
-                        answer.hits.len()
-                    ),
-                    format!("request {}", answer.request),
-                ),
+                // Before the first report, the capture may have started
+                // mid-fight; after it, a dropped packet or two is the socket's.
+                None if self.reports_seen > 0 => {
+                    self.orphan_answers += 1;
+                    if self.orphan_answers >= MIN_ORPHAN_ANSWERS {
+                        self.report(
+                            Kind::HitAnswerWithoutReport,
+                            "answer".to_owned(),
+                            ts_us,
+                            "a hit report from the client before each hit answer of the \
+                             server, with the same request number"
+                                .to_owned(),
+                            format!(
+                                "an answer to request {} with {} hits, and no report with that \
+                                 number; {} such answers in this capture",
+                                answer.request,
+                                answer.hits.len(),
+                                self.orphan_answers
+                            ),
+                            format!("request {}", answer.request),
+                        );
+                    }
+                }
                 None => {}
             }
         }
@@ -523,6 +587,7 @@ impl DriftTracker {
         self.part_calls.clear();
         self.part_blocks_unfitted = 0;
         self.fight_skill_uses = 0;
+        self.fight_player_reports = 0;
         if fight.started_by == FightStart::Hits {
             self.hits_started = Some(self.small_calls_sample(fight.started_at_us));
         }
@@ -557,7 +622,12 @@ impl DriftTracker {
     pub fn fight_ended(&mut self, fight: &Fight) {
         self.in_fight = false;
         let ended_us = fight.ended_at_us.unwrap_or(fight.started_at_us);
-        if fight.started_by == FightStart::Hits && fight.hit_reports >= MIN_REPORTS_BY_HITS {
+        // A fight the call ended was only begun before the capture: the
+        // call is where it was.
+        if fight.started_by == FightStart::Hits
+            && fight.ended_by != Some(FightEnd::StateCall)
+            && fight.hit_reports >= MIN_REPORTS_BY_HITS
+        {
             let sample = self
                 .hits_started
                 .take()
@@ -577,7 +647,7 @@ impl DriftTracker {
                 sample,
             );
         }
-        if fight.hit_reports >= MIN_REPORTS_FOR_SKILLS && self.fight_skill_uses == 0 {
+        if self.fight_player_reports >= MIN_REPORTS_FOR_SKILLS && self.fight_skill_uses == 0 {
             let mut sample: Vec<String> = self
                 .part_calls
                 .iter()
@@ -607,8 +677,8 @@ impl DriftTracker {
                      part, one for each skill the player uses in a fight"
                 ),
                 format!(
-                    "a fight of {} hit reports and no skill call",
-                    fight.hit_reports
+                    "a fight of {} hit reports, {} of them the player's, and no skill call",
+                    fight.hit_reports, self.fight_player_reports
                 ),
                 sample.join("\n"),
             );
@@ -641,7 +711,8 @@ impl DriftTracker {
         }
     }
 
-    /// The player's location changed.
+    /// The player's location changed. An id the table has without an
+    /// English name is known: only an id the table lacks is reported.
     pub fn location(&mut self, location: &Location) {
         let (id, came) = match &location.place {
             Place::Instance {
@@ -649,8 +720,12 @@ impl DriftTracker {
                 name: None,
                 level,
                 ..
-            } => (id, format!("instance {id}, difficulty {level}")),
-            Place::Activity { id, name: None, .. } => (id, format!("activity {id}")),
+            } if !location::instance_known(id) => {
+                (id, format!("instance {id}, difficulty {level}"))
+            }
+            Place::Activity { id, name: None, .. } if !location::instance_known(id) => {
+                (id, format!("activity {id}"))
+            }
             _ => return,
         };
         self.report(
@@ -713,7 +788,10 @@ impl DriftTracker {
             kind,
             problem.name.to_owned(),
             problem.ts_us,
-            format!("a {what} that decodes as the game sent it in version 1.6.x"),
+            format!(
+                "a {what} that decodes as the game sent it in version {}",
+                game_data_version()
+            ),
             problem.error.clone(),
             hex(&problem.sample, SAMPLE_BYTES),
         );
@@ -722,25 +800,20 @@ impl DriftTracker {
     /// The capture is over.
     pub fn finish(&mut self, ts_us: i64) {
         self.in_fight = false;
-        let any_parsed = self.flows.values().any(|(_, parsed)| *parsed > 0);
-        if any_parsed {
+        if self.parsed_any || !self.check_framing {
             return;
         }
-        let Some((remote, (payloads, _))) = self
-            .flows
-            .iter()
-            .max_by_key(|(_, (payloads, _))| *payloads)
-            .map(|(remote, counts)| (*remote, *counts))
-        else {
+        let Some((remote, flow)) = self.flows.iter().max_by_key(|(_, flow)| flow.payloads) else {
             return;
         };
+        let (remote, payloads) = (*remote, flow.payloads);
         if payloads < MIN_FLOW_PAYLOADS {
             return;
         }
-        let sample = self
+        let sample = flow
             .first_unparsed
             .as_ref()
-            .map(|(_, bytes)| hex(bytes, FRAMING_SAMPLE_BYTES))
+            .map(|bytes| hex(bytes, FRAMING_SAMPLE_BYTES))
             .unwrap_or_default();
         self.report(
             Kind::Framing,
@@ -918,11 +991,21 @@ mod tests {
         }
     }
 
+    /// A report of a monster's hit: it names no effect.
     fn report(request: u32, claims: usize) -> (Vec<u8>, usize) {
         synth_report(&HitReport {
             request,
             claims: vec![claim(); claims],
             effects: Vec::new(),
+        })
+    }
+
+    /// A report of the player's own hit: it names the effect that dealt it.
+    fn player_report(request: u32, claims: usize) -> (Vec<u8>, usize) {
+        synth_report(&HitReport {
+            request,
+            claims: vec![claim(); claims],
+            effects: vec![1; claims],
         })
     }
 
@@ -1019,6 +1102,25 @@ mod tests {
             )
         };
         tracker.offer(9 * SECOND + 600_000, SERVER, Sender::Client, &small);
+        // A longer call could carry a number: its data is not kept.
+        let longer = {
+            let (data, data_bits) = synth_call_block(900, &[(824, &[0xab, 0xcd], 16)]);
+            session.sequence[0] += 1;
+            session.reliable[0] += 1;
+            synth_packet(
+                Sender::Client,
+                session.sequence[0],
+                0,
+                &[SynthBunch {
+                    channel: 4,
+                    reliable: Some(session.reliable[0]),
+                    data,
+                    data_bits,
+                    ..SynthBunch::default()
+                }],
+            )
+        };
+        tracker.offer(9 * SECOND + 800_000, SERVER, Sender::Client, &longer);
         tracker.fight_started(&fight(FightStart::Hits, 0));
         tracker.fight_ended(&fight(FightStart::Hits, 3));
         let reports = tracker.take_reports();
@@ -1032,6 +1134,26 @@ mod tests {
             "{}",
             reports[0].sample
         );
+        assert!(
+            reports[0]
+                .sample
+                .contains("t-0.20s call 824 bits 16 data -"),
+            "{}",
+            reports[0].sample
+        );
+        assert!(!reports[0].sample.contains("abcd"));
+    }
+
+    #[test]
+    fn a_fight_the_call_ended_was_begun_before_the_capture() {
+        let mut tracker = new_tracker();
+        tracker.fight_started(&fight(FightStart::Hits, 0));
+        let ended_by_call = Fight {
+            ended_by: Some(FightEnd::StateCall),
+            ..fight(FightStart::Hits, 10)
+        };
+        tracker.fight_ended(&ended_by_call);
+        assert!(kinds(&mut tracker).is_empty());
     }
 
     #[test]
@@ -1055,6 +1177,10 @@ mod tests {
         let mut session = Session::new();
         let mut tracker = new_tracker();
         tracker.fight_started(&fight(FightStart::StateCall, 0));
+        for request in 0..MIN_REPORTS_FOR_SKILLS {
+            let sent = session.packet(Sender::Client, 101, player_report(request, 1));
+            tracker.offer(11 * SECOND, SERVER, Sender::Client, &sent);
+        }
         for _ in 0..3 {
             let (arguments, bits) = skills::synth_skill_use(12_000, None);
             let (data, data_bits) =
@@ -1085,10 +1211,24 @@ mod tests {
             "{}",
             reports[0].sample
         );
+        assert!(reports[0].came.contains("5 of them the player's"));
 
         // A short fight can be an effect that lingered: no report.
         tracker.fight_started(&fight(FightStart::StateCall, 0));
+        for request in 0..MIN_REPORTS_FOR_SKILLS - 1 {
+            let sent = session.packet(Sender::Client, 101, player_report(request, 1));
+            tracker.offer(21 * SECOND, SERVER, Sender::Client, &sent);
+        }
         tracker.fight_ended(&fight(FightStart::StateCall, MIN_REPORTS_FOR_SKILLS - 1));
+        assert!(kinds(&mut tracker).is_empty());
+
+        // Only monsters hit: taking hits needs no skill.
+        tracker.fight_started(&fight(FightStart::StateCall, 0));
+        for request in 0..MIN_REPORTS_FOR_SKILLS + 2 {
+            let sent = session.packet(Sender::Client, 101, report(request, 1));
+            tracker.offer(31 * SECOND, SERVER, Sender::Client, &sent);
+        }
+        tracker.fight_ended(&fight(FightStart::StateCall, MIN_REPORTS_FOR_SKILLS + 2));
         assert!(kinds(&mut tracker).is_empty());
     }
 
@@ -1131,8 +1271,11 @@ mod tests {
         tracker.offer(3 * SECOND, SERVER, Sender::Client, &sent);
         let answered = session.packet(Sender::Server, 101, answer(3, 1));
         tracker.offer(3 * SECOND + 50_000, SERVER, Sender::Server, &answered);
-        let orphan = session.packet(Sender::Server, 101, answer(9, 1));
-        tracker.offer(4 * SECOND, SERVER, Sender::Server, &orphan);
+        // Two answers without a report are packets the socket dropped.
+        for request in [9, 10] {
+            let orphan = session.packet(Sender::Server, 101, answer(request, 1));
+            tracker.offer(4 * SECOND, SERVER, Sender::Server, &orphan);
+        }
         // An answer without hits is the server's no, not a mismatch.
         let sent = session.packet(Sender::Client, 101, report(4, 1));
         tracker.offer(5 * SECOND, SERVER, Sender::Client, &sent);
@@ -1140,14 +1283,19 @@ mod tests {
         tracker.offer(5 * SECOND + 50_000, SERVER, Sender::Server, &refused);
         assert_eq!(
             kinds(&mut tracker),
-            [
-                (
-                    "hit_answer_without_report".to_owned(),
-                    "answer".to_owned(),
-                    1
-                ),
-                ("hit_count_mismatch".to_owned(), "claims".to_owned(), 1),
-            ]
+            [("hit_count_mismatch".to_owned(), "claims".to_owned(), 1)]
+        );
+
+        // The third is one too many.
+        let orphan = session.packet(Sender::Server, 101, answer(11, 1));
+        tracker.offer(6 * SECOND, SERVER, Sender::Server, &orphan);
+        let reports = tracker.take_reports();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].kind, "hit_answer_without_report");
+        assert!(
+            reports[0].came.contains("3 such answers"),
+            "{}",
+            reports[0].came
         );
     }
 
@@ -1186,6 +1334,20 @@ mod tests {
         assert_eq!(reports[0].count, 2);
         assert_eq!(reports[0].came, "instance Sample_Unknown_001, difficulty 3");
         assert!(reports[0].expected.contains("instances.json"));
+
+        // An id the table has without an English name is known.
+        assert!(location::instance_known("WeeklyClone_Boss39"));
+        assert_eq!(location::instance_name("WeeklyClone_Boss39"), None);
+        tracker.location(&Location {
+            place: Place::Instance {
+                id: "WeeklyClone_Boss39".to_owned(),
+                name: None,
+                category: None,
+                level: 1,
+            },
+            since_us: 4 * SECOND,
+        });
+        assert!(kinds(&mut tracker).is_empty());
     }
 
     fn hit(effect: Option<u32>) -> Hit {
@@ -1356,6 +1518,64 @@ mod tests {
         }
         tracker.finish(5 * SECOND);
         assert!(kinds(&mut tracker).is_empty());
+    }
+
+    #[test]
+    fn a_remote_past_the_first_eight_still_counts_as_parsed() {
+        let mut tracker = new_tracker();
+        let other = SocketAddrV4::new(Ipv4Addr::new(203, 0, 113, 99), 443);
+        for n in 0..MIN_FLOW_PAYLOADS {
+            tracker.offer(
+                SECOND + n as i64,
+                other,
+                Sender::Client,
+                &[0x81, 0x11, 0x22],
+            );
+        }
+        for port in 1..MAX_FLOWS as u16 {
+            let remote = SocketAddrV4::new(Ipv4Addr::new(203, 0, 113, 99), 443 + port);
+            tracker.offer(2 * SECOND, remote, Sender::Client, &[0x81, 0x11, 0x22]);
+        }
+        assert_eq!(tracker.flows.len(), MAX_FLOWS);
+        // The game server, found after eight other remotes, parses.
+        let mut session = Session::new();
+        let real = session.packet(Sender::Client, 101, report(1, 1));
+        tracker.offer(3 * SECOND, SERVER, Sender::Client, &real);
+        assert!(!tracker.flows.contains_key(&SERVER));
+        tracker.finish(5 * SECOND);
+        assert!(kinds(&mut tracker).is_empty());
+
+        // The first remote's sample is its own, and the check is off when
+        // the capture is not filtered to the game's traffic.
+        let mut tracker = new_tracker().with_framing_check(false);
+        for n in 0..MIN_FLOW_PAYLOADS {
+            tracker.offer(
+                SECOND + n as i64,
+                other,
+                Sender::Client,
+                &[0x81, 0x11, 0x22],
+            );
+        }
+        tracker.finish(5 * SECOND);
+        assert!(kinds(&mut tracker).is_empty());
+        let mut tracker = new_tracker();
+        tracker.offer(SECOND, SERVER, Sender::Client, &[0x80, 0x5a, 0x3c]);
+        for n in 0..MIN_FLOW_PAYLOADS {
+            tracker.offer(
+                SECOND + n as i64,
+                other,
+                Sender::Client,
+                &[0x81, 0x11, 0x22],
+            );
+        }
+        tracker.finish(5 * SECOND);
+        let reports = tracker.take_reports();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(
+            reports[0].came,
+            format!("{MIN_FLOW_PAYLOADS} payloads with {other}, none parsed")
+        );
+        assert_eq!(reports[0].sample, "811122");
     }
 
     #[test]

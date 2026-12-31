@@ -49,6 +49,9 @@ pub(crate) struct Readers {
     pub log: Arc<Mutex<CombatLog>>,
     /// The names table, for the ids the drift tracker checks.
     pub names: Names,
+    /// Whether the drift tracker checks the game channel's framing at the
+    /// end: only when the capture is filtered to the game's traffic.
+    pub check_framing: bool,
 }
 
 /// Pull-history messages on their way from the capture to the database.
@@ -288,6 +291,7 @@ pub(crate) fn run(
         carried,
         log,
         names,
+        check_framing,
     } = readers;
     lock_log(&log).reset();
     recorder.set_place(carried.as_ref().map(|location| location.place.clone()));
@@ -304,7 +308,7 @@ pub(crate) fn run(
         recording_published: None,
         location: LocationTracker::starting_at(carried),
         hits: HitTracker::new(),
-        drift: DriftTracker::new(names),
+        drift: DriftTracker::new(names).with_framing_check(check_framing),
         log,
         session_id,
         unsaved: Vec::new(),

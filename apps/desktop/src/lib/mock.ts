@@ -235,13 +235,14 @@ export function createMockBackend(): Backend {
         sessionId: 4,
         sample:
           "t-0.23s call 500 bits 8 data 93\nt-0.17s call 823 bits 1 data 01\nt-0.10s call 500 bits 8 data 97",
+        current: true,
       },
       {
         id: 1,
         kind: "effect_name",
         title: "Unknown effect",
         key: "4821",
-        kanteiVersion: "0.1.0-preview",
+        kanteiVersion: "0.0.9-preview",
         gameDataVersion: "1.6.6 (CN)",
         gameVersion: null,
         expected: "an effect number that effects.json names (game data 1.6.6 (CN))",
@@ -251,6 +252,7 @@ export function createMockBackend(): Backend {
         lastSeenUs: Date.now() * 1000 - 1_900_000_000,
         sessionId: 4,
         sample: "effect 4821",
+        current: false,
       },
     ],
   };

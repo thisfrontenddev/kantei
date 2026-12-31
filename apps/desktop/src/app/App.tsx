@@ -84,11 +84,15 @@ function StatusPill() {
           <span className="text-ink">Recording the screen</span>
         </span>
       )}
-      {/* In the smallest window the dot alone stands for it, so the place keeps its room. */}
+      {/* In the smallest window the sign alone stands for it, so the place keeps its room:
+          a triangle, not a dot, so the colour is not the only sign; the words stay for a
+          screen reader. */}
       {changed && (
         <span className="flex shrink-0 items-center gap-1.5" title={driftDetail(drift)}>
-          <span aria-hidden="true" className="size-2 rounded-full bg-warning" />
-          <span className="hidden text-ink xl:inline">{changed}</span>
+          <span aria-hidden="true" className="text-[9px] leading-none text-warning">
+            ▲
+          </span>
+          <span className="text-ink sr-only xl:not-sr-only">{changed}</span>
         </span>
       )}
       {/* While it captures, the game runs, and there is no room for the obvious. */}

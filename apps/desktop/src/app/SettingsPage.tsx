@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Button, Panel, Switch } from "../components/ui";
 import { autoCaptureLine, automationGap, autostartLine, recorderLine } from "../lib/automation";
 import { backend, isTauri } from "../lib/backend";
-import { driftSeenLine } from "../lib/drift";
+import { driftSeenLine, driftState } from "../lib/drift";
 import { KEEP_DAYS, keepDaysName } from "../lib/fights";
 import { formatBytes, formatCount, formatDateTime } from "../lib/format";
 import { HUD_STYLE_NAMES, HUD_STYLES, type HudStyle, loadStyle, saveStyle } from "../lib/hudStyle";
@@ -309,15 +309,22 @@ export function SettingsPage() {
           }
         />
       </Panel>
-      <Panel title="Game traffic" className="shrink-0">
+      <Panel
+        title="Game traffic"
+        className="shrink-0"
+        actions={<span className="text-xs text-dim">{driftState(drift)}</span>}
+      >
         <p className="px-3 py-3 text-xs text-dim">
-          The game's traffic changes with game versions and server changes. Each thing the app reads
-          has a shape the code expects; when the traffic does not match, a report is kept here
-          instead of a wrong reading. Reports stay on this machine. A sample holds the start of one
-          message at most, never an account identifier. <span className="font-mono">nte drift</span>{" "}
-          prints them.
+          The app checks the shape of most of what it reads from the game. When the traffic does not
+          match, the app still reads what it can and keeps a report here, so that a change is not
+          missed. Reports stay on this machine; a sample holds the numbers and sizes of calls, or up
+          to 48 bytes of one message from its known part on.
         </p>
-        {drift.length === 0 ? (
+        {drift === null ? (
+          <p className="border-t border-line px-3 py-3 text-xs text-ink">
+            Could not read the reports. The log says why.
+          </p>
+        ) : drift.length === 0 ? (
           <p className="border-t border-line px-3 py-3 text-xs text-ink">
             The traffic matched what this build reads.
           </p>
@@ -328,6 +335,7 @@ export function SettingsPage() {
                 {report.title}{" "}
                 <span className="font-normal text-dim">
                   {report.key} · last {formatDateTime(report.lastSeenUs)}
+                  {report.current ? "" : " · from an earlier build"}
                 </span>
               </p>
               <p className="mt-1 max-w-2xl text-xs text-dim">
@@ -343,9 +351,9 @@ export function SettingsPage() {
             </div>
           ))
         )}
-        {drift.length > SHOWN_REPORTS && (
+        {drift !== null && drift.length > SHOWN_REPORTS && (
           <p className="border-t border-line px-3 py-2 text-xs text-dim">
-            {drift.length - SHOWN_REPORTS} more in <span className="font-mono">nte drift</span>.
+            {drift.length - SHOWN_REPORTS} older reports are not shown.
           </p>
         )}
       </Panel>

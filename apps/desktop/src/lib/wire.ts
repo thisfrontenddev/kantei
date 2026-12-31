@@ -34,9 +34,10 @@ export type AppInfo = {
   overlay: OverlaySettings,
   /**
    * Where the game's traffic did not match what Kantei knows, the
-   * report seen last first.
+   * report seen last first. null when the database could not be read;
+   * the log says why.
    */
-  drift: Array<DriftReport>,
+  drift: Array<DriftReport> | null,
 };
 
 export type AutoCaptureStatus = {
@@ -180,6 +181,11 @@ export type DriftReport = {
   sessionId: number | null,
   /** The smallest sample needed to adapt, as text. */
   sample: string,
+  /**
+   * `true` when this build of Kantei, with its game data, wrote the
+   * report; `false` for one an earlier build left in the database.
+   */
+  current: boolean,
 };
 
 /** What one enemy took from the player's characters in a fight. */

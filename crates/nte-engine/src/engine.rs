@@ -563,7 +563,11 @@ impl Engine {
                         self.config.process_names.clone(),
                     )),
                 );
-                let names = Names::load(&self.config.data_dir).unwrap_or_else(|_| Names::builtin());
+                let names = Names::load(&self.config.data_dir).unwrap_or_else(|error| {
+                    tracing::warn!(%error, "names.json of the data folder not read: built-in names");
+                    Names::builtin()
+                });
+                let check_framing = filter.is_some();
                 let readers = crate::worker::Readers {
                     store,
                     session_id,
@@ -571,6 +575,7 @@ impl Engine {
                     carried,
                     log: Arc::clone(&self.combat_log),
                     names,
+                    check_framing,
                 };
                 move || crate::worker::run(capture, writer, shared, stop, filter, readers)
             });

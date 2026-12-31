@@ -25,9 +25,10 @@
 
 use std::collections::BTreeMap;
 
-use nte_protocol::boards::{decode_board_states, BoardState};
+use nte_protocol::boards::{decode_board_states, BoardState, BOARD_STRUCT};
 use nte_protocol::known::{self, KnownMessage};
-use nte_protocol::pulls::{decode_pull_page, PullPage, PullRecord};
+use nte_protocol::pulls::{decode_pull_page, PullPage, PullRecord, RECORD_STRUCT};
+use nte_protocol::scan::find_fstring;
 use nte_store::{BoardStateRow, PullBoard, PullRow, Store, StoreError};
 
 /// Entries on a full history page.
@@ -62,12 +63,14 @@ pub(crate) struct PullProblem {
     pub name: &'static str,
     /// The failure in words.
     pub error: String,
-    /// The start of the payload, up to [`PROBLEM_SAMPLE_BYTES`] bytes.
+    /// The payload from its struct name on, up to [`PROBLEM_SAMPLE_BYTES`]
+    /// bytes. The bytes before the name are not documented and are kept
+    /// out, in case one of them identifies the account.
     pub sample: Vec<u8>,
 }
 
-/// Bytes of a payload kept with a [`PullProblem`]: the header, not the
-/// records, which name what the player pulled.
+/// Bytes of a payload kept with a [`PullProblem`]: the struct name and the
+/// start of the first record.
 const PROBLEM_SAMPLE_BYTES: usize = 48;
 /// Problems kept while nobody takes them.
 const MAX_PROBLEMS: usize = 64;
@@ -98,12 +101,15 @@ impl HistoryWatcher {
         if self.problems.len() >= MAX_PROBLEMS {
             self.problems.remove(0);
         }
+        let anchor = if page { RECORD_STRUCT } else { BOARD_STRUCT };
+        let from = find_fstring(payload, anchor).map_or(0, |bit| bit / 8);
+        let to = payload.len().min(from + PROBLEM_SAMPLE_BYTES);
         self.problems.push(PullProblem {
             ts_us,
             page,
             name,
             error,
-            sample: payload[..payload.len().min(PROBLEM_SAMPLE_BYTES)].to_vec(),
+            sample: payload[from..to].to_vec(),
         });
     }
 

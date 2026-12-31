@@ -60,7 +60,8 @@ const HIT_CALL: u32 = 101;
 /// never falls silent. The readers tell the server's end by them.
 const KEEPALIVE_EVERY: i64 = 4;
 const KEEPALIVE_CALL: u32 = 500;
-/// An ability and an effect of Zankou's kit, by their numbers in the game data.
+/// A made-up ability number, and an effect number that `effects.json`
+/// names, so that the sample's hits read as the player's own.
 const ABILITY: u32 = 12_000;
 const EFFECT: u32 = 1;
 /// The character that fights: Zankou.

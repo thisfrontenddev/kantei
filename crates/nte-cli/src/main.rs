@@ -408,7 +408,10 @@ fn drift(data_dir: Option<PathBuf>, file: Option<&Path>, keep: bool) -> Result<(
         }
     }
     println!();
-    println!("Reports stay on this machine. A sample holds the start of one message at most.");
+    println!(
+        "Reports stay on this machine. A sample holds the numbers and sizes of calls, or up to \
+         48 bytes of one message from its known part on."
+    );
     Ok(())
 }
 
